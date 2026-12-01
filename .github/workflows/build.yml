@@ -1,0 +1,466 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.4'
+      - name: Generate Android project around index.html
+        run: |
+          set -e
+          mkdir -p proj
+          cd proj
+          cat > settings.gradle <<'EOF_1'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "A2R-CAM"
+          include ':app'
+          EOF_1
+          cat > build.gradle <<'EOF_2'
+          plugins {
+              id 'com.android.application' version '8.1.4' apply false
+          }
+          EOF_2
+          cat > gradle.properties <<'EOF_3'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=true
+          EOF_3
+          mkdir -p app
+          cat > app/build.gradle <<'EOF_4'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.a2r.cam'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.a2r.cam"
+                  minSdk 21
+                  targetSdk 33
+                  versionCode 1
+                  versionName "0.1"
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      signingConfig signingConfigs.debug
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
+              }
+
+              lint {
+                  abortOnError false
+                  checkReleaseBuilds false
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.core:core:1.9.0'
+          }
+          EOF_4
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'EOF_5'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="22" />
+              <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+              <queries>
+                  <intent>
+                      <action android:name="android.media.action.IMAGE_CAPTURE" />
+                  </intent>
+              </queries>
+
+              <application
+                  android:allowBackup="false"
+                  android:icon="@drawable/ic_launcher"
+                  android:label="A2R-CAM"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:exported="true"
+                      android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="com.a2r.cam.fp"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/file_paths" />
+                  </provider>
+              </application>
+          </manifest>
+          EOF_5
+          mkdir -p app/src/main/res/xml
+          cat > app/src/main/res/xml/file_paths.xml <<'EOF_6'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <cache-path name="c" path="." />
+              <external-cache-path name="ec" path="." />
+              <files-path name="f" path="." />
+              <external-files-path name="ef" path="." />
+              <external-path name="e" path="." />
+          </paths>
+          EOF_6
+          mkdir -p app/src/main/java/com/a2r/cam
+          cat > app/src/main/java/com/a2r/cam/MainActivity.java <<'EOF_7'
+          package com.a2r.cam;
+
+          import android.app.Activity;
+          import android.content.ActivityNotFoundException;
+          import android.content.Intent;
+          import android.content.pm.ResolveInfo;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.Matrix;
+          import android.media.ExifInterface;
+          import android.media.MediaScannerConnection;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Toast;
+
+          import androidx.core.content.FileProvider;
+
+          import java.io.ByteArrayInputStream;
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.util.HashMap;
+          import java.util.List;
+
+          public class MainActivity extends Activity {
+              private static final int REQ_CAM = 11;
+              private static final int MAX_SIDE = 2600;
+              private static final String HOST = "a2r.local";
+
+              private WebView web;
+              private boolean pageReady = false;
+              private String pendingJs = null;
+
+              private File captureFile() {
+                  File d = getExternalCacheDir();
+                  if (d == null) d = getCacheDir();
+                  return new File(d, "capture.jpg");
+              }
+
+              private File photoFile() {
+                  return new File(getCacheDir(), "photo.jpg");
+              }
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  web = new WebView(this);
+                  setContentView(web);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(false);
+                  s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+                  web.addJavascriptInterface(new Bridge(), "Android");
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                          return serve(r.getUrl());
+                      }
+
+                      @Override
+                      public void onPageFinished(WebView v, String url) {
+                          pageReady = true;
+                          if (pendingJs != null) {
+                              String js = pendingJs;
+                              pendingJs = null;
+                              web.evaluateJavascript(js, null);
+                          }
+                      }
+                  });
+                  web.loadUrl("https://" + HOST + "/index.html");
+              }
+
+              private WebResourceResponse serve(Uri u) {
+                  try {
+                      if (!HOST.equals(u.getHost())) return notFound();
+                      String p = u.getPath();
+                      HashMap<String, String> h = new HashMap<String, String>();
+                      h.put("Cache-Control", "no-store");
+                      if (p == null || p.equals("/") || p.equals("/index.html")) {
+                          InputStream in = getAssets().open("index.html");
+                          WebResourceResponse r = new WebResourceResponse("text/html", "utf-8", in);
+                          r.setResponseHeaders(h);
+                          return r;
+                      }
+                      if (p.equals("/photo")) {
+                          File f = photoFile();
+                          if (!f.exists()) return notFound();
+                          WebResourceResponse r = new WebResourceResponse("image/jpeg", null, new FileInputStream(f));
+                          r.setResponseHeaders(h);
+                          return r;
+                      }
+                  } catch (Exception e) {
+                      // fall through
+                  }
+                  return notFound();
+              }
+
+              private WebResourceResponse notFound() {
+                  return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+                          new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
+              }
+
+              private void js(String code) {
+                  if (pageReady) web.evaluateJavascript(code, null);
+                  else pendingJs = code;
+              }
+
+              @Override
+              protected void onActivityResult(int req, final int res, Intent data) {
+                  super.onActivityResult(req, res, data);
+                  if (req != REQ_CAM) return;
+                  if (res != RESULT_OK) {
+                      js("window.onPhotoCancel&&onPhotoCancel()");
+                      return;
+                  }
+                  new Thread(new Runnable() {
+                      @Override
+                      public void run() {
+                          boolean ok = prepare();
+                          final String code = ok
+                                  ? "window.onPhoto&&onPhoto(" + System.currentTimeMillis() + ")"
+                                  : "window.onPhotoCancel&&onPhotoCancel()";
+                          runOnUiThread(new Runnable() {
+                              @Override
+                              public void run() {
+                                  js(code);
+                              }
+                          });
+                      }
+                  }).start();
+              }
+
+              // Fix rotation, limit size, write to photo.jpg
+              private boolean prepare() {
+                  try {
+                      File src = captureFile();
+                      if (!src.exists() || src.length() == 0) return false;
+                      BitmapFactory.Options o = new BitmapFactory.Options();
+                      o.inJustDecodeBounds = true;
+                      BitmapFactory.decodeFile(src.getAbsolutePath(), o);
+                      int sample = 1;
+                      while (Math.max(o.outWidth, o.outHeight) / sample > MAX_SIDE) sample *= 2;
+                      int rot = 0;
+                      try {
+                          ExifInterface ex = new ExifInterface(src.getAbsolutePath());
+                          int ori = ex.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                          if (ori == ExifInterface.ORIENTATION_ROTATE_90) rot = 90;
+                          else if (ori == ExifInterface.ORIENTATION_ROTATE_180) rot = 180;
+                          else if (ori == ExifInterface.ORIENTATION_ROTATE_270) rot = 270;
+                      } catch (Exception e) {
+                          rot = 0;
+                      }
+                      File dst = photoFile();
+                      if (sample == 1 && rot == 0) {
+                          copy(src, dst);
+                          return true;
+                      }
+                      BitmapFactory.Options o2 = new BitmapFactory.Options();
+                      o2.inSampleSize = sample;
+                      Bitmap bm = BitmapFactory.decodeFile(src.getAbsolutePath(), o2);
+                      if (bm == null) return false;
+                      if (rot != 0) {
+                          Matrix m = new Matrix();
+                          m.postRotate(rot);
+                          Bitmap r = Bitmap.createBitmap(bm, 0, 0, bm.getWidth(), bm.getHeight(), m, true);
+                          if (r != bm) bm.recycle();
+                          bm = r;
+                      }
+                      FileOutputStream out = new FileOutputStream(dst);
+                      bm.compress(Bitmap.CompressFormat.JPEG, 95, out);
+                      out.close();
+                      bm.recycle();
+                      return true;
+                  } catch (Throwable t) {
+                      return false;
+                  }
+              }
+
+              private static void copy(File a, File b) throws Exception {
+                  FileInputStream in = new FileInputStream(a);
+                  FileOutputStream out = new FileOutputStream(b);
+                  byte[] buf = new byte[65536];
+                  int n;
+                  while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                  out.close();
+                  in.close();
+              }
+
+              private File saveDir() {
+                  File d;
+                  if (Build.VERSION.SDK_INT < 23) {
+                      d = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "A2R-CAM");
+                  } else {
+                      File base = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+                      if (base == null) base = getFilesDir();
+                      d = new File(base, "A2R-CAM");
+                  }
+                  d.mkdirs();
+                  return d;
+              }
+
+              @Override
+              public void onBackPressed() {
+                  web.evaluateJavascript("window.onBackKey?(onBackKey()?'1':'0'):'0'", new ValueCallback<String>() {
+                      @Override
+                      public void onReceiveValue(String v) {
+                          if (v == null || !v.contains("1")) finish();
+                      }
+                  });
+              }
+
+              private class Bridge {
+                  @JavascriptInterface
+                  public void openCamera() {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              try {
+                                  File f = captureFile();
+                                  if (f.exists()) f.delete();
+                                  Uri uri = FileProvider.getUriForFile(MainActivity.this, "com.a2r.cam.fp", f);
+                                  Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                                  i.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+                                  i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                  List<ResolveInfo> ls = getPackageManager().queryIntentActivities(i, 0);
+                                  for (ResolveInfo ri : ls) {
+                                      grantUriPermission(ri.activityInfo.packageName, uri,
+                                              Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                  }
+                                  startActivityForResult(i, REQ_CAM);
+                              } catch (ActivityNotFoundException e) {
+                                  Toast.makeText(MainActivity.this, "مفيش تطبيق كاميرا", Toast.LENGTH_LONG).show();
+                              } catch (Exception e) {
+                                  Toast.makeText(MainActivity.this, "تعذر فتح الكاميرا", Toast.LENGTH_LONG).show();
+                              }
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public String save(String b64, String name) {
+                      try {
+                          byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
+                          File f = new File(saveDir(), name);
+                          FileOutputStream out = new FileOutputStream(f);
+                          out.write(bytes);
+                          out.close();
+                          MediaScannerConnection.scanFile(MainActivity.this, new String[]{f.getAbsolutePath()},
+                                  new String[]{"image/jpeg"}, null);
+                          return f.getAbsolutePath();
+                      } catch (Throwable t) {
+                          return "";
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void share(final String path) {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              try {
+                                  Uri uri = FileProvider.getUriForFile(MainActivity.this, "com.a2r.cam.fp", new File(path));
+                                  Intent i = new Intent(Intent.ACTION_SEND);
+                                  i.setType("image/jpeg");
+                                  i.putExtra(Intent.EXTRA_STREAM, uri);
+                                  i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                  startActivity(Intent.createChooser(i, "مشاركة"));
+                              } catch (Exception e) {
+                                  Toast.makeText(MainActivity.this, "تعذر المشاركة", Toast.LENGTH_LONG).show();
+                              }
+                          }
+                      });
+                  }
+              }
+          }
+          EOF_7
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'EOF_8'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path android:fillColor="#0D47A1" android:pathData="M22,0H86A22,22 0 0 1 108,22V86A22,22 0 0 1 86,108H22A22,22 0 0 1 0,86V22A22,22 0 0 1 22,0Z" />
+              <path android:fillColor="#FFFFFF" android:pathData="M32,24H62L78,40V84H32Z" />
+              <path android:fillColor="#4FC3F7" android:pathData="M62,24L78,40H62Z" />
+              <path android:fillColor="#4FC3F7" android:pathData="M24,55H84V61H24Z" />
+              <path android:strokeColor="#4FC3F7" android:strokeWidth="4" android:pathData="M15,33V15H33M93,33V15H75M15,75V93H33M93,75V93H75" />
+          </vector>
+          EOF_8
+          mkdir -p app/src/main/assets
+          sed "s/__VER__/v0.$GITHUB_RUN_NUMBER/" ../index.html > app/src/main/assets/index.html
+          sed -i "s/versionCode 1/versionCode $GITHUB_RUN_NUMBER/;s/versionName \"0.1\"/versionName \"0.$GITHUB_RUN_NUMBER\"/" app/build.gradle
+      - name: Build
+        run: cd proj && gradle --no-daemon assembleRelease
+      - name: Rename
+        run: cp proj/app/build/outputs/apk/release/app-release.apk A2R-CAM.apk
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.${{ github.run_number }}
+          name: A2R-CAM v0.${{ github.run_number }}
+          files: A2R-CAM.apk
