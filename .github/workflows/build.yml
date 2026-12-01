@@ -25,7 +25,7 @@ jobs:
           set -e
           mkdir -p proj
           cd proj
-          cat > settings.gradle <<'EOF_1'
+          cat > settings.gradle <<'EOF_0'
           pluginManagement {
               repositories {
                   google()
@@ -41,18 +41,18 @@ jobs:
           }
           rootProject.name = "A2R-CAM"
           include ':app'
-          EOF_1
-          cat > build.gradle <<'EOF_2'
+          EOF_0
+          cat > build.gradle <<'EOF_1'
           plugins {
               id 'com.android.application' version '8.1.4' apply false
           }
-          EOF_2
-          cat > gradle.properties <<'EOF_3'
+          EOF_1
+          cat > gradle.properties <<'EOF_2'
           org.gradle.jvmargs=-Xmx2g
           android.useAndroidX=true
-          EOF_3
+          EOF_2
           mkdir -p app
-          cat > app/build.gradle <<'EOF_4'
+          cat > app/build.gradle <<'EOF_3'
           plugins {
               id 'com.android.application'
           }
@@ -90,13 +90,14 @@ jobs:
           dependencies {
               implementation 'androidx.core:core:1.9.0'
           }
-          EOF_4
+          EOF_3
           mkdir -p app/src/main
-          cat > app/src/main/AndroidManifest.xml <<'EOF_5'
+          cat > app/src/main/AndroidManifest.xml <<'EOF_4'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
               <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="22" />
+              <uses-permission android:name="android.permission.CAMERA" />
               <uses-feature android:name="android.hardware.camera" android:required="false" />
 
               <queries>
@@ -133,9 +134,9 @@ jobs:
                   </provider>
               </application>
           </manifest>
-          EOF_5
+          EOF_4
           mkdir -p app/src/main/res/xml
-          cat > app/src/main/res/xml/file_paths.xml <<'EOF_6'
+          cat > app/src/main/res/xml/file_paths.xml <<'EOF_5'
           <?xml version="1.0" encoding="utf-8"?>
           <paths>
               <cache-path name="c" path="." />
@@ -144,12 +145,21 @@ jobs:
               <external-files-path name="ef" path="." />
               <external-path name="e" path="." />
           </paths>
-          EOF_6
+          EOF_5
           mkdir -p app/src/main/java/com/a2r/cam
-          cat > app/src/main/java/com/a2r/cam/MainActivity.java <<'EOF_7'
+          cat > app/src/main/java/com/a2r/cam/MainActivity.java <<'EOF_6'
           package com.a2r.cam;
 
+          import android.Manifest;
           import android.app.Activity;
+          import android.content.ClipData;
+          import android.content.ClipboardManager;
+          import android.content.Context;
+          import android.content.pm.PackageManager;
+          import android.webkit.PermissionRequest;
+          import android.webkit.WebChromeClient;
+          import org.json.JSONArray;
+          import java.util.ArrayList;
           import android.content.ActivityNotFoundException;
           import android.content.Intent;
           import android.content.pm.ResolveInfo;
@@ -191,6 +201,9 @@ jobs:
               private WebView web;
               private boolean pageReady = false;
               private String pendingJs = null;
+              private PermissionRequest pendingPerm = null;
+              private FileOutputStream outFile = null;
+              private File outPath = null;
 
               private File captureFile() {
                   File d = getExternalCacheDir();
@@ -213,6 +226,27 @@ jobs:
                   s.setAllowFileAccess(false);
                   s.setCacheMode(WebSettings.LOAD_NO_CACHE);
                   web.addJavascriptInterface(new Bridge(), "Android");
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest req) {
+                          runOnUiThread(new Runnable() {
+                              @Override
+                              public void run() {
+                                  if (req.getOrigin() == null || !HOST.equals(req.getOrigin().getHost())) {
+                                      req.deny();
+                                      return;
+                                  }
+                                  if (Build.VERSION.SDK_INT >= 23
+                                          && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                                      pendingPerm = req;
+                                      requestPermissions(new String[]{Manifest.permission.CAMERA}, 21);
+                                  } else {
+                                      req.grant(req.getResources());
+                                  }
+                              }
+                          });
+                      }
+                  });
                   web.setWebViewClient(new WebViewClient() {
                       @Override
                       public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -362,6 +396,22 @@ jobs:
               }
 
               @Override
+              public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+                  super.onRequestPermissionsResult(code, perms, res);
+                  if (code == 21 && pendingPerm != null) {
+                      if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) pendingPerm.grant(pendingPerm.getResources());
+                      else pendingPerm.deny();
+                      pendingPerm = null;
+                  }
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  if (pageReady) web.evaluateJavascript("window.onResumeApp&&onResumeApp()", null);
+              }
+
+              @Override
               public void onBackPressed() {
                   web.evaluateJavascript("window.onBackKey?(onBackKey()?'1':'0'):'0'", new ValueCallback<String>() {
                       @Override
@@ -416,6 +466,85 @@ jobs:
                   }
 
                   @JavascriptInterface
+                  public void copyText(final String t) {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              try {
+                                  ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                                  cm.setPrimaryClip(ClipData.newPlainText("caption", t));
+                              } catch (Exception e) {
+                                  // ignore
+                              }
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public String beginFile(String name) {
+                      try {
+                          if (outFile != null) outFile.close();
+                          outPath = new File(saveDir(), name);
+                          outFile = new FileOutputStream(outPath);
+                          return outPath.getAbsolutePath();
+                      } catch (Throwable t) {
+                          return "";
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void appendB64(String chunk) {
+                      try {
+                          if (outFile != null) outFile.write(Base64.decode(chunk, Base64.DEFAULT));
+                      } catch (Throwable t) {
+                          // ignore
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void endFile() {
+                      try {
+                          if (outFile != null) outFile.close();
+                      } catch (Throwable t) {
+                          // ignore
+                      }
+                      outFile = null;
+                  }
+
+                  @JavascriptInterface
+                  public void send(final String pathsJson, final String caption, final String mime) {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              try {
+                                  JSONArray arr = new JSONArray(pathsJson);
+                                  ArrayList<Uri> uris = new ArrayList<Uri>();
+                                  for (int k = 0; k < arr.length(); k++) {
+                                      uris.add(FileProvider.getUriForFile(MainActivity.this, "com.a2r.cam.fp", new File(arr.getString(k))));
+                                  }
+                                  Intent i;
+                                  if (uris.size() == 1) {
+                                      i = new Intent(Intent.ACTION_SEND);
+                                      i.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+                                  } else {
+                                      i = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                                      i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                                  }
+                                  i.setType(mime);
+                                  if (caption != null && caption.length() > 0) i.putExtra(Intent.EXTRA_TEXT, caption);
+                                  ClipData cd = ClipData.newRawUri("", uris.get(0));
+                                  for (int k = 1; k < uris.size(); k++) cd.addItem(new ClipData.Item(uris.get(k)));
+                                  i.setClipData(cd);
+                                  i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                  startActivity(Intent.createChooser(i, "ارسال"));
+                              } catch (Exception e) {
+                                  Toast.makeText(MainActivity.this, "تعذر الارسال", Toast.LENGTH_LONG).show();
+                              }
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
                   public void share(final String path) {
                       runOnUiThread(new Runnable() {
                           @Override
@@ -435,7 +564,7 @@ jobs:
                   }
               }
           }
-          EOF_7
+          EOF_6
           mkdir -p app/src/main/res/drawable-nodpi
           base64 -d > app/src/main/res/drawable-nodpi/ic_launcher.png <<'EOF_ICON'
           iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAYAAABS3GwHAAA7eElEQVR42u29eXwe1X3v/z5nlmfXakne5X3BNthsDphgsxhDQvY4
