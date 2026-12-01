@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>A2R-CAM</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#EAF6FF;font-family:sans-serif;color:#0D2A5C;direction:rtl}
+.screen{position:absolute;top:0;left:0;right:0;bottom:0;display:none;flex-direction:column;-webkit-flex-direction:column}
+.screen.on{display:-webkit-flex;display:flex}
+.bar{height:50px;background:#0D47A1;color:#fff;display:flex;align-items:center;padding:0 14px;font-size:18px;font-weight:bold;flex:none}
+.bar .sp{flex:1}
+.bar small{font-size:12px;color:#B3E5FC;font-weight:normal}
+.chip{display:inline-block;background:#4FC3F7;color:#033;border-radius:14px;padding:4px 12px;font-size:12px;font-weight:bold}
+.btn{border:0;border-radius:12px;font-size:17px;font-weight:bold;padding:0 12px;height:48px;color:#fff;background:#1976D2;flex:1;margin:0 5px}
+.btn.alt{background:#4FC3F7;color:#04284f}
+.btn.big{height:96px;font-size:24px;border-radius:18px;margin:10px 24px;flex:none}
+.btn:active{opacity:.7}
+.row{display:flex;flex:none;padding:8px 6px;background:#fff}
+.chips{display:flex;flex:none;padding:8px 6px 0;background:#fff;justify-content:center}
+.fc{flex:1;margin:0 3px;height:36px;border-radius:18px;border:2px solid #1976D2;background:#fff;color:#0D47A1;font-size:14px;font-weight:bold;padding:0}
+.fc.on{background:#1976D2;color:#fff}
+#stage,#rstage{flex:1;position:relative;background:#0B2447;overflow:hidden;min-height:0}
+#cv{position:absolute;top:0;left:0;touch-action:none}
+#rc{position:absolute}
+#home{align-items:center;justify-content:center}
+#home .logo{width:96px;height:96px;border-radius:22px;background:#0D47A1;margin:0 auto 12px;position:relative}
+#home .logo i{position:absolute;left:30px;top:24px;width:36px;height:48px;background:#fff;display:block}
+#home .logo b{position:absolute;left:22px;top:50px;width:52px;height:6px;background:#4FC3F7;display:block}
+#busy{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(13,71,161,.75);color:#fff;font-size:20px;font-weight:bold;display:none;align-items:center;justify-content:center;z-index:5}
+#toast{position:absolute;bottom:80px;left:20px;right:20px;background:#0D47A1;color:#fff;text-align:center;padding:10px;border-radius:10px;display:none;z-index:6;font-size:15px}
+</style>
+</head>
+<body>
+
+<div id="home" class="screen on">
+  <div style="text-align:center;margin-bottom:6px">
+    <div class="logo"><i></i><b></b></div>
+    <div style="font-size:28px;font-weight:bold;color:#0D47A1">A2R-CAM</div>
+    <div style="margin-top:8px"><span class="chip">جاهز أوفلاين</span></div>
+  </div>
+  <button class="btn big" onclick="startMode('batch')">الباتش</button>
+  <button class="btn big alt" onclick="startMode('receipt')">إيصالات الدفع</button>
+  <div style="font-size:11px;color:#5b7aa6;margin-top:10px">__VER__</div>
+</div>
+
+<div id="crop" class="screen">
+  <div class="bar"><span id="cropTitle">قص الصورة</span><span class="sp"></span><small>اسحب النقط الأربعة</small></div>
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div class="row">
+    <button class="btn alt" onclick="retake()">أعد التصوير</button>
+    <button class="btn" onclick="toResult()">التالي</button>
+  </div>
+</div>
+
+<div id="result" class="screen">
+  <div class="bar"><span id="resTitle">النتيجة</span><span class="sp"></span><small id="resInfo"></small></div>
+  <div id="rstage"><canvas id="rc"></canvas></div>
+  <div class="chips" id="chips"></div>
+  <div class="row">
+    <button class="btn alt" onclick="goHome()">جديد</button>
+    <button class="btn" onclick="doSave(false)">حفظ</button>
+    <button class="btn" onclick="doSave(true)">مشاركة</button>
+  </div>
+</div>
+
+<div id="busy">جاري المعالجة...</div>
+<div id="toast"></div>
+
+<script>
+/**
+ * DocuScan Pro v2.2 — Precision Document Scanner & Studio HD Illumination Engine
+ * 1. Multi-Cue 4-Line Document Quadrilateral Detector (Marble & Glare Immune)
+ * 2. 8-DOF Projective Homography Perspective Warp (High-Res Bilinear)
+ * 3. Halo-Free 85th-Percentile 2D Illumination Field + Auto White Balance +
+ *    Adaptive Ink-Depth Tone Mapping + Noise-Gated 5x5 Unsharp Mask Clarity Engine
+ * 4. Arabic-Safe Canvas Watermark Renderer
+ */
+(function (global) {
+  'use strict';
+
+  // =========================================================================
+  // FAST SEPARABLE FILTERS
+  // =========================================================================
+  function morphDilate2D(src, w, h, radius) {
+    const tmp = new Float32Array(w * h);
+    const out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - radius);
+        const x1 = Math.min(w - 1, x + radius);
+        let mx = -1e9;
+        for (let k = x0; k <= x1; k++) {
+          const v = src[row + k];
+          if (v > mx) mx = v;
+        }
+        tmp[row + x] = mx;
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) {
+        const y0 = Math.max(0, y - radius);
+        const y1 = Math.min(h - 1, y + radius);
+        let mx = -1e9;
+        for (let k = y0; k <= y1; k++) {
+          const v = tmp[k * w + x];
+          if (v > mx) mx = v;
+        }
+        out[y * w + x] = mx;
+      }
+    }
+    return out;
+  }
+
+  function morphErode2D(src, w, h, radius) {
+    const tmp = new Float32Array(w * h);
+    const out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - radius);
+        const x1 = Math.min(w - 1, x + radius);
+        let mn = 1e9;
+        for (let k = x0; k <= x1; k++) {
+          const v = src[row + k];
+          if (v < mn) mn = v;
+        }
+        tmp[row + x] = mn;
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) {
+        const y0 = Math.max(0, y - radius);
+        const y1 = Math.min(h - 1, y + radius);
+        let mn = 1e9;
+        for (let k = y0; k <= y1; k++) {
+          const v = tmp[k * w + x];
+          if (v < mn) mn = v;
+        }
+        out[y * w + x] = mn;
+      }
+    }
+    return out;
+  }
+
+  function boxBlur2D(src, w, h, radius) {
+    const tmp = new Float32Array(w * h);
+    const out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      let sum = 0, cnt = 0;
+      for (let x = 0; x <= Math.min(w - 1, radius); x++) {
+        sum += src[row + x];
+        cnt++;
+      }
+      for (let x = 0; x < w; x++) {
+        tmp[row + x] = sum / cnt;
+        const addIdx = x + radius + 1;
+        const remIdx = x - radius;
+        if (addIdx < w) { sum += src[row + addIdx]; cnt++; }
+        if (remIdx >= 0) { sum -= src[row + remIdx]; cnt--; }
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let sum = 0, cnt = 0;
+      for (let y = 0; y <= Math.min(h - 1, radius); y++) {
+        sum += tmp[y * w + x];
+        cnt++;
+      }
+      for (let y = 0; y < h; y++) {
+        out[y * w + x] = sum / cnt;
+        const addIdx = y + radius + 1;
+        const remIdx = y - radius;
+        if (addIdx < h) { sum += tmp[addIdx * w + x]; cnt++; }
+        if (remIdx >= 0) { sum -= tmp[remIdx * w + x]; cnt--; }
+      }
+    }
+    return out;
+  }
+
+  function medianOfArray(arr) {
+    if (!arr.length) return 0;
+    const sorted = Float32Array.from(arr).sort();
+    const mid = sorted.length >> 1;
+    return sorted.length % 2 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
+  }
+
+  // =========================================================================
+  // 1. MULTI-CUE 4-LINE DOCUMENT QUADRILATERAL DETECTOR
+  // =========================================================================
+  function autoDetectDocumentQuad(imgOrCanvas) {
+    const srcW = imgOrCanvas.naturalWidth || imgOrCanvas.width;
+    const srcH = imgOrCanvas.naturalHeight || imgOrCanvas.height;
+    if (!srcW || !srcH) return defaultQuad(0.04);
+
+    const maxWork = 300;
+    const scale = Math.min(1, maxWork / Math.max(srcW, srcH));
+    const w = Math.max(48, Math.round(srcW * scale));
+    const h = Math.max(48, Math.round(srcH * scale));
+
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(imgOrCanvas, 0, 0, w, h);
+    const rgba = ctx.getImageData(0, 0, w, h).data;
+
+    return detectQuadFromRgba(rgba, w, h);
+  }
+
+  function detectQuadFromRgba(rgba, w, h) {
+    const n = w * h;
+    const lumRaw = new Float32Array(n);
+    const cWarm = new Float32Array(n);
+    const cTint = new Float32Array(n);
+
+    for (let i = 0, p = 0; i < n; i++, p += 4) {
+      const r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
+      lumRaw[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+      cWarm[i] = r - b;
+      cTint[i] = g - 0.5 * (r + b);
+    }
+
+    const closeRad = Math.max(6, Math.round(Math.min(w, h) * 0.044));
+    const lumClosed = morphErode2D(morphDilate2D(lumRaw, w, h, closeRad), w, h, closeRad);
+    const warmSmooth = boxBlur2D(cWarm, w, h, 3);
+    const tintSmooth = boxBlur2D(cTint, w, h, 3);
+
+    const lumClosedBlur = boxBlur2D(lumClosed, w, h, 4);
+    const texVar = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      texVar[i] = Math.abs(lumClosed[i] - lumClosedBlur[i]);
+    }
+    const texSmooth = boxBlur2D(texVar, w, h, 3);
+
+    const sL = [], sW = [], sT = [], sTex = [];
+    for (let y = Math.floor(h * 0.28); y <= Math.ceil(h * 0.72); y += 2) {
+      for (let x = Math.floor(w * 0.28); x <= Math.ceil(w * 0.72); x += 2) {
+        const idx = y * w + x;
+        sL.push(lumClosed[idx]);
+        sW.push(warmSmooth[idx]);
+        sT.push(tintSmooth[idx]);
+        sTex.push(texSmooth[idx]);
+      }
+    }
+    const medL = medianOfArray(sL);
+    const medW = medianOfArray(sW);
+    const medT = medianOfArray(sT);
+    const medTex = medianOfArray(sTex);
+
+    const dissim = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const dL = Math.abs(lumClosed[i] - medL);
+      const lumWeight = lumClosed[i] < medL ? 1.15 : 0.75;
+      const dChroma = Math.abs(warmSmooth[i] - medW) * 2.1 + Math.abs(tintSmooth[i] - medT) * 2.0;
+      const dTex = Math.max(0, texSmooth[i] - medTex) * 2.6;
+      dissim[i] = dL * lumWeight + dChroma + dTex;
+    }
+
+    let borderDissimSum = 0, borderCnt = 0;
+    const bThick = Math.max(2, Math.round(Math.min(w, h) * 0.025));
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        if (x < bThick || x >= w - bThick || y < bThick || y >= h - bThick) {
+          borderDissimSum += dissim[y * w + x];
+          borderCnt++;
+        }
+      }
+    }
+    if (borderCnt > 0 && (borderDissimSum / borderCnt) < 8.5) {
+      return defaultQuad(0.0);
+    }
+
+    const gradX = new Float32Array(n);
+    const gradY = new Float32Array(n);
+
+    for (let y = 2; y < h - 2; y++) {
+      for (let x = 2; x < w - 2; x++) {
+        const idx = y * w + x;
+        const gxClosed = Math.abs(lumClosed[idx + 2] - lumClosed[idx - 2]);
+        const gyClosed = Math.abs(lumClosed[idx + 2 * w] - lumClosed[idx - 2 * w]);
+        const gxDissim = Math.abs(dissim[idx + 2] - dissim[idx - 2]) * 0.75;
+        const gyDissim = Math.abs(dissim[idx + 2 * w] - dissim[idx - 2 * w]) * 0.75;
+        gradX[idx] = gxClosed * 1.3 + gxDissim;
+        gradY[idx] = gyClosed * 1.3 + gyDissim;
+      }
+    }
+
+    const offDist = Math.max(4, Math.round(Math.min(w, h) * 0.028));
+
+    function scoreHorizSegment(xA, yA, xB, yB, inSign, samples) {
+      const dx = xB - xA, dy = yB - yA;
+      if (Math.hypot(dx, dy) < w * 0.22) return { score: -1e9, cov: 0 };
+      let sumScore = 0, supported = 0, innerAlsoPaperPenalty = 0;
+
+      for (let s = 1; s <= samples; s++) {
+        const t = s / (samples + 1);
+        const xi = Math.round(xA + dx * t);
+        const yi = Math.round(yA + dy * t);
+        if (xi < 2 || xi >= w - 2 || yi < 2 || yi >= h - 2) continue;
+
+        let bestE = 0;
+        for (let oy = -2; oy <= 2; oy++) {
+          const yy = yi + oy;
+          if (yy >= 2 && yy < h - 2) {
+            const e = gradY[yy * w + xi];
+            if (e > bestE) bestE = e;
+          }
+        }
+
+        const yIn = Math.max(1, Math.min(h - 2, yi + inSign * offDist));
+        const yOut = Math.max(1, Math.min(h - 2, yi - inSign * offDist));
+        const yFarOut = Math.max(1, Math.min(h - 2, yi - inSign * (offDist * 2)));
+
+        const dIn = dissim[yIn * w + xi];
+        const dOutNear = dissim[yOut * w + xi];
+        const dOutFar = dissim[yFarOut * w + xi];
+        const dOut = 0.70 * dOutNear + 0.30 * dOutFar;
+
+        const inPaperWeight = dIn < 28 ? 1.0 : Math.max(0.15, 1.0 - (dIn - 28) / 45);
+        const contrastGain = Math.max(0, dOut - dIn * 0.75);
+
+        if (dOutNear < 13) {
+          innerAlsoPaperPenalty += (dOutFar > 18 ? 22 : 14);
+        }
+
+        const ptVal = (bestE * 1.15 + Math.min(42, contrastGain * 1.1)) * inPaperWeight;
+        sumScore += ptVal;
+        if (bestE > 9.5 || contrastGain > 14) supported++;
+      }
+      const cov = supported / samples;
+      return { score: (sumScore / samples) * (0.45 + 0.55 * cov) - (innerAlsoPaperPenalty / samples), cov };
+    }
+
+    function scoreVertSegment(xA, yA, xB, yB, inSign, samples) {
+      const dx = xB - xA, dy = yB - yA;
+      if (Math.hypot(dx, dy) < h * 0.22) return { score: -1e9, cov: 0 };
+      let sumScore = 0, supported = 0, innerAlsoPaperPenalty = 0;
+
+      for (let s = 1; s <= samples; s++) {
+        const t = s / (samples + 1);
+        const xi = Math.round(xA + dx * t);
+        const yi = Math.round(yA + dy * t);
+        if (xi < 2 || xi >= w - 2 || yi < 2 || yi >= h - 2) continue;
+
+        let bestE = 0;
+        for (let ox = -2; ox <= 2; ox++) {
+          const xx = xi + ox;
+          if (xx >= 2 && xx < w - 2) {
+            const e = gradX[yi * w + xx];
+            if (e > bestE) bestE = e;
+          }
+        }
+
+        const xIn = Math.max(1, Math.min(w - 2, xi + inSign * offDist));
+        const xOut = Math.max(1, Math.min(w - 2, xi - inSign * offDist));
+        const xFarOut = Math.max(1, Math.min(w - 2, xi - inSign * (offDist * 2)));
+
+        const dIn = dissim[yi * w + xIn];
+        const dOutNear = dissim[yi * w + xOut];
+        const dOutFar = dissim[yi * w + xFarOut];
+        const dOut = 0.70 * dOutNear + 0.30 * dOutFar;
+
+        const inPaperWeight = dIn < 28 ? 1.0 : Math.max(0.15, 1.0 - (dIn - 28) / 45);
+        const contrastGain = Math.max(0, dOut - dIn * 0.75);
+
+        if (dOutNear < 13) {
+          innerAlsoPaperPenalty += (dOutFar > 18 ? 22 : 14);
+        }
+
+        const ptVal = (bestE * 1.15 + Math.min(42, contrastGain * 1.1)) * inPaperWeight;
+        sumScore += ptVal;
+        if (bestE > 9.5 || contrastGain > 14) supported++;
+      }
+      const cov = supported / samples;
+      return { score: (sumScore / samples) * (0.45 + 0.55 * cov) - (innerAlsoPaperPenalty / samples), cov };
+    }
+
+    function pickDiverseTopK(cands, k, minMidDiff) {
+      cands.sort((a, b) => b.score - a.score);
+      const picked = [];
+      for (let i = 0; i < cands.length && picked.length < k; i++) {
+        const c = cands[i];
+        let distinct = true;
+        for (let j = 0; j < picked.length; j++) {
+          if (Math.abs(c.mid - picked[j].mid) < minMidDiff && Math.abs(c.tilt - picked[j].tilt) < minMidDiff * 1.4) {
+            distinct = false;
+            break;
+          }
+        }
+        if (distinct) picked.push(c);
+      }
+      return picked;
+    }
+
+    const stepH = Math.max(4, Math.round(h / 48));
+    const maxTiltY = Math.round(h * 0.28);
+    const tiltStepY = Math.max(4, Math.round(h / 42));
+
+    const topCands = [];
+    for (let yMid = Math.round(h * 0.03); yMid <= Math.round(h * 0.46); yMid += stepH) {
+      for (let tilt = -maxTiltY; tilt <= maxTiltY; tilt += tiltStepY) {
+        const y0 = yMid - tilt * 0.5, y1 = yMid + tilt * 0.5;
+        if (y0 < 2 || y1 < 2 || y0 > h * 0.58 || y1 > h * 0.58) continue;
+        const res = scoreHorizSegment(w * 0.16, y0 + (y1 - y0) * 0.16, w * 0.84, y0 + (y1 - y0) * 0.84, +1, 22);
+        if (res.cov >= 0.25) topCands.push({ p0: y0, p1: y1, mid: yMid, tilt, score: res.score });
+      }
+    }
+
+    const botCands = [];
+    for (let yMid = Math.round(h * 0.54); yMid <= Math.round(h * 0.97); yMid += stepH) {
+      for (let tilt = -maxTiltY; tilt <= maxTiltY; tilt += tiltStepY) {
+        const y0 = yMid - tilt * 0.5, y1 = yMid + tilt * 0.5;
+        if (y0 > h - 3 || y1 > h - 3 || y0 < h * 0.42 || y1 < h * 0.42) continue;
+        const res = scoreHorizSegment(w * 0.16, y0 + (y1 - y0) * 0.16, w * 0.84, y0 + (y1 - y0) * 0.84, -1, 22);
+        if (res.cov >= 0.25) botCands.push({ p0: y0, p1: y1, mid: yMid, tilt, score: res.score });
+      }
+    }
+
+    const stepW = Math.max(4, Math.round(w / 48));
+    const maxTiltX = Math.round(w * 0.28);
+    const tiltStepX = Math.max(4, Math.round(w / 42));
+
+    const leftCands = [];
+    for (let xMid = Math.round(w * 0.03); xMid <= Math.round(w * 0.46); xMid += stepW) {
+      for (let tilt = -maxTiltX; tilt <= maxTiltX; tilt += tiltStepX) {
+        const x0 = xMid - tilt * 0.5, x1 = xMid + tilt * 0.5;
+        if (x0 < 2 || x1 < 2 || x0 > w * 0.58 || x1 > w * 0.58) continue;
+        const res = scoreVertSegment(x0 + (x1 - x0) * 0.16, h * 0.16, x0 + (x1 - x0) * 0.84, h * 0.84, +1, 22);
+        if (res.cov >= 0.25) leftCands.push({ p0: x0, p1: x1, mid: xMid, tilt, score: res.score });
+      }
+    }
+
+    const rightCands = [];
+    for (let xMid = Math.round(w * 0.54); xMid <= Math.round(w * 0.97); xMid += stepW) {
+      for (let tilt = -maxTiltX; tilt <= maxTiltX; tilt += tiltStepX) {
+        const x0 = xMid - tilt * 0.5, x1 = xMid + tilt * 0.5;
+        if (x0 > w - 3 || x1 > w - 3 || x0 < w * 0.42 || x1 < w * 0.42) continue;
+        const res = scoreVertSegment(x0 + (x1 - x0) * 0.16, h * 0.16, x0 + (x1 - x0) * 0.84, h * 0.84, -1, 22);
+        if (res.cov >= 0.25) rightCands.push({ p0: x0, p1: x1, mid: xMid, tilt, score: res.score });
+      }
+    }
+
+    const topList = pickDiverseTopK(topCands, 8, stepH * 1.6);
+    const botList = pickDiverseTopK(botCands, 8, stepH * 1.6);
+    const leftList = pickDiverseTopK(leftCands, 8, stepW * 1.6);
+    const rightList = pickDiverseTopK(rightCands, 8, stepW * 1.6);
+
+    topList.push({ p0: h * 0.02, p1: h * 0.02, mid: h * 0.02, tilt: 0, fallback: true });
+    botList.push({ p0: h * 0.98, p1: h * 0.98, mid: h * 0.98, tilt: 0, fallback: true });
+    leftList.push({ p0: w * 0.02, p1: w * 0.02, mid: w * 0.02, tilt: 0, fallback: true });
+    rightList.push({ p0: w * 0.98, p1: w * 0.98, mid: w * 0.98, tilt: 0, fallback: true });
+
+    const wm1 = w - 1, hm1 = h - 1;
+    function intersectHV(hLine, vLine) {
+      const a = (hLine.p1 - hLine.p0) / wm1;
+      const b = (vLine.p1 - vLine.p0) / hm1;
+      const denom = 1 - a * b;
+      if (Math.abs(denom) < 1e-5) return null;
+      const x = (vLine.p0 + b * hLine.p0) / denom;
+      const y = hLine.p0 + a * x;
+      return { x, y };
+    }
+
+    let bestCombo = null, bestTotalScore = -1e9;
+
+    for (let ti = 0; ti < topList.length; ti++) {
+      const T = topList[ti];
+      for (let bi = 0; bi < botList.length; bi++) {
+        const B = botList[bi];
+        if (B.mid - T.mid < h * 0.28) continue;
+        for (let li = 0; li < leftList.length; li++) {
+          const L = leftList[li];
+          const tl = intersectHV(T, L), bl = intersectHV(B, L);
+          if (!tl || !bl) continue;
+          if (tl.x < -w * 0.03 || tl.y < -h * 0.03 || bl.x < -w * 0.03 || bl.y > h * 1.03) continue;
+
+          for (let ri = 0; ri < rightList.length; ri++) {
+            const R = rightList[ri];
+            if (R.mid - L.mid < w * 0.28) continue;
+            const tr = intersectHV(T, R), br = intersectHV(B, R);
+            if (!tr || !br) continue;
+            if (tr.x > w * 1.03 || tr.y < -h * 0.03 || br.x > w * 1.03 || br.y > h * 1.03) continue;
+
+            const qNorm = [
+              { x: tl.x / wm1, y: tl.y / hm1 },
+              { x: tr.x / wm1, y: tr.y / hm1 },
+              { x: br.x / wm1, y: br.y / hm1 },
+              { x: bl.x / wm1, y: bl.y / hm1 }
+            ];
+            const area = checkDocumentQuadGeometry(qNorm);
+            if (area <= 0) continue;
+
+            const sT = T.fallback ? { score: 4, cov: 0.2 } : scoreHorizSegment(tl.x, tl.y, tr.x, tr.y, +1, 20);
+            const sB = B.fallback ? { score: 4, cov: 0.2 } : scoreHorizSegment(bl.x, bl.y, br.x, br.y, -1, 20);
+            const sL = L.fallback ? { score: 4, cov: 0.2 } : scoreVertSegment(tl.x, tl.y, bl.x, bl.y, +1, 20);
+            const sR = R.fallback ? { score: 4, cov: 0.2 } : scoreVertSegment(tr.x, tr.y, br.x, br.y, -1, 20);
+
+            if (Math.min(sT.cov, sB.cov, sL.cov, sR.cov) < 0.18) continue;
+
+            const rectScore = quadRectangularityFactor(qNorm);
+            const edgeMean = 0.25 * (sT.score + sB.score + sL.score + sR.score);
+            const total = edgeMean * Math.pow(area, 0.24) * rectScore;
+
+            if (total > bestTotalScore) {
+              bestTotalScore = total;
+              bestCombo = {
+                T: Object.assign({}, T),
+                B: Object.assign({}, B),
+                L: Object.assign({}, L),
+                R: Object.assign({}, R)
+              };
+            }
+          }
+        }
+      }
+    }
+
+    if (!bestCombo) return defaultQuad(0.04);
+
+    const fineSpan = Math.max(3, stepH);
+    if (!bestCombo.T.fallback) {
+      let bestS = -1e9, bP0 = bestCombo.T.p0, bP1 = bestCombo.T.p1;
+      for (let d0 = -fineSpan; d0 <= fineSpan; d0 += 1.5) {
+        for (let d1 = -fineSpan; d1 <= fineSpan; d1 += 1.5) {
+          const candT = { p0: bestCombo.T.p0 + d0, p1: bestCombo.T.p1 + d1 };
+          const tl = intersectHV(candT, bestCombo.L), tr = intersectHV(candT, bestCombo.R);
+          if (!tl || !tr) continue;
+          const sc = scoreHorizSegment(tl.x, tl.y, tr.x, tr.y, +1, 30).score;
+          if (sc > bestS) { bestS = sc; bP0 = candT.p0; bP1 = candT.p1; }
+        }
+      }
+      bestCombo.T.p0 = bP0; bestCombo.T.p1 = bP1;
+    }
+
+    if (!bestCombo.B.fallback) {
+      let bestS = -1e9, bP0 = bestCombo.B.p0, bP1 = bestCombo.B.p1;
+      for (let d0 = -fineSpan; d0 <= fineSpan; d0 += 1.5) {
+        for (let d1 = -fineSpan; d1 <= fineSpan; d1 += 1.5) {
+          const candB = { p0: bestCombo.B.p0 + d0, p1: bestCombo.B.p1 + d1 };
+          const bl = intersectHV(candB, bestCombo.L), br = intersectHV(candB, bestCombo.R);
+          if (!bl || !br) continue;
+          const sc = scoreHorizSegment(bl.x, bl.y, br.x, br.y, -1, 30).score;
+          if (sc > bestS) { bestS = sc; bP0 = candB.p0; bP1 = candB.p1; }
+        }
+      }
+      bestCombo.B.p0 = bP0; bestCombo.B.p1 = bP1;
+    }
+
+    const fineSpanW = Math.max(3, stepW);
+    if (!bestCombo.L.fallback) {
+      let bestS = -1e9, bP0 = bestCombo.L.p0, bP1 = bestCombo.L.p1;
+      for (let d0 = -fineSpanW; d0 <= fineSpanW; d0 += 1.5) {
+        for (let d1 = -fineSpanW; d1 <= fineSpanW; d1 += 1.5) {
+          const candL = { p0: bestCombo.L.p0 + d0, p1: bestCombo.L.p1 + d1 };
+          const tl = intersectHV(bestCombo.T, candL), bl = intersectHV(bestCombo.B, candL);
+          if (!tl || !bl) continue;
+          const sc = scoreVertSegment(tl.x, tl.y, bl.x, bl.y, +1, 30).score;
+          if (sc > bestS) { bestS = sc; bP0 = candL.p0; bP1 = candL.p1; }
+        }
+      }
+      bestCombo.L.p0 = bP0; bestCombo.L.p1 = bP1;
+    }
+
+    if (!bestCombo.R.fallback) {
+      let bestS = -1e9, bP0 = bestCombo.R.p0, bP1 = bestCombo.R.p1;
+      for (let d0 = -fineSpanW; d0 <= fineSpanW; d0 += 1.5) {
+        for (let d1 = -fineSpanW; d1 <= fineSpanW; d1 += 1.5) {
+          const candR = { p0: bestCombo.R.p0 + d0, p1: bestCombo.R.p1 + d1 };
+          const tr = intersectHV(bestCombo.T, candR), br = intersectHV(bestCombo.B, candR);
+          if (!tr || !br) continue;
+          const sc = scoreVertSegment(tr.x, tr.y, br.x, br.y, -1, 30).score;
+          if (sc > bestS) { bestS = sc; bP0 = candR.p0; bP1 = candR.p1; }
+        }
+      }
+      bestCombo.R.p0 = bP0; bestCombo.R.p1 = bP1;
+    }
+
+    const tlF = intersectHV(bestCombo.T, bestCombo.L);
+    const trF = intersectHV(bestCombo.T, bestCombo.R);
+    const brF = intersectHV(bestCombo.B, bestCombo.R);
+    const blF = intersectHV(bestCombo.B, bestCombo.L);
+    if (!tlF || !trF || !brF || !blF) return defaultQuad(0.04);
+
+    const clamp01 = v => Math.max(0.005, Math.min(0.995, v));
+    return [
+      { x: clamp01(tlF.x / wm1), y: clamp01(tlF.y / hm1) },
+      { x: clamp01(trF.x / wm1), y: clamp01(trF.y / hm1) },
+      { x: clamp01(brF.x / wm1), y: clamp01(brF.y / hm1) },
+      { x: clamp01(blF.x / wm1), y: clamp01(blF.y / hm1) }
+    ];
+  }
+
+  function quadRectangularityFactor(q) {
+    let absCosSum = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = q[(i + 3) % 4], b = q[i], c = q[(i + 1) % 4];
+      const v1x = a.x - b.x, v1y = a.y - b.y;
+      const v2x = c.x - b.x, v2y = c.y - b.y;
+      const d = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y);
+      if (d > 1e-6) absCosSum += Math.abs((v1x * v2x + v1y * v2y) / d);
+    }
+    const topW = Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y);
+    const botW = Math.hypot(q[2].x - q[3].x, q[2].y - q[3].y);
+    const leftH = Math.hypot(q[3].x - q[0].x, q[3].y - q[0].y);
+    const rightH = Math.hypot(q[2].x - q[1].x, q[2].y - q[1].y);
+    const asym = Math.abs(topW - botW) / Math.max(topW, botW) + Math.abs(leftH - rightH) / Math.max(leftH, rightH);
+    return 1.0 / (1.0 + 0.55 * absCosSum + 0.45 * asym);
+  }
+
+  function checkDocumentQuadGeometry(q) {
+    let area2 = 0;
+    for (let i = 0; i < 4; i++) {
+      const p1 = q[i], p2 = q[(i + 1) % 4];
+      area2 += p1.x * p2.y - p2.x * p1.y;
+    }
+    const area = Math.abs(area2) * 0.5;
+    if (area < 0.15 || area > 0.965) return -1;
+
+    let sign = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = q[(i + 3) % 4], b = q[i], c = q[(i + 1) % 4];
+      const v1x = a.x - b.x, v1y = a.y - b.y;
+      const v2x = c.x - b.x, v2y = c.y - b.y;
+      const len1 = Math.hypot(v1x, v1y), len2 = Math.hypot(v2x, v2y);
+      if (len1 < 0.20 || len2 < 0.20) return -1;
+      const cross = v1x * v2y - v1y * v2x;
+      const curSign = cross > 0 ? 1 : -1;
+      if (sign === 0) sign = curSign;
+      else if (sign !== curSign) return -1;
+      if (Math.abs((v1x * v2x + v1y * v2y) / (len1 * len2)) > 0.53) return -1;
+    }
+
+    const topW = Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y);
+    const botW = Math.hypot(q[2].x - q[3].x, q[2].y - q[3].y);
+    const leftH = Math.hypot(q[3].x - q[0].x, q[3].y - q[0].y);
+    const rightH = Math.hypot(q[2].x - q[1].x, q[2].y - q[1].y);
+    if (Math.max(topW, botW) / Math.min(topW, botW) > 1.80) return -1;
+    if (Math.max(leftH, rightH) / Math.min(leftH, rightH) > 1.80) return -1;
+    return area;
+  }
+
+  function defaultQuad(inset) {
+    const d = inset || 0;
+    return [
+      { x: d, y: d },
+      { x: 1 - d, y: d },
+      { x: 1 - d, y: 1 - d },
+      { x: d, y: 1 - d }
+    ];
+  }
+
+  // =========================================================================
+  // 2. 4-POINT PROJECTIVE HOMOGRAPHY PERSPECTIVE WARP (HIGH-RES)
+  // =========================================================================
+  function solveLinearSystem8(A, b) {
+    const n = 8;
+    const M = new Array(n);
+    for (let i = 0; i < n; i++) { M[i] = A[i].slice(); M[i].push(b[i]); }
+    for (let col = 0; col < n; col++) {
+      let maxRow = col, maxVal = Math.abs(M[col][col]);
+      for (let r = col + 1; r < n; r++) {
+        const v = Math.abs(M[r][col]);
+        if (v > maxVal) { maxVal = v; maxRow = r; }
+      }
+      if (maxVal < 1e-11) return null;
+      if (maxRow !== col) { const tmp = M[col]; M[col] = M[maxRow]; M[maxRow] = tmp; }
+      const pivot = M[col][col];
+      for (let r = col + 1; r < n; r++) {
+        const factor = M[r][col] / pivot;
+        if (factor === 0) continue;
+        for (let c = col; c <= n; c++) M[r][c] -= factor * M[col][c];
+      }
+    }
+    const x = new Float64Array(n);
+    for (let i = n - 1; i >= 0; i--) {
+      let sum = M[i][n];
+      for (let j = i + 1; j < n; j++) sum -= M[i][j] * x[j];
+      x[i] = sum / M[i][i];
+    }
+    return x;
+  }
+
+  function computeHomography(dstPts, srcPts) {
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+      const u = dstPts[i].x, v = dstPts[i].y;
+      const x = srcPts[i].x, y = srcPts[i].y;
+      A.push([u, v, 1, 0, 0, 0, -u * x, -v * x]); b.push(x);
+      A.push([0, 0, 0, u, v, 1, -u * y, -v * y]); b.push(y);
+    }
+    return solveLinearSystem8(A, b);
+  }
+
+  function isFullFrameQuad(quad) {
+    if (!quad || quad.length !== 4) return true;
+    const eps = 0.004;
+    return (
+      Math.abs(quad[0].x) < eps && Math.abs(quad[0].y) < eps &&
+      Math.abs(quad[1].x - 1) < eps && Math.abs(quad[1].y) < eps &&
+      Math.abs(quad[2].x - 1) < eps && Math.abs(quad[2].y - 1) < eps &&
+      Math.abs(quad[3].x) < eps && Math.abs(quad[3].y - 1) < eps
+    );
+  }
+
+  function perspectiveWarp(srcImgOrCanvas, quadNorm, maxOutDim) {
+    maxOutDim = maxOutDim || 2600;
+    const srcW = srcImgOrCanvas.naturalWidth || srcImgOrCanvas.width;
+    const srcH = srcImgOrCanvas.naturalHeight || srcImgOrCanvas.height;
+
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = srcW;
+    srcCanvas.height = srcH;
+    const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+    srcCtx.drawImage(srcImgOrCanvas, 0, 0, srcW, srcH);
+
+    if (isFullFrameQuad(quadNorm)) {
+      let outW = srcW, outH = srcH;
+      if (Math.max(outW, outH) > maxOutDim) {
+        const sc = maxOutDim / Math.max(outW, outH);
+        outW = Math.round(outW * sc);
+        outH = Math.round(outH * sc);
+        const outC = document.createElement('canvas');
+        outC.width = outW;
+        outC.height = outH;
+        const oCtx = outC.getContext('2d', { willReadFrequently: true });
+        oCtx.imageSmoothingEnabled = true;
+        oCtx.imageSmoothingQuality = 'high';
+        oCtx.drawImage(srcCanvas, 0, 0, outW, outH);
+        return outC;
+      }
+      return srcCanvas;
+    }
+
+    const srcPts = quadNorm.map(p => ({
+      x: Math.max(0, Math.min(srcW - 1, p.x * (srcW - 1))),
+      y: Math.max(0, Math.min(srcH - 1, p.y * (srcH - 1)))
+    }));
+
+    const topW = Math.hypot(srcPts[1].x - srcPts[0].x, srcPts[1].y - srcPts[0].y);
+    const botW = Math.hypot(srcPts[2].x - srcPts[3].x, srcPts[2].y - srcPts[3].y);
+    const leftH = Math.hypot(srcPts[3].x - srcPts[0].x, srcPts[3].y - srcPts[0].y);
+    const rightH = Math.hypot(srcPts[2].x - srcPts[1].x, srcPts[2].y - srcPts[1].y);
+
+    let outW = Math.max(64, Math.round(Math.max(topW, botW)));
+    let outH = Math.max(64, Math.round(Math.max(leftH, rightH)));
+
+    if (Math.max(outW, outH) > maxOutDim) {
+      const sc = maxOutDim / Math.max(outW, outH);
+      outW = Math.max(64, Math.round(outW * sc));
+      outH = Math.max(64, Math.round(outH * sc));
+    }
+
+    const dstPts = [
+      { x: 0, y: 0 },
+      { x: outW - 1, y: 0 },
+      { x: outW - 1, y: outH - 1 },
+      { x: 0, y: outH - 1 }
+    ];
+
+    const h = computeHomography(dstPts, srcPts);
+    if (!h) return srcCanvas;
+
+    const srcData = srcCtx.getImageData(0, 0, srcW, srcH).data;
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = outW;
+    outCanvas.height = outH;
+    const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
+    const outImg = outCtx.createImageData(outW, outH);
+    const dstData = outImg.data;
+
+    const h0 = h[0], h1 = h[1], h2 = h[2];
+    const h3 = h[3], h4 = h[4], h5 = h[5];
+    const h6 = h[6], h7 = h[7];
+    const maxSX = srcW - 1.001, maxSY = srcH - 1.001;
+
+    let dstIdx = 0;
+    for (let v = 0; v < outH; v++) {
+      const baseX = h1 * v + h2;
+      const baseY = h4 * v + h5;
+      const baseW = h7 * v + 1.0;
+
+      for (let u = 0; u < outW; u++) {
+        const wDenom = 1.0 / (h6 * u + baseW);
+        let sx = (h0 * u + baseX) * wDenom;
+        let sy = (h3 * u + baseY) * wDenom;
+        if (sx < 0) sx = 0; else if (sx > maxSX) sx = maxSX;
+        if (sy < 0) sy = 0; else if (sy > maxSY) sy = maxSY;
+
+        const x0 = sx | 0, y0 = sy | 0;
+        const fx = sx - x0, fy = sy - y0;
+        const ifx = 1.0 - fx, ify = 1.0 - fy;
+        const w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
+
+        const row0 = (y0 * srcW + x0) * 4;
+        const row1 = row0 + srcW * 4;
+
+        dstData[dstIdx]     = srcData[row0] * w00 + srcData[row0 + 4] * w10 + srcData[row1] * w01 + srcData[row1 + 4] * w11;
+        dstData[dstIdx + 1] = srcData[row0 + 1] * w00 + srcData[row0 + 5] * w10 + srcData[row1 + 1] * w01 + srcData[row1 + 5] * w11;
+        dstData[dstIdx + 2] = srcData[row0 + 2] * w00 + srcData[row0 + 6] * w10 + srcData[row1 + 2] * w01 + srcData[row1 + 6] * w11;
+        dstData[dstIdx + 3] = 255;
+        dstIdx += 4;
+      }
+    }
+
+    outCtx.putImageData(outImg, 0, 0);
+    return outCanvas;
+  }
+
+  // =========================================================================
+  // 3. STUDIO HD ILLUMINATION, WHITE-BALANCE, SHADOW REMOVAL & CLARITY ENGINE
+  // =========================================================================
+  function estimateSmoothIlluminationGrid(rgba, w, h, gridCols, gridRows) {
+    // Estimates 86th-percentile paper background (R, G, B) on a coarse grid,
+    // completely immune to dark headers, bold logos, diagrams, and text!
+    const gR = new Float32Array(gridCols * gridRows);
+    const gG = new Float32Array(gridCols * gridRows);
+    const gB = new Float32Array(gridCols * gridRows);
+
+    const cellW = w / gridCols;
+    const cellH = h / gridRows;
+    const step = Math.max(1, Math.floor(Math.min(cellW, cellH) / 14));
+
+    const globalLums = [];
+    for (let gy = 0; gy < gridRows; gy++) {
+      const y0 = Math.max(0, Math.floor((gy - 0.35) * cellH));
+      const y1 = Math.min(h - 1, Math.ceil((gy + 1.35) * cellH));
+
+      for (let gx = 0; gx < gridCols; gx++) {
+        const x0 = Math.max(0, Math.floor((gx - 0.35) * cellW));
+        const x1 = Math.min(w - 1, Math.ceil((gx + 1.35) * cellW));
+
+        const samples = [];
+        for (let y = y0; y <= y1; y += step) {
+          const row = y * w * 4;
+          for (let x = x0; x <= x1; x += step) {
+            const p = row + x * 4;
+            const r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            samples.push({ lum, r, g, b });
+          }
+        }
+        samples.sort((a, b) => a.lum - b.lum);
+        // Average between 82nd and 92nd percentile for noise-free local paper white!
+        const iStart = Math.floor(samples.length * 0.80);
+        const iEnd = Math.max(iStart + 1, Math.floor(samples.length * 0.93));
+        let sr = 0, sg = 0, sb = 0, cnt = 0;
+        for (let k = iStart; k < iEnd && k < samples.length; k++) {
+          sr += samples[k].r;
+          sg += samples[k].g;
+          sb += samples[k].b;
+          cnt++;
+        }
+        const idx = gy * gridCols + gx;
+        gR[idx] = sr / Math.max(1, cnt);
+        gG[idx] = sg / Math.max(1, cnt);
+        gB[idx] = sb / Math.max(1, cnt);
+        globalLums.push(0.299 * gR[idx] + 0.587 * gG[idx] + 0.114 * gB[idx]);
+      }
+    }
+
+    // Clamp any dark-photo-covered tile so dark pictures inside documents are NOT over-brightened!
+    const medBg = Math.max(90, medianOfArray(globalLums));
+    const minAllowed = medBg * 0.58;
+    for (let i = 0; i < gR.length; i++) {
+      const curL = 0.299 * gR[i] + 0.587 * gG[i] + 0.114 * gB[i];
+      if (curL < minAllowed) {
+        const lift = minAllowed / Math.max(1, curL);
+        gR[i] *= lift;
+        gG[i] *= lift;
+        gB[i] *= lift;
+      }
+    }
+
+    // Smooth the illumination grid twice with a 3x3 box pass so lighting transitions are velvety smooth
+    const sR = boxBlur2D(boxBlur2D(gR, gridCols, gridRows, 1), gridCols, gridRows, 1);
+    const sG = boxBlur2D(boxBlur2D(gG, gridCols, gridRows, 1), gridCols, gridRows, 1);
+    const sB = boxBlur2D(boxBlur2D(gB, gridCols, gridRows, 1), gridCols, gridRows, 1);
+
+    return { r: sR, g: sG, b: sB, cols: gridCols, rows: gridRows };
+  }
+
+  function applyNoiseGatedUnsharp5x5(rgba, w, h, amount, threshold) {
+    if (amount <= 0.01) return;
+    const n = w * h;
+    const lum = new Float32Array(n);
+    for (let i = 0, p = 0; i < n; i++, p += 4) {
+      lum[i] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
+    }
+
+    // Fast 5-tap separable Gaussian [1, 4, 6, 4, 1] / 16
+    const tmp = new Float32Array(n);
+    const blur = new Float32Array(n);
+    for (let y = 0; y < h; y++) {
+      const rOff = y * w;
+      for (let x = 0; x < w; x++) {
+        tmp[rOff + x] = (
+          lum[rOff + Math.max(0, x - 2)] +
+          4 * lum[rOff + Math.max(0, x - 1)] +
+          6 * lum[rOff + x] +
+          4 * lum[rOff + Math.min(w - 1, x + 1)] +
+          lum[rOff + Math.min(w - 1, x + 2)]
+        ) * 0.0625;
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - 2) * w;
+      const y1 = Math.max(0, y - 1) * w;
+      const y2 = y * w;
+      const y3 = Math.min(h - 1, y + 1) * w;
+      const y4 = Math.min(h - 1, y + 2) * w;
+      for (let x = 0; x < w; x++) {
+        blur[y2 + x] = (tmp[y0 + x] + 4 * tmp[y1 + x] + 6 * tmp[y2 + x] + 4 * tmp[y3 + x] + tmp[y4 + x]) * 0.0625;
+      }
+    }
+
+    // Apply luminance-preserving edge boost only when |detail| > threshold (suppresses paper grain!)
+    for (let i = 0, p = 0; i < n; i++, p += 4) {
+      const diff = lum[i] - blur[i];
+      const ad = Math.abs(diff);
+      if (ad <= threshold) continue;
+      const delta = (diff > 0 ? ad - threshold : -(ad - threshold)) * amount;
+      rgba[p]     = Math.min(255, Math.max(0, rgba[p] + delta));
+      rgba[p + 1] = Math.min(255, Math.max(0, rgba[p + 1] + delta));
+      rgba[p + 2] = Math.min(255, Math.max(0, rgba[p + 2] + delta));
+    }
+  }
+
+  function applyEnhancementsOnRgba(d, w, h, opts) {
+    const filter = (opts && opts.filter) || 'auto_hd';
+    const brightness = (opts && opts.brightness) || 0; // -50..+50
+    const contrast = (opts && opts.contrast) || 0;     // -50..+50
+    const sharpness = (opts && opts.sharpness) || 0;   // 0..100
+    const warmth = (opts && opts.warmth) || 0;         // -40 (warm) .. +40 (cool white)
+
+    if (filter === 'original' && brightness === 0 && contrast === 0 && sharpness === 0 && warmth === 0) {
+      return;
+    }
+
+    const n = w * h;
+
+    // 1. Illumination Flattening, Auto White Balance & Adaptive Ink Contrast
+    if (filter !== 'original') {
+      const gCols = 14, gRows = 18;
+      const grid = estimateSmoothIlluminationGrid(d, w, h, gCols, gRows);
+
+      // Sample normalized reflectance histogram (every 8th pixel) to measure true dark ink level!
+      const normSamples = [];
+      const scaleX = (gCols - 1) / Math.max(1, w - 1);
+      const scaleY = (gRows - 1) / Math.max(1, h - 1);
+
+      function sampleBgAt(x, y) {
+        const gx = x * scaleX, gy = y * scaleY;
+        const x0 = Math.min(gCols - 2, gx | 0);
+        const y0 = Math.min(gRows - 2, gy | 0);
+        const fx = gx - x0, fy = gy - y0;
+        const ifx = 1 - fx, ify = 1 - fy;
+        const w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
+        const i00 = y0 * gCols + x0;
+        const i10 = i00 + 1;
+        const i01 = i00 + gCols;
+        const i11 = i01 + 1;
+        return {
+          r: grid.r[i00] * w00 + grid.r[i10] * w10 + grid.r[i01] * w01 + grid.r[i11] * w11,
+          g: grid.g[i00] * w00 + grid.g[i10] * w10 + grid.g[i01] * w01 + grid.g[i11] * w11,
+          b: grid.b[i00] * w00 + grid.b[i10] * w10 + grid.b[i01] * w01 + grid.b[i11] * w11
+        };
+      }
+
+      const stepSample = Math.max(2, Math.floor(Math.min(w, h) / 140));
+      for (let y = Math.floor(h * 0.05); y < Math.ceil(h * 0.95); y += stepSample) {
+        for (let x = Math.floor(w * 0.05); x < Math.ceil(w * 0.95); x += stepSample) {
+          const bg = sampleBgAt(x, y);
+          const p = (y * w + x) * 4;
+          const rn = d[p] / Math.max(35, bg.r);
+          const gn = d[p + 1] / Math.max(35, bg.g);
+          const bn = d[p + 2] / Math.max(35, bg.b);
+          normSamples.push(0.299 * rn + 0.587 * gn + 0.114 * bn);
+        }
+      }
+      normSamples.sort((a, b) => a - b);
+      // 1.5th percentile captures faded dark ink (e.g., 0.65 on washed-out indoor photos!)
+      const pInkRaw = normSamples.length ? normSamples[Math.floor(normSamples.length * 0.015)] : 0.25;
+      // Distinct, well-calibrated tone curves for each studio preset:
+      // - auto_hd: clean studio lighting & natural shading preservation
+      // - magic: pure bright white paper & deep ink (removes page bleed-through)
+      // - light_boost: natural photo shadow lift without whitening colored backgrounds
+      // - blueprint: preserves fine faint CAD/pencil lines with maximum sharpness
+      let blackPt, whitePt, gamma, satBoost;
+      if (filter === 'magic') {
+        blackPt = Math.min(0.46, Math.max(0.08, pInkRaw * 0.72));
+        whitePt = 0.915;
+        gamma = 1.48;
+        satBoost = 1.30;
+      } else if (filter === 'light_boost') {
+        blackPt = Math.min(0.18, pInkRaw * 0.42);
+        whitePt = 0.98;
+        gamma = 0.84;
+        satBoost = 1.14;
+      } else if (filter === 'blueprint') {
+        blackPt = Math.min(0.28, Math.max(0.05, pInkRaw * 0.52));
+        whitePt = 0.955;
+        gamma = 1.32;
+        satBoost = 1.12;
+      } else if (filter === 'bw') {
+        blackPt = Math.min(0.44, Math.max(0.08, pInkRaw * 0.70));
+        whitePt = 0.905;
+        gamma = 1.40;
+        satBoost = 1.0;
+      } else {
+        // 'auto_hd' & 'gray'
+        blackPt = Math.min(0.35, Math.max(0.06, pInkRaw * 0.62));
+        whitePt = 0.950;
+        gamma = 1.26;
+        satBoost = 1.18;
+      }
+
+      // Precompute row interpolation weights for maximum speed across millions of pixels!
+      const xIdx0 = new Int32Array(w);
+      const xFx = new Float32Array(w);
+      for (let x = 0; x < w; x++) {
+        const gx = x * scaleX;
+        const x0 = Math.min(gCols - 2, gx | 0);
+        xIdx0[x] = x0;
+        xFx[x] = gx - x0;
+      }
+
+      const invSpan = 1.0 / Math.max(0.15, whitePt - blackPt);
+
+      for (let y = 0; y < h; y++) {
+        const gy = y * scaleY;
+        const y0 = Math.min(gRows - 2, gy | 0);
+        const fy = gy - y0, ify = 1 - fy;
+        const rowOff0 = y0 * gCols;
+        const rowOff1 = rowOff0 + gCols;
+
+        for (let x = 0; x < w; x++) {
+          const x0 = xIdx0[x];
+          const fx = xFx[x], ifx = 1 - fx;
+          const w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
+
+          const i00 = rowOff0 + x0;
+          const i01 = rowOff1 + x0;
+          const bgR = Math.max(38, grid.r[i00] * w00 + grid.r[i00 + 1] * w10 + grid.r[i01] * w01 + grid.r[i01 + 1] * w11);
+          const bgG = Math.max(38, grid.g[i00] * w00 + grid.g[i00 + 1] * w10 + grid.g[i01] * w01 + grid.g[i01 + 1] * w11);
+          const bgB = Math.max(38, grid.b[i00] * w00 + grid.b[i00 + 1] * w10 + grid.b[i01] * w01 + grid.b[i01 + 1] * w11);
+
+          const p = (y * w + x) * 4;
+          const rOrig = d[p], gOrig = d[p + 1], bOrig = d[p + 2];
+
+          // Blend partial vs full white-balance normalization for `light_boost` so colored photos keep natural backgrounds
+          let rn, gn, bn;
+          if (filter === 'light_boost') {
+            const bgAvg = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+            const softBg = 0.65 * bgAvg + 0.35 * 235;
+            rn = rOrig / softBg;
+            gn = gOrig / softBg;
+            bn = bOrig / softBg;
+          } else {
+            rn = rOrig / bgR;
+            gn = gOrig / bgG;
+            bn = bOrig / bgB;
+          }
+
+          const ln = 0.299 * rn + 0.587 * gn + 0.114 * bn;
+
+          if (filter === 'bw') {
+            // Crisp anti-aliased document B&W using illumination-flattened reflectance!
+            const t = (ln - blackPt) * invSpan;
+            let v;
+            if (t >= 0.84) v = 255;
+            else if (t <= 0.52) v = 10;
+            else v = 10 + ((t - 0.52) / 0.32) * 245;
+            d[p] = d[p + 1] = d[p + 2] = v;
+          } else if (filter === 'gray') {
+            let t = Math.max(0, Math.min(1, (ln - blackPt) * invSpan));
+            t = Math.pow(t, 1.35);
+            const v = t * 255;
+            d[p] = d[p + 1] = d[p + 2] = v;
+          } else {
+            // Auto HD, Magic Scan, Light Boost, Blueprint
+            let t = Math.max(0, Math.min(1, (ln - blackPt) * invSpan));
+            const mappedL = Math.pow(t, gamma) * 255.0;
+
+            const scale = mappedL / Math.max(0.004, ln);
+            let nr = rn * scale;
+            let ng = gn * scale;
+            let nb = bn * scale;
+
+            const avg = (nr + ng + nb) * 0.333333;
+            d[p]     = Math.min(255, Math.max(0, avg + (nr - avg) * satBoost));
+            d[p + 1] = Math.min(255, Math.max(0, avg + (ng - avg) * satBoost));
+            d[p + 2] = Math.min(255, Math.max(0, avg + (nb - avg) * satBoost));
+          }
+        }
+      }
+    }
+
+    // 2. Manual Lighting (Shadow-Safe Exposure), Contrast & Paper White-Coolness (Warmth)
+    if (brightness !== 0 || contrast !== 0 || warmth !== 0) {
+      // Brightness acts as a highlight-preserving gamma + offset so white paper doesn't clip grey details!
+      const expGamma = brightness !== 0 ? Math.pow(2, -brightness / 62) : 1.0;
+      const bOffset = brightness * 0.85;
+      const cFactor = (259 * (contrast * 1.85 + 255)) / (255 * (259 - contrast * 1.85));
+
+      const lutR = new Uint8ClampedArray(256);
+      const lutG = new Uint8ClampedArray(256);
+      const lutB = new Uint8ClampedArray(256);
+      // Positive `warmth` = cooler/whiter paper (removes yellow bulb cast: +B, -R slightly)
+      const coolShift = warmth * 0.45;
+
+      for (let i = 0; i < 256; i++) {
+        const gVal = Math.pow(i / 255, expGamma) * 255 + bOffset;
+        const base = cFactor * (gVal - 128) + 128;
+        // Apply white-balance tint predominantly to midtones/highlights, keeping black ink neutral!
+        const tintWeight = i / 255;
+        lutR[i] = base - coolShift * tintWeight;
+        lutG[i] = base;
+        lutB[i] = base + coolShift * 1.15 * tintWeight;
+      }
+
+      for (let p = 0; p < d.length; p += 4) {
+        d[p]     = lutR[d[p]];
+        d[p + 1] = lutG[d[p + 1]];
+        d[p + 2] = lutB[d[p + 2]];
+      }
+    }
+
+    // 3. Built-in Studio Clarity Sharpening + Manual Sharpness Slider
+    let autoSharp = 0;
+    if (filter === 'auto_hd') autoSharp = 0.85;
+    else if (filter === 'magic') autoSharp = 0.95;
+    else if (filter === 'bw') autoSharp = 0.75;
+    else if (filter === 'blueprint') autoSharp = 1.35;
+    else if (filter === 'light_boost') autoSharp = 0.65;
+
+    const totalSharp = autoSharp + (sharpness / 55);
+    if (totalSharp > 0.05) {
+      applyNoiseGatedUnsharp5x5(d, w, h, Math.min(2.2, totalSharp), 3.2);
+    }
+  }
+
+  function applyScannerEnhancements(srcCanvas, opts) {
+    const w = srcCanvas.width;
+    const h = srcCanvas.height;
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = w;
+    outCanvas.height = h;
+    const ctx = outCanvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(srcCanvas, 0, 0);
+
+    const imgData = ctx.getImageData(0, 0, w, h);
+    applyEnhancementsOnRgba(imgData.data, w, h, opts);
+    ctx.putImageData(imgData, 0, 0);
+    return outCanvas;
+  }
+
+  // =========================================================================
+  // 4. ARABIC-SAFE CANVAS WATERMARK STAMP GENERATOR FOR JSPDF
+  // =========================================================================
+  function createWatermarkOverlay(text, opacity) {
+    if (!text || !text.trim()) return null;
+    const clean = text.trim();
+    const c = document.createElement('canvas');
+    c.width = 900;
+    c.height = 900;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, c.width, c.height);
+
+    ctx.save();
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate((-32 * Math.PI) / 180);
+    ctx.font = '800 58px Cairo, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.direction = 'rtl';
+    ctx.fillStyle = `rgba(100, 116, 139, ${Math.max(0.05, Math.min(0.6, opacity || 0.16))})`;
+    ctx.fillText(clean, 0, 0);
+    ctx.restore();
+
+    return c.toDataURL('image/png');
+  }
+
+  global.DocuScanEngine = {
+    autoDetectDocumentQuad,
+    detectQuadFromRgba,
+    defaultQuad,
+    perspectiveWarp,
+    applyEnhancementsOnRgba,
+    applyScannerEnhancements,
+    createWatermarkOverlay
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+(function(){
+var E=window.DocuScanEngine;
+var S={mode:'batch',full:null,quad:null,filter:'auto_hd',base:null,screen:'home'};
+var FILTERS=[['auto_hd','تلقائي'],['magic','إيصال'],['blueprint','حراري'],['light_boost','طبيعي']];
+function $(i){return document.getElementById(i);}
+function show(id){
+  var a=document.getElementsByClassName('screen');
+  for(var i=0;i<a.length;i++)a[i].className='screen'+(a[i].id===id?' on':'');
+  S.screen=id;
+}
+function toast(t){var e=$('toast');e.textContent=t;e.style.display='block';setTimeout(function(){e.style.display='none';},2200);}
+function busy(on,fn){
+  $('busy').style.display=on?'flex':'none';
+  if(fn)setTimeout(fn,40);
+}
+window.startMode=function(m){S.mode=m;$('cropTitle').textContent=(m==='batch'?'الباتش':'إيصال')+' - قص الصورة';openCam();};
+function openCam(){
+  if(window.Android){Android.openCamera();}
+  else{
+    var f=document.createElement('input');f.type='file';f.accept='image/*';
+    f.onchange=function(){if(f.files&&f.files[0])loadImage(URL.createObjectURL(f.files[0]));};
+    f.click();
+  }
+}
+window.retake=openCam;
+window.goHome=function(){show('home');};
+window.onPhotoCancel=function(){busy(false);if(S.screen==='home'||!S.full)show('home');};
+window.onPhoto=function(t){loadImage('/photo?t='+t);};
+window.onBackKey=function(){
+  if(S.screen==='result'){show('crop');layoutCrop();return true;}
+  if(S.screen==='crop'){show('home');return true;}
+  return false;
+};
+function loadImage(url){
+  busy(true);
+  var img=new Image();
+  img.onload=function(){
+    var w=img.naturalWidth,h=img.naturalHeight;
+    var c=document.createElement('canvas');c.width=w;c.height=h;
+    c.getContext('2d').drawImage(img,0,0);
+    S.full=c;
+    setTimeout(function(){
+      var q;
+      try{q=E.autoDetectDocumentQuad(c);}catch(e){q=E.defaultQuad(0.04);}
+      if(!q||q.length!==4)q=E.defaultQuad(0.04);
+      S.quad=q;
+      busy(false);show('crop');layoutCrop();
+    },30);
+  };
+  img.onerror=function(){busy(false);toast('تعذر فتح الصورة');};
+  img.src=url;
+}
+
+/* ---------- crop screen ---------- */
+var cv=$('cv'),cx=cv.getContext('2d'),V={ds:1,ox:0,oy:0},drag=-1;
+function layoutCrop(){
+  var st=$('stage'),cw=st.clientWidth,ch=st.clientHeight;
+  cv.width=cw;cv.height=ch;
+  var fw=S.full.width,fh=S.full.height;
+  V.ds=Math.min((cw-28)/fw,(ch-28)/fh);
+  V.ox=(cw-fw*V.ds)/2;V.oy=(ch-fh*V.ds)/2;
+  drawCrop();
+}
+function pt(i){return [V.ox+S.quad[i].x*S.full.width*V.ds,V.oy+S.quad[i].y*S.full.height*V.ds];}
+function drawCrop(){
+  cx.fillStyle='#0B2447';cx.fillRect(0,0,cv.width,cv.height);
+  cx.drawImage(S.full,V.ox,V.oy,S.full.width*V.ds,S.full.height*V.ds);
+  var i,p;
+  cx.beginPath();
+  for(i=0;i<4;i++){p=pt(i);if(i===0)cx.moveTo(p[0],p[1]);else cx.lineTo(p[0],p[1]);}
+  cx.closePath();
+  cx.fillStyle='rgba(79,195,247,0.22)';cx.fill();
+  cx.lineWidth=3;cx.strokeStyle='#4FC3F7';cx.stroke();
+  for(i=0;i<4;i++){
+    p=pt(i);cx.beginPath();cx.arc(p[0],p[1],13,0,6.2832);
+    cx.fillStyle='#fff';cx.fill();cx.lineWidth=4;cx.strokeStyle='#1976D2';cx.stroke();
+  }
+}
+function evPos(e){
+  var t=e.touches&&e.touches.length?e.touches[0]:(e.changedTouches&&e.changedTouches.length?e.changedTouches[0]:e);
+  var r=cv.getBoundingClientRect();
+  return [t.clientX-r.left,t.clientY-r.top];
+}
+function down(e){
+  var p=evPos(e),best=-1,bd=52*52,i,q,d;
+  for(i=0;i<4;i++){q=pt(i);d=(q[0]-p[0])*(q[0]-p[0])+(q[1]-p[1])*(q[1]-p[1]);if(d<bd){bd=d;best=i;}}
+  drag=best;if(best>=0)e.preventDefault();
+}
+function move(e){
+  if(drag<0)return;e.preventDefault();
+  var p=evPos(e);
+  var x=(p[0]-V.ox)/(S.full.width*V.ds),y=(p[1]-V.oy)/(S.full.height*V.ds);
+  S.quad[drag]={x:Math.max(0.003,Math.min(0.997,x)),y:Math.max(0.003,Math.min(0.997,y))};
+  drawCrop();
+}
+function up(){drag=-1;}
+cv.addEventListener('touchstart',down,false);
+cv.addEventListener('touchmove',move,false);
+cv.addEventListener('touchend',up,false);
+cv.addEventListener('touchcancel',up,false);
+cv.addEventListener('mousedown',down,false);
+cv.addEventListener('mousemove',move,false);
+window.addEventListener('mouseup',up,false);
+
+/* ---------- result screen ---------- */
+function buildChips(){
+  var h='';
+  for(var i=0;i<FILTERS.length;i++)h+='<button class="fc'+(FILTERS[i][0]===S.filter?' on':'')+'" onclick="setFilter(\''+FILTERS[i][0]+'\')">'+FILTERS[i][1]+'</button>';
+  $('chips').innerHTML=h;
+}
+window.setFilter=function(f){
+  S.filter=f;buildChips();
+  busy(true,function(){renderPreview();busy(false);});
+};
+function renderPreview(){
+  var out=E.applyScannerEnhancements(S.base,{filter:S.filter});
+  var rc=$('rc'),st=$('rstage'),cw=st.clientWidth,ch=st.clientHeight;
+  var s=Math.min((cw-16)/out.width,(ch-16)/out.height);
+  rc.width=out.width;rc.height=out.height;
+  rc.style.width=Math.round(out.width*s)+'px';rc.style.height=Math.round(out.height*s)+'px';
+  rc.style.left=Math.round((cw-out.width*s)/2)+'px';rc.style.top=Math.round((ch-out.height*s)/2)+'px';
+  rc.getContext('2d').drawImage(out,0,0);
+}
+window.toResult=function(){
+  busy(true,function(){
+    try{
+      S.base=E.perspectiveWarp(S.full,S.quad,900);
+      show('result');buildChips();
+      $('resTitle').textContent=S.mode==='batch'?'الباتش':'إيصال';
+      renderPreview();
+    }catch(e){toast('خطأ في المعالجة');}
+    busy(false);
+  });
+};
+window.doSave=function(share){
+  busy(true,function(){
+    try{
+      var w=E.perspectiveWarp(S.full,S.quad,2600);
+      var o=E.applyScannerEnhancements(w,{filter:S.filter});
+      var b64=o.toDataURL('image/jpeg',0.92).split(',')[1];
+      var d=new Date(),z=function(n){return (n<10?'0':'')+n;};
+      var name=(S.mode==='batch'?'batch_':'receipt_')+d.getFullYear()+z(d.getMonth()+1)+z(d.getDate())+'_'+z(d.getHours())+z(d.getMinutes())+z(d.getSeconds())+'.jpg';
+      if(window.Android){
+        var p=Android.save(b64,name);
+        if(!p){toast('تعذر الحفظ');}
+        else{$('resInfo').textContent=o.width+'x'+o.height;toast('تم الحفظ');if(share)Android.share(p);}
+      }else{
+        var a=document.createElement('a');a.href='data:image/jpeg;base64,'+b64;a.download=name;a.click();
+      }
+    }catch(e){toast('خطأ في الحفظ');}
+    busy(false);
+  });
+};
+})();
+</script>
+</body>
+</html>
