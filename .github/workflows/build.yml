@@ -37,6 +37,11 @@ jobs:
               repositories {
                   google()
                   mavenCentral()
+                  // Tesseract4Android (قراية الأرقام) موجودة على JitPack بس
+                  maven {
+                      url 'https://jitpack.io'
+                      content { includeGroup 'com.github.adaptech-cz' }
+                  }
               }
           }
           rootProject.name = "A2R-CAM"
@@ -67,6 +72,8 @@ jobs:
                   targetSdk 33
                   versionCode 1
                   versionName "0.1"
+                  // مكتبة Tesseract لموبايلات ARM بس (32 و64 بت) — x86 بيتشال علشان الحجم
+                  ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
               }
 
               buildTypes {
@@ -85,6 +92,18 @@ jobs:
               lint {
                   abortOnError false
                   checkReleaseBuilds false
+              }
+
+              packagingOptions {
+                  // على أندرويد قديم المكتبات بتتفك من الـAPK عادي
+                  jniLibs { useLegacyPackaging true }
+              }
+          }
+
+          dependencies {
+              // Tesseract 4.1.1 — شغالة من أندرويد 4.1 (API 16). من غير androidx (مش محتاجينها)
+              implementation('com.github.adaptech-cz:Tesseract4Android:2.1.1') {
+                  exclude group: 'androidx.annotation'
               }
           }
           EOF_3
@@ -261,6 +280,26 @@ jobs:
                       MediaScannerConnection.scanFile(this, new String[]{f.getAbsolutePath()}, null, null);
                   } catch (Throwable t) {
                       // ignore
+                  }
+              }
+
+              private static boolean copyFile(File a, File b) {
+                  java.io.InputStream in = null;
+                  java.io.OutputStream out = null;
+                  try {
+                      in = new java.io.FileInputStream(a);
+                      out = new java.io.FileOutputStream(b);
+                      byte[] buf = new byte[16384];
+                      int n;
+                      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                      out.flush();
+                      return true;
+                  } catch (Throwable t) {
+                      b.delete();
+                      return false;
+                  } finally {
+                      try { if (in != null) in.close(); } catch (Exception e) { /* ignore */ }
+                      try { if (out != null) out.close(); } catch (Exception e) { /* ignore */ }
                   }
               }
 
@@ -706,6 +745,14 @@ jobs:
                                   scan(out);
                                   o.put("ok", true);
                                   o.put("path", out.getAbsolutePath());
+                                  // صورة السيستم (اختيارية): نسخة جنب الباتش بنفس الفولدر علشان تتبعت معاه
+                                  String sys = a.optString("sys", "");
+                                  if (sys.length() > 0 && safeName(sys)) {
+                                      File sf = new File(workDir(), sys);
+                                      String sn = a.optString("sysName", "system.jpg").replaceAll("[\\\\/:*?\"<>|]", " ").trim();
+                                      File so = new File(dir, sn.length() > 0 ? sn : "system.jpg");
+                                      if (sf.exists() && copyFile(sf, so)) { scan(so); o.put("sysPath", so.getAbsolutePath()); }
+                                  }
                               } catch (Throwable t) {
                                   try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
                               }
@@ -830,6 +877,63 @@ jobs:
                   @JavascriptInterface
                   public int sdk() { return Build.VERSION.SDK_INT; }
 
+                  /** قراية عدد المعاملات والإجمالي من صورة الباتش (في الخلفية — مبتعطلش حاجة). النتيجة في onOcr. */
+                  @JavascriptInterface
+                  public void ocrBatch(final String json) {
+                      final String sid, name;
+                      try {
+                          JSONObject a = new JSONObject(json);
+                          sid = a.optString("sid", "");
+                          name = new File(a.optString("file", "")).getName();
+                      } catch (Exception e) { return; }
+                      final File f = new File(workDir(), name);
+                      Ocr.cancel();
+                      Ocr.read(getApplicationContext(), f, new Ocr.Done() {
+                          @Override
+                          public void done(BatchParser.Result r, String err, long ms) {
+                              JSONObject o = new JSONObject();
+                              try {
+                                  o.put("sid", sid);
+                                  o.put("file", name);
+                                  o.put("ms", ms);
+                                  if (r == null) {
+                                      o.put("ok", false);
+                                      o.put("err", err == null ? "" : err);
+                                  } else {
+                                      o.put("ok", true);
+                                      if (r.count != null) o.put("count", r.count);
+                                      if (r.total != null) o.put("total", r.total);
+                                      o.put("parts", r.parts);
+                                      o.put("missing", r.missing);
+                                      o.put("detail", r.detail == null ? "" : r.detail);
+                                      o.put("hasText", r.hasText);
+                                      o.put("summary", r.summary);
+                                      o.put("reprint", r.reprint);
+                                      o.put("batchClosed", r.batchClosed);
+                                      if (r.date != null) o.put("date", r.date);
+                                  }
+                              } catch (Exception e) { /* ignore */ }
+                              android.util.Log.i("A2R-OCR", "result " + o);
+                              if ("cancelled".equals(err)) return;
+                              call("onOcr", o);
+                          }
+                      });
+                  }
+
+                  /** هزة خفيفة لما يكون في تنبيه في ورقة الباتش (من غير صلاحية اهتزاز). */
+                  @JavascriptInterface
+                  public void buzz() {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() {
+                              try {
+                                  if (web != null) web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS,
+                                          android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                              } catch (Throwable t) { /* ignore */ }
+                          }
+                      });
+                  }
+
                   @JavascriptInterface
                   public boolean isLight() { return light(); }
 
@@ -840,6 +944,815 @@ jobs:
               }
           }
           EOF_6
+          cat > app/src/main/java/com/a2r/cam/Ocr.java <<'EOF_OCR'
+          package com.a2r.cam;
+
+          import android.content.Context;
+          import android.content.res.AssetManager;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.Rect;
+          import android.os.StatFs;
+          import android.util.Log;
+
+          import com.googlecode.tesseract.android.ResultIterator;
+          import com.googlecode.tesseract.android.TessBaseAPI;
+
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+
+          /**
+           * قراية «عدد المعاملات» و«الإجمالي» من صورة الباتش بـ Tesseract (شغال من أندرويد 4.1).
+           * بيشتغل في خيط لوحده (مش نفس خيط الصور) فمبيعطلش أي حاجة، ولو فشل الخانات بتفضل فاضية.
+           */
+          final class Ocr {
+              private static final String TAG = "A2R-OCR";
+              static final long TIMEOUT_MS = 60000;      // أقصى وقت للقرايتين مع بعض
+              private static final int SHORT_SIDE = 1000; // عرض الورقة بعد التكبير/التصغير
+              private static final int MAX_PIX = 3000000; // حد البكسلات (ذاكرة الموبايلات الضعيفة)
+              private static final String TRAINED = "eng.traineddata";
+              private static final long TRAINED_SIZE = 4113088L;
+
+              private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
+              private static volatile boolean disabled = false;
+              private static volatile int seq = 0;
+              private static volatile TessBaseAPI running = null;
+
+              interface Done { void done(BatchParser.Result r, String err, long ms); }
+
+              private Ocr() {}
+
+              /** نسخ ملف اللغة من جوه التطبيق لملفات التطبيق (مرة واحدة). */
+              private static File dataDir(Context c) throws Exception {
+                  File base = new File(c.getFilesDir(), "tess");
+                  File td = new File(base, "tessdata");
+                  File f = new File(td, TRAINED);
+                  if (f.isFile() && f.length() == TRAINED_SIZE) return base;
+                  td.mkdirs();
+                  long free;
+                  try {
+                      StatFs st = new StatFs(c.getFilesDir().getAbsolutePath());
+                      free = (long) st.getAvailableBlocks() * (long) st.getBlockSize();
+                  } catch (Throwable t) { free = Long.MAX_VALUE; }
+                  if (free < TRAINED_SIZE + 3 * 1024 * 1024) throw new Exception("no space");
+                  File tmp = new File(td, TRAINED + ".tmp");
+                  AssetManager am = c.getAssets();
+                  InputStream in = null; OutputStream out = null;
+                  try {
+                      in = am.open("tessdata/" + TRAINED);
+                      out = new FileOutputStream(tmp);
+                      byte[] buf = new byte[65536];
+                      int n;
+                      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                  } finally {
+                      if (in != null) try { in.close(); } catch (Exception e) { /* ignore */ }
+                      if (out != null) try { out.close(); } catch (Exception e) { /* ignore */ }
+                  }
+                  if (tmp.length() != TRAINED_SIZE || !tmp.renameTo(f)) { tmp.delete(); throw new Exception("copy"); }
+                  return base;
+              }
+
+              /** صورة الورقة رمادي (بايت لكل بكسل)، عرض الورقة حوالي 1000 بكسل. */
+              static final class Gray { byte[] px; int w, h; }
+
+              private static Gray loadGray(File f) {
+                  BitmapFactory.Options o = new BitmapFactory.Options();
+                  o.inJustDecodeBounds = true;
+                  BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+                  if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+                  int sw = Math.min(o.outWidth, o.outHeight);
+                  int sample = 1;
+                  while (sw / (sample * 2) >= SHORT_SIDE && (long) (o.outWidth / sample) * (o.outHeight / sample) > MAX_PIX) sample *= 2;
+                  Bitmap b = null;
+                  for (int tries = 0; tries < 3 && b == null; tries++) {
+                      try {
+                          BitmapFactory.Options o2 = new BitmapFactory.Options();
+                          o2.inSampleSize = sample;
+                          o2.inPreferredConfig = Bitmap.Config.RGB_565; // نص الذاكرة
+                          b = BitmapFactory.decodeFile(f.getAbsolutePath(), o2);
+                      } catch (OutOfMemoryError e) { System.gc(); sample *= 2; }
+                  }
+                  if (b == null) return null;
+                  int w0 = b.getWidth(), h0 = b.getHeight();
+                  byte[] g0 = new byte[w0 * h0];
+                  int[] row = new int[w0];
+                  for (int y = 0; y < h0; y++) {
+                      b.getPixels(row, 0, w0, 0, y, w0, 1);
+                      int off = y * w0;
+                      for (int x = 0; x < w0; x++) {
+                          int p = row[x];
+                          g0[off + x] = (byte) ((((p >> 16) & 255) * 77 + ((p >> 8) & 255) * 150 + (p & 255) * 29) >> 8);
+                      }
+                  }
+                  b.recycle();
+                  double k = SHORT_SIDE / (double) Math.min(w0, h0);
+                  if ((double) w0 * k * h0 * k > MAX_PIX) k = Math.sqrt(MAX_PIX / ((double) w0 * h0));
+                  Gray g = new Gray();
+                  if (Math.abs(k - 1) < 0.05) { g.px = g0; g.w = w0; g.h = h0; return g; }
+                  int w = Math.max(1, (int) (w0 * k)), h = Math.max(1, (int) (h0 * k));
+                  byte[] px = new byte[w * h];
+                  // تكبير/تصغير خطي
+                  for (int y = 0; y < h; y++) {
+                      double sy = (y + 0.5) / k - 0.5;
+                      int y1 = (int) Math.floor(sy); double fy = sy - y1;
+                      if (y1 < 0) { y1 = 0; fy = 0; }
+                      int y2 = Math.min(h0 - 1, y1 + 1); y1 = Math.min(h0 - 1, y1);
+                      for (int x = 0; x < w; x++) {
+                          double sx = (x + 0.5) / k - 0.5;
+                          int x1 = (int) Math.floor(sx); double fx = sx - x1;
+                          if (x1 < 0) { x1 = 0; fx = 0; }
+                          int x2 = Math.min(w0 - 1, x1 + 1); x1 = Math.min(w0 - 1, x1);
+                          double a = (g0[y1 * w0 + x1] & 255) * (1 - fx) + (g0[y1 * w0 + x2] & 255) * fx;
+                          double c = (g0[y2 * w0 + x1] & 255) * (1 - fx) + (g0[y2 * w0 + x2] & 255) * fx;
+                          px[y * w + x] = (byte) (int) (a * (1 - fy) + c * fy + 0.5);
+                      }
+                  }
+                  g.px = px; g.w = w; g.h = h;
+                  return g;
+              }
+
+              /** أبيض وأسود حسب متوسط المنطقة حوالين كل بكسل (ورق حراري بإضاءة مش متساوية). */
+              static byte[] threshold(byte[] g, int w, int h) {
+                  int r = Math.max(8, Math.min(w, h) / 40);
+                  byte[] hm = new byte[w * h];
+                  for (int y = 0; y < h; y++) {
+                      int off = y * w, s = 0, n = 0;
+                      for (int x = 0; x <= Math.min(w - 1, r); x++) { s += g[off + x] & 255; n++; }
+                      for (int x = 0; x < w; x++) {
+                          hm[off + x] = (byte) ((s + n / 2) / n);
+                          int add = x + r + 1, rem = x - r;
+                          if (add < w) { s += g[off + add] & 255; n++; }
+                          if (rem >= 0) { s -= g[off + rem] & 255; n--; }
+                      }
+                  }
+                  byte[] out = new byte[w * h];
+                  int[] cs = new int[w];
+                  int n = 0;
+                  for (int y = 0; y <= Math.min(h - 1, r); y++) { for (int x = 0; x < w; x++) cs[x] += hm[y * w + x] & 255; n++; }
+                  for (int y = 0; y < h; y++) {
+                      int off = y * w;
+                      for (int x = 0; x < w; x++) {
+                          int mean = cs[x] / n;
+                          out[off + x] = (byte) ((g[off + x] & 255) * 100 < mean * 90 ? 0 : 255);
+                      }
+                      int add = y + r + 1, rem = y - r;
+                      if (add < h) { for (int x = 0; x < w; x++) cs[x] += hm[add * w + x] & 255; n++; }
+                      if (rem >= 0) { for (int x = 0; x < w; x++) cs[x] -= hm[rem * w + x] & 255; n--; }
+                  }
+                  return out;
+              }
+
+              private static List<BatchParser.Line> recognize(TessBaseAPI api, byte[] px, int w, int h, int psm) {
+                  api.setPageSegMode(psm);
+                  api.setImage(px, w, h, 1, w);
+                  api.getUTF8Text(); // بيشغّل القراية
+                  List<BatchParser.Line> out = new ArrayList<BatchParser.Line>();
+                  ResultIterator it = api.getResultIterator();
+                  if (it == null) return out;
+                  try {
+                      it.begin();
+                      do {
+                          String t = it.getUTF8Text(TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE);
+                          Rect rc = it.getBoundingRect(TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE);
+                          if (t == null || rc == null) continue;
+                          t = t.replace('\n', ' ').trim();
+                          if (t.length() == 0) continue;
+                          out.add(new BatchParser.Line(t, rc.left, rc.top, rc.right, rc.bottom));
+                      } while (it.next(TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE));
+                  } finally {
+                      it.delete();
+                  }
+                  return out;
+              }
+
+              /** إلغاء أي قراية شغالة (لما الصورة تتغير). */
+              static void cancel() {
+                  seq++;
+                  TessBaseAPI a = running;
+                  if (a != null) try { a.stop(); } catch (Throwable t) { /* ignore */ }
+              }
+
+              static void read(final Context ctx, final File file, final Done cb) {
+                  final int my = ++seq;
+                  final long t0 = System.currentTimeMillis();
+                  final TessBaseAPI[] holder = new TessBaseAPI[1];
+                  // ساعة: لو القراية طولت نوقفها
+                  final Thread watch = new Thread(new Runnable() {
+                      @Override public void run() {
+                          try { Thread.sleep(TIMEOUT_MS); } catch (InterruptedException e) { return; }
+                          TessBaseAPI a = holder[0];
+                          if (a != null) try { a.stop(); } catch (Throwable t) { /* ignore */ }
+                      }
+                  });
+                  EXEC.execute(new Runnable() {
+                      @Override public void run() {
+                          if (my != seq) { cb.done(null, "cancelled", 0); return; }
+                          if (disabled) { cb.done(null, "disabled", 0); return; }
+                          BatchParser.Result a = null, b = null;
+                          TessBaseAPI api = null;
+                          String err = null;
+                          try {
+                              File base = dataDir(ctx);
+                              Gray g = loadGray(file);
+                              if (g == null) throw new Exception("decode");
+                              try {
+                                  api = new TessBaseAPI();
+                              } catch (Throwable t) { // مكتبة Tesseract مش شغالة على الموبايل ده
+                                  disabled = true;
+                                  throw new Exception("lib: " + t);
+                              }
+                              if (!api.init(base.getAbsolutePath(), "eng", TessBaseAPI.OEM_LSTM_ONLY)) throw new Exception("init");
+                              holder[0] = api; running = api;
+                              watch.setDaemon(true);
+                              watch.start();
+                              byte[] bw = threshold(g.px, g.w, g.h);
+                              // القراية الأولى: أبيض وأسود
+                              a = BatchParser.read(recognize(api, bw, g.w, g.h, TessBaseAPI.PageSegMode.PSM_SINGLE_COLUMN));
+                              bw = null;
+                              Log.i(TAG, "pass1 " + (System.currentTimeMillis() - t0) + "ms c=" + a.count + "/" + a.cStr + " t=" + a.total + "/" + a.tStr);
+                              boolean sure = a.count != null && a.cStr >= 2 && a.total != null && a.tStr >= 2;
+                              if (!sure && my == seq && System.currentTimeMillis() - t0 < TIMEOUT_MS) {
+                                  // القراية التانية: الصورة الرمادية زي ما هي
+                                  b = BatchParser.read(recognize(api, g.px, g.w, g.h, TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK));
+                                  Log.i(TAG, "pass2 " + (System.currentTimeMillis() - t0) + "ms c=" + b.count + "/" + b.cStr + " t=" + b.total + "/" + b.tStr);
+                              }
+                          } catch (Throwable t) {
+                              err = String.valueOf(t);
+                              Log.w(TAG, "ocr failed: " + err);
+                          } finally {
+                              watch.interrupt();
+                              holder[0] = null; running = null;
+                              if (api != null) try { api.end(); } catch (Throwable t) { /* ignore */ }
+                          }
+                          long ms = System.currentTimeMillis() - t0;
+                          if (my != seq) { cb.done(null, "cancelled", ms); return; }
+                          if (ms > TIMEOUT_MS + 2000) { cb.done(null, "timeout", ms); return; }
+                          if (a == null) { cb.done(null, err == null ? "empty" : err, ms); return; }
+                          BatchParser.Result r = b == null ? BatchParser.single(a) : BatchParser.combine(a, b);
+                          // التنبيهات من القراية الأولى (ولو مفيهاش نص كفاية، من التانية)
+                          BatchParser.Result m = a.hasText ? a : (b != null && b.hasText ? b : a);
+                          r.hasText = m.hasText; r.summary = m.summary || (b != null && b.summary);
+                          r.reprint = m.reprint || (b != null && b.reprint);
+                          r.batchClosed = a.batchClosed || (b != null && b.batchClosed);
+                          r.date = m.date != null ? m.date : (b != null ? b.date : null);
+                          cb.done(r, err, ms);
+                      }
+                  });
+              }
+          }
+          EOF_OCR
+          cat > app/src/main/java/com/a2r/cam/BatchParser.java <<'EOF_BP'
+          package com.a2r.cam;
+
+          import java.util.ArrayList;
+          import java.util.Collections;
+          import java.util.Comparator;
+          import java.util.LinkedHashSet;
+          import java.util.LinkedHashMap;
+          import java.util.List;
+          import java.util.Map;
+          import java.util.Locale;
+          import java.util.Set;
+          import java.util.regex.Matcher;
+          import java.util.regex.Pattern;
+
+          /**
+           * قراية ورقة الباتش من نص الـ OCR (Tesseract) — نفس منطق A2R (parseBatchRows) بالظبط،
+           * ومعاه تحمّل لغلطات القراية (O بدل 0، S بدل 5، فواصل متلخبطة، كلمات ناقصة حرف).
+           * Java عادي من غير Android علشان يتجرب لوحده.
+           */
+          public final class BatchParser {
+              private BatchParser() {}
+
+              /** سطر نص من الـ OCR بمكانه في الصورة. */
+              public static final class Line {
+                  public final String text;
+                  public final float l, t, r, b;
+                  public Line(String text, float l, float t, float r, float b) {
+                      this.text = text; this.l = l; this.t = t; this.r = r; this.b = b;
+                  }
+                  float cy() { return (t + b) / 2f; }
+                  float cx() { return (l + r) / 2f; }
+                  float h() { return b - t; }
+              }
+
+              /** نتيجة القراية. null = متقراش (الخانة تفضل فاضية). */
+              public static final class Result {
+                  public String count, total;
+                  public int parts = 1, missing = 0;
+                  /** قوة القراية: 2 متأكدة (مجموع الكروت = الإجمالي)، 1 اتقرت في سطرين، 0 مرة واحدة، -1 مفيش */
+                  public int cStr = -1, tStr = -1;
+                  public String detail = "";
+                  // تنبيهات زي A2R
+                  public boolean summary, reprint, batchClosed, hasText;
+                  public String date; // dd/MM/yyyy
+                  public int dY, dM, dD;
+                  Result(String c, String t) { count = c; total = t; }
+              }
+
+              // ---------------- تنضيف النص ----------------
+              private static final String AR = "٠١٢٣٤٥٦٧٨٩", FA = "۰۱۲۳۴۵۶۷۸۹";
+
+              static String arDigits(String r) {
+                  StringBuilder b = new StringBuilder(r.length());
+                  for (int k = 0; k < r.length(); k++) {
+                      char ch = r.charAt(k);
+                      int i = AR.indexOf(ch), j = FA.indexOf(ch);
+                      if (i >= 0) b.append((char) ('0' + i));
+                      else if (j >= 0) b.append((char) ('0' + j));
+                      else if (ch == '٫') b.append('.');
+                      else b.append(ch);
+                  }
+                  return b.toString();
+              }
+
+              private static final Pattern NUMTOK = Pattern.compile("[0-9OoSsIl|BZ][0-9OoSsIl|BZ,.]*[0-9OoSsIl|BZ]|[0-9]");
+              private static final Pattern SPLIT_DEC = Pattern.compile("(\\d)(?:\\s+([.,])\\s*|([.,])\\s+)(\\d{2})(?![\\d])");
+              private static final Pattern SPLIT_THOU = Pattern.compile("(\\d{1,3}),\\s+(\\d{3})(?=[.,]\\d{2}(?![\\d]))");
+
+              /**
+               * أرقام متلخبطة من القراية: «24,O49.95» → «24,049.95»، «S,275.78» → «5,275.78»، «24.049, 95» → «24.049,95».
+               * بيتلمس بس الكلمة اللي فيها رقمين على الأقل ومفيهاش حروف تانية (علشان Sale / Total يفضلوا زي ما هم).
+               */
+              static String messyNumbers(String row) {
+                  String r = arDigits(row);
+                  r = SPLIT_DEC.matcher(r).replaceAll("$1$2$3$4");
+                  r = SPLIT_THOU.matcher(r).replaceAll("$1,$2");
+                  Matcher m = NUMTOK.matcher(r);
+                  StringBuffer sb = new StringBuffer();
+                  while (m.find()) {
+                      String tk = m.group();
+                      int digits = 0;
+                      for (int i = 0; i < tk.length(); i++) if (Character.isDigit(tk.charAt(i))) digits++;
+                      int letters = 0;
+                      for (int i = 0; i < tk.length(); i++) if (Character.isLetter(tk.charAt(i))) letters++;
+                      boolean edgeOk = (m.start() == 0 || !Character.isLetter(r.charAt(m.start() - 1)))
+                              && (m.end() >= r.length() || !Character.isLetter(r.charAt(m.end())));
+                      if (digits >= 2 && letters <= Math.max(1, digits / 3) && edgeOk) {
+                          StringBuilder o = new StringBuilder();
+                          for (int i = 0; i < tk.length(); i++) {
+                              char c = tk.charAt(i);
+                              switch (c) {
+                                  case 'O': case 'o': o.append('0'); break;
+                                  case 'S': case 's': o.append('5'); break;
+                                  case 'I': case 'l': case '|': o.append('1'); break;
+                                  case 'B': o.append('8'); break;
+                                  case 'Z': o.append('2'); break;
+                                  default: o.append(c);
+                              }
+                          }
+                          tk = o.toString();
+                      }
+                      m.appendReplacement(sb, Matcher.quoteReplacement(tk));
+                  }
+                  m.appendTail(sb);
+                  return sb.toString();
+              }
+
+              /** حروف بس (كابيتال) مع تحويل الأرقام اللي شبه الحروف — للبحث عن الكلمات المهمة. */
+              static String letters(String s) {
+                  StringBuilder b = new StringBuilder(s.length());
+                  String u = s.toUpperCase(Locale.US);
+                  for (int i = 0; i < u.length(); i++) {
+                      char c = u.charAt(i);
+                      if (c >= 'A' && c <= 'Z') b.append(c);
+                      else if (c == '0') b.append('O');
+                      else if (c == '1' || c == '|' || c == '!') b.append('I');
+                      else if (c == '5' || c == '$') b.append('S');
+                      else if (c == '8') b.append('B');
+                      else if (c == '6') b.append('G');
+                      else if (c == '2') b.append('Z');
+                  }
+                  return b.toString();
+              }
+
+              /** في كلمة قريبة من word جوه text (فرق k حروف بالكتير)؟ text و word حروف بس. */
+              static boolean fuzzy(String text, String word, int k) {
+                  int n = word.length();
+                  if (n == 0) return true;
+                  int[] prev = new int[n + 1], cur = new int[n + 1];
+                  for (int i = 0; i <= n; i++) prev[i] = i;
+                  if (prev[n] <= k) return true;
+                  for (int j = 1; j <= text.length(); j++) {
+                      cur[0] = 0;
+                      char tc = text.charAt(j - 1);
+                      for (int i = 1; i <= n; i++) {
+                          int sub = prev[i - 1] + (word.charAt(i - 1) == tc ? 0 : 1);
+                          int del = prev[i] + 1, ins = cur[i - 1] + 1;
+                          cur[i] = Math.min(sub, Math.min(del, ins));
+                      }
+                      if (cur[n] <= k) return true;
+                      int[] t = prev; prev = cur; cur = t;
+                  }
+                  return false;
+              }
+
+              static boolean kw(String row, String word) {
+                  String L = letters(row);
+                  int k = word.length() >= 10 ? 2 : (word.length() >= 5 ? 1 : 0);
+                  return fuzzy(L, word, k);
+              }
+
+              // ---------------- نفس أنماط A2R ----------------
+              static final Pattern DEC = Pattern.compile("(?<![\\d.,])\\d[\\d,]*[.,]\\d{2}(?![\\d.,])");
+              static final Pattern COUNT_KW = Pattern.compile("count|cnt|txn|trans|no\\.?\\s*of|number|qty|عدد", Pattern.CASE_INSENSITIVE);
+              static final Pattern TOTAL_KW = Pattern.compile("total|amount|amt|sum|sales?|net|egp|اجمالي|إجمالي|مبلغ", Pattern.CASE_INSENSITIVE);
+              static final Pattern INT = Pattern.compile("(?<![\\d.,:/\\-])\\d{1,6}(?![\\d.,:/\\-])");
+              static final Pattern PAREN = Pattern.compile("[(\\[{]([^)\\]}\\r\\n]*)[)\\]}]");
+              static final Pattern WHOLE_COUNT = Pattern.compile("^[0-9OoIl]{1,6}$");
+              static final Pattern OPEN = Pattern.compile("[(\\[{]");
+              static final Pattern DATE_ISO = Pattern.compile("(?<!\\d)(20\\d{2})\\s?[-/.]\\s?(\\d{1,2})\\s?[-/.]\\s?(\\d{1,2})(?!\\d)");
+              static final Pattern DATE_DMY = Pattern.compile("(?<!\\d)(\\d{1,2})\\s?[-/.]\\s?(\\d{1,2})\\s?[-/.]\\s?(20\\d{2})(?!\\d)");
+              static final Pattern ALNUM = Pattern.compile("[A-Za-z0-9]");
+
+              static Double num(String raw) {
+                  Matcher m = Pattern.compile("[.,](\\d{2})$").matcher(raw);
+                  if (!m.find()) return null;
+                  String ip = raw.substring(0, m.start()).replaceAll("[.,]", "");
+                  try { return Double.parseDouble(ip + "." + m.group(1)); } catch (Exception e) { return null; }
+              }
+
+              static String fix2(double v) { return String.format(Locale.US, "%.2f", v); }
+              static long cents(String t) { return Math.round(Double.parseDouble(t) * 100); }
+
+              static boolean isGrand(String r) { return kw(r, "GRAND"); }
+              static boolean isEnd(String r) {
+                  String L = letters(r);
+                  return fuzzy(L, "THANK", 1) || fuzzy(L, "HOTLINE", 1) || L.contains("NBE");
+              }
+              static boolean isSaleOrTotal(String r) {
+                  String L = letters(r);
+                  return fuzzy(L, "SALE", 1) || fuzzy(L, "TOTAL", 1);
+              }
+              static boolean isNetAmount(String r) {
+                  String L = letters(r);
+                  return fuzzy(L, "NETAMOUNT", 2);
+              }
+
+              /** القيم اللي اتقرت في صف: المبالغ (بالقرش) والأعداد (بين أقواس أو «Sale 057 18,957.49»). */
+              static void rowValues(String r, Map<Long, Integer> decs, Map<String, Integer> counts) {
+                  String rn = messyNumbers(r);
+                  Matcher dm = DEC.matcher(rn);
+                  while (dm.find()) {
+                      Double v = num(dm.group());
+                      if (v != null) inc(decs, Math.round(v * 100));
+                  }
+                  Matcher pm = PAREN.matcher(rn);
+                  boolean any = false;
+                  while (pm.find()) {
+                      String tok = pm.group(1).trim();
+                      if (!WHOLE_COUNT.matcher(tok).matches()) continue; // زبالة بين أقواس = تتساب
+                      any = true;
+                      inc(counts, tok.replaceAll("[Oo]", "0").replaceAll("[Il]", "1"));
+                  }
+                  // Tesseract ساعات بيشيل الأقواس: «Sale 057 18,957.49» — العدد هو الرقم قبل المبلغ
+                  if (!any && isSaleOrTotal(r) && !isNetAmount(r)) {
+                      Matcher d2 = DEC.matcher(rn);
+                      if (d2.find()) {
+                          String before = rn.substring(0, d2.start()).replaceAll("[^0-9 ]", " ");
+                          Matcher im = Pattern.compile("(?<!\\d)\\d{2,4}(?!\\d)").matcher(before);
+                          List<String> got = new ArrayList<String>();
+                          while (im.find()) got.add(im.group());
+                          if (got.size() == 1) inc(counts, got.get(0));
+                      }
+                  }
+              }
+
+              static <K> void inc(Map<K, Integer> m, K k) { Integer v = m.get(k); m.put(k, v == null ? 1 : v + 1); }
+
+              /** أكتر قيمة اتكررت (لو في تعادل = مش أكيد → null). */
+              static <K> K mode(Map<K, Integer> m) {
+                  K best = null; int bn = 0; boolean tie = false;
+                  for (Map.Entry<K, Integer> e : m.entrySet()) {
+                      if (e.getValue() > bn) { best = e.getKey(); bn = e.getValue(); tie = false; }
+                      else if (e.getValue() == bn) tie = true;
+                  }
+                  return tie ? null : best;
+              }
+              static <K> int freq(Map<K, Integer> m, K k) { Integer v = m.get(k); return v == null ? 0 : v; }
+
+              /** العدد: أكتر قراية، ولو تعادل بين «021» و«621» ناخد اللي بيبدأ بصفر (الماكينة بتطبع 3 أرقام). */
+              static Integer countMode(Map<String, Integer> m) {
+                  Map<Integer, Integer> byVal = new LinkedHashMap<Integer, Integer>();
+                  for (Map.Entry<String, Integer> e : m.entrySet()) {
+                      int v = Integer.parseInt(e.getKey());
+                      Integer o = byVal.get(v); byVal.put(v, (o == null ? 0 : o) + e.getValue());
+                  }
+                  Integer md = mode(byVal);
+                  if (md != null) return md;
+                  int top = 0;
+                  for (int v : byVal.values()) top = Math.max(top, v);
+                  Integer z = null; int nz = 0;
+                  for (Map.Entry<String, Integer> e : m.entrySet()) {
+                      if (byVal.get(Integer.parseInt(e.getKey())) != top) continue;
+                      if (e.getKey().length() == 3 && e.getKey().charAt(0) == '0') { nz++; z = Integer.parseInt(e.getKey()); }
+                  }
+                  return nz == 1 ? z : null;
+              }
+
+              /**
+               * ورقة NBE واحدة. A2R بياخد أكبر مبلغ في بلوك GRAND TOTALS والعدد اللي بين الأقواس.
+               * هنا نفس الفكرة بس مع تأكيد علشان قراية Tesseract أضعف:
+               *  - قوة 2: مجموع الكروت (VISA / MASTER / MEZZA) اللي فوق = الإجمالي اللي اتقرا تحت.
+               *  - قوة 1: القيمة اتقرت صح في سطرين على الأقل (Sale و Total).
+               *  - قوة 0: اتقرت مرة واحدة بس.
+               */
+              static Result sheetAt(List<String> rows, int start, int g, int to) {
+                  // الكروت فوق GRAND TOTALS
+                  long cardSum = 0; int cardCnt = 0, cards = 0;
+                  boolean cardsOk = true, cntOk = true;
+                  Map<Long, Integer> cd = new LinkedHashMap<Long, Integer>();
+                  Map<String, Integer> cc = new LinkedHashMap<String, Integer>();
+                  for (int i = start; i < g; i++) {
+                      String r = rows.get(i);
+                      rowValues(r, cd, cc);
+                      if (isNetAmount(r)) {
+                          Long a = mode(cd);
+                          if (a == null || freq(cd, a) < 2) cardsOk = false; else cardSum += a;
+                          Integer n = countMode(cc);
+                          if (n == null) cntOk = false; else cardCnt += n;
+                          cards++;
+                          cd.clear(); cc.clear();
+                      }
+                  }
+                  if (cards == 0) { cardsOk = false; cntOk = false; }
+                  // بلوك GRAND TOTALS
+                  Map<Long, Integer> gd = new LinkedHashMap<Long, Integer>();
+                  Map<String, Integer> gc = new LinkedHashMap<String, Integer>();
+                  for (int i = g; i < to; i++) {
+                      String r = rows.get(i);
+                      if (i > g && isEnd(r)) break;
+                      rowValues(r, gd, gc);
+                  }
+                  Result res = new Result(null, null);
+                  Long tot = null;
+                  if (cardsOk && gd.containsKey(cardSum)) { tot = cardSum; res.tStr = 2; }
+                  else {
+                      Long m = mode(gd);
+                      if (m != null && freq(gd, m) >= 2) { tot = m; res.tStr = 1; }
+                      else if (m != null) {
+                          long mx = Long.MIN_VALUE; for (long v : gd.keySet()) mx = Math.max(mx, v);
+                          tot = mx; res.tStr = 0;
+                      }
+                  }
+                  if (tot != null) res.total = fix2(tot / 100.0);
+                  Integer gm = countMode(gc);
+                  Map<Integer, Integer> gv = new LinkedHashMap<Integer, Integer>();
+                  for (Map.Entry<String, Integer> e : gc.entrySet()) {
+                      int v = Integer.parseInt(e.getKey()); Integer o = gv.get(v); gv.put(v, (o == null ? 0 : o) + e.getValue());
+                  }
+                  if (cntOk && res.tStr == 2) { res.count = String.valueOf(cardCnt); res.cStr = 2; }
+                  else if (cntOk && gv.containsKey(cardCnt)) { res.count = String.valueOf(cardCnt); res.cStr = 2; }
+                  else if (gm != null) { res.count = String.valueOf(gm); res.cStr = freq(gv, gm) >= 2 ? 1 : 0; }
+                  return res;
+              }
+
+              public static List<Result> sheets(List<String> rows) {
+                  List<Integer> gis = new ArrayList<Integer>();
+                  for (int i = 0; i < rows.size(); i++) if (isGrand(rows.get(i))) gis.add(i);
+                  List<Result> out = new ArrayList<Result>();
+                  int start = 0;
+                  for (int k = 0; k < gis.size(); k++) {
+                      int g = gis.get(k);
+                      int to = k + 1 < gis.size() ? gis.get(k + 1) : rows.size();
+                      out.add(sheetAt(rows, start, g, to));
+                      // الورقة اللي بعدها بتبدأ بعد THANK بتاع دي
+                      start = g + 1;
+                      for (int i = g + 1; i < to; i++) if (isEnd(rows.get(i))) { start = i + 1; break; }
+                  }
+                  return out;
+              }
+
+              public static Result sum(List<Result> ss) {
+                  int n = 0, parts = 0, missing = 0; long c = 0;
+                  List<String> cs = new ArrayList<String>(), ts = new ArrayList<String>();
+                  int cS = 2, tS = 2;
+                  for (Result x : ss) {
+                      if (x.count == null || x.total == null) { missing++; continue; }
+                      cS = Math.min(cS, x.cStr); tS = Math.min(tS, x.tStr);
+                      n += Integer.parseInt(x.count);
+                      c += cents(x.total);
+                      parts++;
+                      cs.add(x.count); ts.add(x.total);
+                  }
+                  Result r = new Result(null, null);
+                  r.missing = missing;
+                  if (parts == 0) return r;
+                  r.count = String.valueOf(n);
+                  r.total = fix2(c / 100.0);
+                  r.parts = parts;
+                  r.cStr = cS; r.tStr = tS;
+                  if (parts > 1) r.detail = "العدد " + join(cs, " + ") + " - الإجمالي " + join(ts, " + ");
+                  return r;
+              }
+
+              static String join(List<String> a, String sep) {
+                  StringBuilder b = new StringBuilder();
+                  for (int i = 0; i < a.size(); i++) { if (i > 0) b.append(sep); b.append(a.get(i)); }
+                  return b.toString();
+              }
+
+              static String firstInt(String r) {
+                  String cleaned = DEC.matcher(r).replaceAll(" ");
+                  Matcher m = INT.matcher(cleaned);
+                  List<int[]> ms = new ArrayList<int[]>();
+                  while (m.find()) ms.add(new int[]{m.start(), m.end()});
+                  if (ms.size() != 1) return null;
+                  int s = ms.get(0)[0], e = ms.get(0)[1];
+                  if ((s > 0 && ALNUM.matcher(String.valueOf(cleaned.charAt(s - 1))).matches())
+                          || (e < cleaned.length() && ALNUM.matcher(String.valueOf(cleaned.charAt(e))).matches())) return null;
+                  return cleaned.substring(s, e);
+              }
+
+              /** الطريقة العامة (أي ورقة مش NBE) — نفس A2R. */
+              static Result generic(List<String> raw) {
+                  List<String> rs = new ArrayList<String>();
+                  for (String r : raw) rs.add(messyNumbers(r));
+                  Double best = null; int bestRow = -1;
+                  for (int pass = 0; pass < 2 && best == null; pass++) {
+                      for (int i = 0; i < rs.size(); i++) {
+                          if (pass == 0 && !TOTAL_KW.matcher(rs.get(i)).find()) continue;
+                          Matcher m = DEC.matcher(rs.get(i));
+                          while (m.find()) {
+                              Double v = num(m.group());
+                              if (v != null && (best == null || v > best)) { best = v; bestRow = i; }
+                          }
+                      }
+                  }
+                  String count = null; boolean saw = false;
+                  for (int i = 0; i < rs.size() && count == null; i++) {
+                      if (!COUNT_KW.matcher(rs.get(i)).find()) continue;
+                      saw = true;
+                      count = firstInt(rs.get(i));
+                      if (count == null && !rs.get(i).matches(".*\\d.*") && i + 1 < rs.size()) {
+                          String nx = rs.get(i + 1);
+                          if (!COUNT_KW.matcher(nx).find() && !TOTAL_KW.matcher(nx).find()) count = firstInt(nx);
+                      }
+                  }
+                  if (count == null && !saw && bestRow >= 0) {
+                      String r = rs.get(bestRow);
+                      Matcher dm = DEC.matcher(r);
+                      if (dm.find()) count = firstInt(r.substring(0, dm.start()));
+                  }
+                  Result res = new Result(count == null ? null : String.valueOf(Integer.parseInt(count)), best == null ? null : fix2(best));
+                  if (res.count != null) res.cStr = 0;
+                  if (res.total != null) {
+                      int n = 0; String want = res.total;
+                      for (String r : rs) { Matcher m = DEC.matcher(r); while (m.find()) { Double v = num(m.group()); if (v != null && fix2(v).equals(want)) n++; } }
+                      res.tStr = n >= 2 ? 1 : 0;
+                  }
+                  return res;
+              }
+
+              /**
+               * دمج قرايتين للصورة (معالجتين مختلفتين). القيمة بتتحط في الخانة بس لو:
+               * اتأكدت بمجموع الكروت (قوة 2) — أو القرايتين طلعوا نفس الرقم. غير كده الخانة تفضل فاضية.
+               */
+              public static Result combine(Result a, Result b) {
+                  Result r = new Result(null, null);
+                  Result base = a != null ? a : b;
+                  if (base == null) return r;
+                  r.parts = base.parts; r.missing = base.missing; r.detail = base.detail;
+                  r.count = pick(a == null ? null : a.count, a == null ? -1 : a.cStr, b == null ? null : b.count, b == null ? -1 : b.cStr);
+                  r.total = pick(a == null ? null : a.total, a == null ? -1 : a.tStr, b == null ? null : b.total, b == null ? -1 : b.tStr);
+                  if (b != null && b.parts > r.parts && r.count != null && r.count.equals(b.count)) { r.parts = b.parts; r.detail = b.detail; r.missing = b.missing; }
+                  return r;
+              }
+
+              static String pick(String x, int xs, String y, int ys) {
+                  boolean xs2 = x != null && xs >= 2, ys2 = y != null && ys >= 2;
+                  if (xs2 && ys2) return x.equals(y) ? x : null;
+                  if (xs2) return x;
+                  if (ys2) return y;
+                  if (x != null && x.equals(y)) return x;
+                  return null;
+              }
+
+              /** لو اتعملت قراية واحدة بس (التانية فشلت / الوقت خلص): ناخد المتأكد بس. */
+              public static Result single(Result a) { return combine(a, null); }
+
+              /** ورقة/شاشة السيستم بتاعة A2R (Operations Console / SYSTEM TOTAL) — مش ورقة باتش. */
+              static boolean isSystemSlip(List<String> rows) {
+                  for (String r : rows) {
+                      String L = letters(r);
+                      if (fuzzy(L, "SYSTEMTOTAL", 2) || fuzzy(L, "OPERATIONSCONSOLE", 3) || fuzzy(L, "AZRSYSTEM", 1)) return true;
+                  }
+                  return false;
+              }
+
+              /** صفوف الورقة (ورقة أو أكتر فوق بعض). */
+              public static Result parseRows(List<String> rows) {
+                  List<Result> ss = sheets(rows);
+                  if (ss.size() > 1) return sum(ss);
+                  if (!ss.isEmpty()) return ss.get(0); // زي A2R: مبنرجعش عدد GRAND TOTALS المرفوض من الطريقة العامة
+                  if (isSystemSlip(rows)) return new Result(null, null); // ورقة السيستم (الكونسول) مش باتش — متتكتبش أرقامها
+                  return generic(rows);
+              }
+
+              // ---------------- تنبيهات زي A2R (من غير بيانات الشركة) ----------------
+              public static void meta(Result r, List<String> rows) {
+                  StringBuilder all = new StringBuilder();
+                  int lettersCount = 0;
+                  for (String x : rows) {
+                      all.append(x).append('\n');
+                      for (int i = 0; i < x.length(); i++) if (Character.isLetter(x.charAt(i))) lettersCount++;
+                  }
+                  String joined = all.toString();
+                  String L = letters(joined);
+                  r.hasText = rows.size() >= 3 && lettersCount >= 20; // قراية فاضية / زبالة = مفيش تنبيهات
+                  if (!r.hasText) return;
+                  r.reprint = fuzzy(L, "REPRINT", 1) || fuzzy(L, "DUPLICATE", 1);
+                  r.summary = fuzzy(L, "SUMMARY", 1);
+                  r.batchClosed = fuzzy(L, "BATCHCLOSEDSUCCESS", 3);
+                  String dj = messyNumbers(joined.replace('\n', ' '));
+                  Matcher mi = DATE_ISO.matcher(dj), md = DATE_DMY.matcher(dj);
+                  int y = 0, mo = 0, d = 0;
+                  if (mi.find()) { y = toInt(mi.group(1)); mo = toInt(mi.group(2)); d = toInt(mi.group(3)); }
+                  else if (md.find()) { d = toInt(md.group(1)); mo = toInt(md.group(2)); y = toInt(md.group(3)); }
+                  if (y > 0 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+                      r.dY = y; r.dM = mo; r.dD = d;
+                      r.date = (d < 10 ? "0" : "") + d + "/" + (mo < 10 ? "0" : "") + mo + "/" + y;
+                  }
+              }
+
+              static int toInt(String s) { try { return Integer.parseInt(s); } catch (Exception e) { return 0; } }
+
+              // ---------------- تجميع السطور في صفوف (زي _ocrRowsOfLines) ----------------
+              public static List<String> rowsOf(List<Line> in) {
+                  List<Line> ls = new ArrayList<Line>(in);
+                  Collections.sort(ls, new Comparator<Line>() {
+                      public int compare(Line a, Line b) { return Float.compare(a.cy(), b.cy()); }
+                  });
+                  List<List<Line>> groups = new ArrayList<List<Line>>();
+                  float cy = Float.NaN, ch = Float.NaN;
+                  for (Line l : ls) {
+                      float c = l.cy(), h = l.h();
+                      if (!Float.isNaN(cy) && Math.abs(c - cy) < Math.max(ch, h) * 0.6f) {
+                          groups.get(groups.size() - 1).add(l);
+                          cy = (cy + c) / 2f;
+                      } else {
+                          List<Line> g = new ArrayList<Line>();
+                          g.add(l);
+                          groups.add(g);
+                          cy = c; ch = h;
+                      }
+                  }
+                  List<String> out = new ArrayList<String>();
+                  for (List<Line> g : groups) {
+                      Collections.sort(g, new Comparator<Line>() {
+                          public int compare(Line a, Line b) { return Float.compare(a.l, b.l); }
+                      });
+                      StringBuilder b = new StringBuilder();
+                      for (int i = 0; i < g.size(); i++) { if (i > 0) b.append(' '); b.append(g.get(i).text); }
+                      out.add(b.toString());
+                  }
+                  return out;
+              }
+
+              /** زي readBatchInfo في A2R: الصورة كلها، ولو في أوراق جنب بعض كل واحدة لوحدها وتتجمع. */
+              public static Result read(List<Line> lines) {
+                  List<String> allRows = rowsOf(lines);
+                  Result whole = parseRows(allRows);
+                  List<float[]> spans = new ArrayList<float[]>();
+                  for (Line l : lines) spans.add(new float[]{l.l, l.r});
+                  Collections.sort(spans, new Comparator<float[]>() {
+                      public int compare(float[] a, float[] b) { return Float.compare(a[0], b[0]); }
+                  });
+                  List<float[]> segs = new ArrayList<float[]>();
+                  for (float[] sp : spans) {
+                      if (!segs.isEmpty() && sp[0] <= segs.get(segs.size() - 1)[1]) {
+                          float[] last = segs.get(segs.size() - 1);
+                          last[1] = Math.max(last[1], sp[1]);
+                      } else segs.add(new float[]{sp[0], sp[1]});
+                  }
+                  Result res = whole;
+                  if (segs.size() > 1) {
+                      List<Result> found = new ArrayList<Result>();
+                      boolean broken = false;
+                      for (float[] sg : segs) {
+                          List<Line> ls = new ArrayList<Line>();
+                          for (Line l : lines) if (l.cx() >= sg[0] && l.cx() <= sg[1]) ls.add(l);
+                          if (ls.size() < 6) continue;
+                          for (Result x : sheets(rowsOf(ls))) {
+                              if (x.count == null || x.total == null) broken = true; else found.add(x);
+                          }
+                      }
+                      if (!broken && !found.isEmpty()) {
+                          Result r = sum(found);
+                          if (r.parts >= whole.parts) res = r;
+                      }
+                  }
+                  meta(res, allRows);
+                  return res;
+              }
+          }
+          EOF_BP
           cat > app/src/main/java/com/a2r/cam/Files.java <<'EOF_7'
           package com.a2r.cam;
 
@@ -1811,6 +2724,11 @@ jobs:
           </resources>
           EOF_COL
           sed "s/__VER__/v0.$GITHUB_RUN_NUMBER/" ../index.html > app/src/main/assets/index.html
+          # ملف لغة Tesseract (إنجليزي سريع، 4 ميجا) — نسخة ثابتة ومتأكد منها
+          mkdir -p app/src/main/assets/tessdata
+          curl -fsSL --retry 3 -o app/src/main/assets/tessdata/eng.traineddata \
+            https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata
+          echo "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2  app/src/main/assets/tessdata/eng.traineddata" | sha256sum -c -
           sed -i "s/versionCode 1/versionCode $GITHUB_RUN_NUMBER/;s/versionName \"0.1\"/versionName \"0.$GITHUB_RUN_NUMBER\"/" app/build.gradle
 
       # توقيع ثابت — كل نسخة بنفس التوقيع، فالتحديث بيتثبت فوق القديم من غير ما تمسح التطبيق.
