@@ -1,6 +1,6 @@
 // A2R CAM (نسخة الموقع): يفتح من غير نت بعد أول مرة، وبيبلّغ الصفحة لو index.html اتغير على GitHub.
 'use strict';
-var SHELL = 'a2rcam-shell-v1', OCR = 'a2rcam-ocr-v1';
+var SHELL = 'a2rcam-shell-v2', OCR = 'a2rcam-ocr-v1';
 var FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', function (e) {
   self.skipWaiting();
