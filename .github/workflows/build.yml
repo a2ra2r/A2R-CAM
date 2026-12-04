@@ -667,11 +667,14 @@ jobs:
                               try {
                                   JSONObject a = new JSONObject(json);
                                   boolean prev = a.optBoolean("preview", true);
-                                  String filter = a.optString("filter", "auto");
+                                  String filter = a.optString("filter", "adaptive");
+                                  int rot = a.optInt("rot", 0);
+                                  String reSrc = a.optString("src", "");
                                   float[] q = quadOf(a.getJSONArray("quad"));
                                   int ms = maxSide();
                                   int maxSide = prev ? 900 : ms;
                                   src = Img.decode(prev ? smallFile() : photoFile(), prev ? SMALL_SIDE : ms, false);
+                                  if (reSrc.length() > 0 && !safeName(reSrc)) throw new Exception("name");
                                   if (src == null) throw new Exception("decode");
                                   try {
                                       out = Img.warp(src, q, maxSide);
@@ -681,7 +684,8 @@ jobs:
                                       out = Img.warp(src, q, ms / 2);
                                   }
                                   src.recycle(); src = null;
-                                  Img.enhance(out, filter);
+                                  out = Img.rot90(out, rot);
+                                  o.put("used", Img.enhance(out, filter));
                                   File f;
                                   if (prev) {
                                       f = new File(getCacheDir(), "prev_" + System.currentTimeMillis() + ".jpg");
@@ -702,6 +706,13 @@ jobs:
                                       if (t != out) t.recycle();
                                       o.put("file", name);
                                       o.put("thumb", name.replace(".jpg", "_t.jpg"));
+                                      // v6: الأصل (قبل القص والفلتر) بيتحفظ جنب الإيصال عشان يتعدّل بعدين — حتى بعد الإرسال
+                                      if (a.optBoolean("keep", false)) {
+                                          File orig = new File(workDir(), name.replace(".jpg", "_o.jpg"));
+                                          if (reSrc.length() > 0 && new File(workDir(), reSrc).exists()) copyFile(new File(workDir(), reSrc), orig);
+                                          else copyFile(photoFile(), orig);
+                                          if (orig.exists() && orig.length() > 0) o.put("orig", orig.getName());
+                                      }
                                   }
                                   o.put("ok", true);
                                   o.put("preview", prev);
@@ -800,6 +811,57 @@ jobs:
                       if (!safeName(name)) return;
                       new File(workDir(), name).delete();
                       new File(workDir(), name.replace(".jpg", "_t.jpg")).delete();
+                      if (!name.endsWith("_o.jpg")) new File(workDir(), name.replace(".jpg", "_o.jpg")).delete();
+                  }
+
+                  /** v6: يفتح صورة محفوظة (الأصل أو الإيصال نفسه) تاني للقص والفلتر — بيرد بـ onPhoto زي الكاميرا. */
+                  @JavascriptInterface
+                  public void reopen(final String name) {
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() {
+                              JSONObject o = new JSONObject();
+                              try {
+                                  if (!safeName(name)) throw new Exception("name");
+                                  File f = new File(workDir(), name);
+                                  if (!f.exists() || f.length() == 0) throw new Exception("missing");
+                                  int[] wh = Img.prepare(f, photoFile(), smallFile(), maxSide(), SMALL_SIDE);
+                                  if (wh == null) throw new Exception("decode");
+                                  o.put("ok", true);
+                                  o.put("left", 0);
+                                  o.put("w", wh[0]); o.put("h", wh[1]); o.put("sw", wh[2]); o.put("sh", wh[3]);
+                                  o.put("t", System.currentTimeMillis());
+                                  o.put("reopen", name);
+                                  call("onPhoto", o);
+                              } catch (Throwable t) {
+                                  try { o.put("ok", false); o.put("err", "reopen"); } catch (Exception e) { /* ignore */ }
+                                  call("onPhotoFail", o);
+                              }
+                          }
+                      });
+                  }
+
+                  /** v6: لون شريط الحالة وخلفية الصفحة حسب المظهر اللي اختاره الموظف. */
+                  @JavascriptInterface
+                  public void setBars(final String bar, final String bg) {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() {
+                              try {
+                                  if (Build.VERSION.SDK_INT >= 21) getWindow().setStatusBarColor(android.graphics.Color.parseColor(bar));
+                                  web.setBackgroundColor(android.graphics.Color.parseColor(bg));
+                              } catch (Throwable t) { /* ignore */ }
+                          }
+                      });
+                  }
+
+                  /** v6: المظهر «النظام» — هل الموبايل على الوضع الداكن؟ (أندرويد 10+ بس، الأقدم = فاتح) */
+                  @JavascriptInterface
+                  public boolean sysDark() {
+                      try {
+                          return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                                  == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                      } catch (Throwable t) { return false; }
                   }
 
                   @JavascriptInterface
@@ -2033,147 +2095,41 @@ jobs:
                   return out;
               }
 
-              /**
-               * تحسين الورقة: تقدير لون الورق في كل حتة (شبكة صغيرة) والقسمة عليه = ورق أبيض وإضاءة متساوية،
-               * وبعدين مستويات حسب الفلتر. صف صف عشان الذاكرة.
-               * filter: auto | receipt | bw | orig
-               */
-              static void enhance(Bitmap b, String filter) {
-                  if (filter == null || filter.equals("orig")) return;
+              /** فلاتر A2R (Flt.java) على الـBitmap صف صف. بيرجّع اسم الفلتر اللي اتطبق (التلقائي بيختار). */
+              static String enhance(final Bitmap b, String filter) {
+                  return Flt.apply(new Flt.Px() {
+                      public int w() { return b.getWidth(); }
+                      public int h() { return b.getHeight(); }
+                      public void get(int y, int[] row) { b.getPixels(row, 0, b.getWidth(), 0, y, b.getWidth(), 1); }
+                      public void set(int y, int[] row) {
+                          // Flt بيرجّع RGB من غير alpha — لازم 0xFF وإلا الـBitmap تبقى شفافة/سودا
+                          for (int i = 0; i < row.length; i++) row[i] |= 0xFF000000;
+                          b.setPixels(row, 0, b.getWidth(), 0, y, b.getWidth(), 1);
+                      }
+                  }, filter);
+              }
+
+              /** تدوير ربع لفّات (1 = 90° مع عقارب الساعة) في Bitmap جديدة قابلة للتعديل. */
+              static Bitmap rot90(Bitmap b, int quarters) {
+                  int q = ((quarters % 4) + 4) % 4;
+                  if (q == 0 || b == null) return b;
                   int w = b.getWidth(), h = b.getHeight();
-                  // نسخة صغيرة (متوسط) للتقدير
-                  int sl = 256;
-                  float k = Math.min(1f, sl / (float) Math.max(w, h));
-                  int sw = Math.max(4, Math.round(w * k)), sh = Math.max(4, Math.round(h * k));
-                  Bitmap s = Bitmap.createScaledBitmap(b, sw, sh, true);
-                  int[] sp = new int[sw * sh];
-                  s.getPixels(sp, 0, sw, 0, 0, sw, sh);
-                  if (s != b) s.recycle();
-                  // شبكة الورق: أعلى قيمة (بعد استبعاد 5% الأعلى تقريبًا) في كل خلية = لون الورق
-                  int gl = 24;
-                  int gw = Math.max(2, Math.round(gl * sw / (float) Math.max(sw, sh)));
-                  int gh = Math.max(2, Math.round(gl * sh / (float) Math.max(sw, sh)));
-                  float[][] bg = new float[3][gw * gh];
-                  int[] hist = new int[256];
-                  for (int gy = 0; gy < gh; gy++) {
-                      for (int gx = 0; gx < gw; gx++) {
-                          int x0 = gx * sw / gw, x1 = Math.max(x0 + 1, (gx + 1) * sw / gw);
-                          int y0 = gy * sh / gh, y1 = Math.max(y0 + 1, (gy + 1) * sh / gh);
-                          // توسيع الخلية شوية علشان الخلايا اللي كلها كتابة
-                          x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2);
-                          x1 = Math.min(sw, x1 + 2); y1 = Math.min(sh, y1 + 2);
-                          java.util.Arrays.fill(hist, 0);
-                          int n = 0;
-                          for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
-                              int c = sp[y * sw + x];
-                              int l = (((c >> 16) & 255) * 77 + ((c >> 8) & 255) * 150 + (c & 255) * 29) >> 8;
-                              hist[l]++; n++;
-                          }
-                          int want = Math.max(1, n * 8 / 100), acc = 0, t = 255;
-                          for (int v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= want) { t = v; break; } }
-                          float sr = 0, sg = 0, sb = 0; int m = 0;
-                          for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
-                              int c = sp[y * sw + x];
-                              int l = (((c >> 16) & 255) * 77 + ((c >> 8) & 255) * 150 + (c & 255) * 29) >> 8;
-                              if (l >= t - 6) { sr += (c >> 16) & 255; sg += (c >> 8) & 255; sb += c & 255; m++; }
-                          }
-                          int gi = gy * gw + gx;
-                          bg[0][gi] = m > 0 ? sr / m : 255; bg[1][gi] = m > 0 ? sg / m : 255; bg[2][gi] = m > 0 ? sb / m : 255;
-                      }
-                  }
-                  // تنعيم الشبكة + حد أدنى (خلية كلها حبر غامق متتحسبش ورق)
-                  float med = 0;
-                  {
-                      float[] ls = new float[gw * gh];
-                      for (int i = 0; i < ls.length; i++) ls[i] = (bg[0][i] * 77 + bg[1][i] * 150 + bg[2][i] * 29) / 256f;
-                      float[] so = ls.clone();
-                      java.util.Arrays.sort(so);
-                      med = so[so.length / 2];
-                      for (int i = 0; i < ls.length; i++) {
-                          if (ls[i] < med * 0.55f) { float f = med * 0.55f / Math.max(1f, ls[i]); for (int ch = 0; ch < 3; ch++) bg[ch][i] *= f; }
-                      }
-                      for (int pass = 0; pass < 2; pass++) {
-                          for (int ch = 0; ch < 3; ch++) {
-                              float[] a = bg[ch], o = new float[a.length];
-                              for (int gy = 0; gy < gh; gy++) for (int gx = 0; gx < gw; gx++) {
-                                  float sum = 0; int c = 0;
-                                  for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
-                                      int xx = gx + dx, yy = gy + dy;
-                                      if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue;
-                                      sum += a[yy * gw + xx]; c++;
-                                  }
-                                  o[gy * gw + gx] = sum / c;
-                              }
-                              bg[ch] = o;
-                          }
-                      }
-                  }
-                  boolean gray = !filter.equals("auto");
-                  // نقطة الأسود من عينة بعد التطبيع
-                  int[] h2 = new int[256]; int hn = 0;
-                  for (int y = 0; y < sh; y += 2) for (int x = 0; x < sw; x += 2) {
-                      int c = sp[y * sw + x];
-                      float gx = Math.min(gw - 1f, Math.max(0f, (x + 0.5f) * gw / sw - 0.5f));
-                      float gy = Math.min(gh - 1f, Math.max(0f, (y + 0.5f) * gh / sh - 0.5f));
-                      int gi = Math.round(gy) * gw + Math.round(gx);
-                      float l = (((c >> 16) & 255) * 77 + ((c >> 8) & 255) * 150 + (c & 255) * 29) / 256f;
-                      float bl = (bg[0][gi] * 77 + bg[1][gi] * 150 + bg[2][gi] * 29) / 256f;
-                      int v = (int) Math.min(255, Math.max(0, l * 248f / Math.max(1f, bl)));
-                      h2[v]++; hn++;
-                  }
-                  int bp = 0, acc = 0;
-                  for (int v = 0; v < 256; v++) { acc += h2[v]; if (acc >= hn * 0.015f) { bp = v; break; } }
-                  bp = Math.min(bp, 110);
-                  // جدول المستويات
-                  int[] lut = new int[256];
-                  for (int v = 0; v < 256; v++) {
-                      float t = (v - bp) / (float) Math.max(1, 238 - bp);
-                      if (t < 0) t = 0; if (t > 1) t = 1;
-                      float o;
-                      if (filter.equals("receipt")) o = (float) Math.pow(t, 2.0);       // حبر الإيصال الحراري الباهت يغمق
-                      else if (filter.equals("bw")) { float z = (t - 0.72f) * 12f; o = (float) (1.0 / (1.0 + Math.exp(-z))); }
-                      else o = (float) Math.pow(t, 1.25);
-                      lut[v] = Math.round(o * 255);
-                  }
-                  int[] row = new int[w];
-                  float[] rr = new float[w], rg = new float[w], rb = new float[w];
-                  for (int y = 0; y < h; y++) {
-                      b.getPixels(row, 0, w, 0, y, w, 1);
-                      float gyf = Math.min(gh - 1f, Math.max(0f, (y + 0.5f) * gh / h - 0.5f));
-                      int gy0 = (int) gyf, gy1 = Math.min(gh - 1, gy0 + 1);
-                      float fy = gyf - gy0;
-                      for (int x = 0; x < w; x++) {
-                          float gxf = Math.min(gw - 1f, Math.max(0f, (x + 0.5f) * gw / w - 0.5f));
-                          int gx0 = (int) gxf, gx1 = Math.min(gw - 1, gx0 + 1);
-                          float fx = gxf - gx0;
-                          int i00 = gy0 * gw + gx0, i01 = gy0 * gw + gx1, i10 = gy1 * gw + gx0, i11 = gy1 * gw + gx1;
-                          float w00 = (1 - fx) * (1 - fy), w01 = fx * (1 - fy), w10 = (1 - fx) * fy, w11 = fx * fy;
-                          rr[x] = bg[0][i00] * w00 + bg[0][i01] * w01 + bg[0][i10] * w10 + bg[0][i11] * w11;
-                          rg[x] = bg[1][i00] * w00 + bg[1][i01] * w01 + bg[1][i10] * w10 + bg[1][i11] * w11;
-                          rb[x] = bg[2][i00] * w00 + bg[2][i01] * w01 + bg[2][i10] * w10 + bg[2][i11] * w11;
-                      }
-                      for (int x = 0; x < w; x++) {
-                          int c = row[x];
-                          int r = (c >> 16) & 255, g = (c >> 8) & 255, bl = c & 255;
-                          if (gray) {
-                              float l = (r * 77 + g * 150 + bl * 29) / 256f;
-                              float L = (rr[x] * 77 + rg[x] * 150 + rb[x] * 29) / 256f;
-                              int v = lut[(int) Math.min(255, Math.max(0, l * 248f / Math.max(1f, L)))];
-                              row[x] = 0xFF000000 | (v << 16) | (v << 8) | v;
-                          } else {
-                              int nr = lut[(int) Math.min(255, Math.max(0, r * 248f / Math.max(1f, rr[x])))];
-                              int ng = lut[(int) Math.min(255, Math.max(0, g * 248f / Math.max(1f, rg[x])))];
-                              int nb = lut[(int) Math.min(255, Math.max(0, bl * 248f / Math.max(1f, rb[x])))];
-                              row[x] = 0xFF000000 | (nr << 16) | (ng << 8) | nb;
-                          }
-                      }
-                      b.setPixels(row, 0, w, 0, y, w, 1);
-                  }
+                  int nw = q == 2 ? w : h, nh = q == 2 ? h : w;
+                  Bitmap r = Bitmap.createBitmap(nw, nh, Bitmap.Config.ARGB_8888);
+                  Canvas c = new Canvas(r);
+                  Matrix m = new Matrix();
+                  m.postTranslate(-w / 2f, -h / 2f);
+                  m.postRotate(q * 90);
+                  m.postTranslate(nw / 2f, nh / 2f);
+                  c.drawBitmap(b, m, new Paint(Paint.FILTER_BITMAP_FLAG));
+                  b.recycle();
+                  return r;
               }
 
               // ===================== ورقة البيانات (نفس شكل A2R) =====================
 
               static final float TAG_FONT = 0.05f;
+              static final float BATCH_TAG_ASPECT = 0.13f; // أقصى ارتفاع لورقة الباتش = 13% من عرضها
 
               private static Paint textPaint(float fs) {
                   Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -2200,12 +2156,14 @@ jobs:
                       fm3 = p3.getFontMetrics();
                       lh3 = fm3.descent - fm3.ascent;
                   }
-                  float pad = fs * (batch ? 0.6f : 0.3f);
-                  float gap = fs * (batch ? 0.25f : 0.12f);
+                  // v6: ورقة الباتش «عريضة بس مش ضخمة»: هوامش أقل (0.35 بدل 0.6 من الخط، والمسافة بين السطرين 0.15 بدل 0.25)
+                  // وأقل نسبة ارتفاع/عرض BATCH_TAG_ASPECT — الورقة بتتمد بالعرض بدل ما تطول لما الاسم والوحدة قصيرين.
+                  float pad = fs * (batch ? 0.35f : 0.3f);
+                  float gap = fs * (batch ? 0.15f : 0.12f);
                   float textW = Math.max(w1, w2);
                   float numW = p3 == null ? 0f : w3 + pad * 2;
-                  float cw = batch ? Math.min(Math.max(textW + pad * 2 + numW, 0f), w * 0.96f) : w * 0.96f;
                   float ch = lh * 2 + gap + pad * 2;
+                  float cw = batch ? Math.min(w * 0.96f, Math.max(Math.max(textW + pad * 2 + numW, 0f), ch / BATCH_TAG_ASPECT)) : w * 0.96f;
                   int iw = (int) Math.ceil(cw), ih = (int) Math.ceil(ch);
                   Bitmap bm = Bitmap.createBitmap(Math.max(1, iw), Math.max(1, ih), Bitmap.Config.ARGB_8888);
                   Canvas c = new Canvas(bm);
@@ -2271,6 +2229,349 @@ jobs:
               }
           }
           EOF_8
+          cat > app/src/main/java/com/a2r/cam/Flt.java <<'EOF_FLT'
+          package com.a2r.cam;
+
+          /**
+           * فلاتر A2R (نفس الأسامي والترتيب والمعادلات) — بتشتغل صف صف عشان الذاكرة (أندرويد 4.1+).
+           * نفس الكود بالظبط موجود JavaScript في نسخة الموقع (web_shim.js → FLT) علشان النتيجة تطلع واحدة.
+           *  receipt «إيصال» | thermal «حراري باهت» | receiptBw «فوتوكوبي» | adaptive «تلقائي» | original «أصلي»
+           *  gentle «تحسين خفيف» | clean «تنضيف» | levels «ضبط مستويات» | document «مستند» | lighten «تفتيح» | sharpen «حدة»
+           */
+          final class Flt {
+              interface Px {
+                  int w();
+                  int h();
+                  void get(int y, int[] row);
+                  void set(int y, int[] row);
+              }
+
+              private Flt() {}
+
+              /** أسامي CAM القديمة (قبل v6). */
+              static String norm(String f) {
+                  if (f == null || f.length() == 0) return "adaptive";
+                  if (f.equals("auto")) return "adaptive";
+                  if (f.equals("bw")) return "receiptBw";
+                  if (f.equals("orig")) return "original";
+                  return f;
+              }
+
+              /** بيطبّق الفلتر وبيرجّع اسم الفلتر اللي اتطبق فعلاً (للتلقائي). */
+              static String apply(Px p, String filter) {
+                  String f = norm(filter);
+                  int w = p.w(), h = p.h();
+                  if (w < 1 || h < 1) return f;
+                  if (f.equals("original")) return f;
+                  int[] sm = null;
+                  int sw = 0, sh = 0;
+                  if (f.equals("adaptive") || f.equals("levels")) {
+                      int[] d = sample(p);
+                      sw = d[0]; sh = d[1];
+                      sm = new int[sw * sh];
+                      System.arraycopy(d, 2, sm, 0, sw * sh);
+                  }
+                  if (f.equals("adaptive")) f = choose(sm, sw, sh);
+                  if (f.equals("receipt")) clean(p, false, false, false);
+                  else if (f.equals("thermal")) clean(p, true, false, false);
+                  else if (f.equals("receiptBw")) clean(p, true, false, true);
+                  else if (f.equals("clean")) clean(p, false, true, false);
+                  else if (f.equals("gentle")) matrix(p, diag(1.08, -7), 0);
+                  else if (f.equals("lighten")) matrix(p, diag(1.1, 38), 0);
+                  else if (f.equals("document")) matrix(p, sat(0.75, 1.35, 127.5 * (1 - 1.35) + 22), 0);
+                  else if (f.equals("levels")) matrix(p, levels(sm), 0);
+                  else if (f.equals("sharpen")) matrix(p, null, 0.56);
+                  else return "original";
+                  return f;
+              }
+
+              // ---------------- عينة صغيرة (160) ----------------
+              /** [w, h, pixels...] متوسط مربعات (ثابت في الجافا والـJS). */
+              static int[] sample(Px p) {
+                  int w = p.w(), h = p.h();
+                  double k = Math.min(1.0, 160.0 / Math.max(w, h));
+                  int sw = Math.max(1, (int) Math.round(w * k)), sh = Math.max(1, (int) Math.round(h * k));
+                  int[] o = new int[2 + sw * sh];
+                  o[0] = sw; o[1] = sh;
+                  int[] row = new int[w];
+                  int[] xs = new int[w];
+                  for (int x = 0; x < w; x++) xs[x] = Math.min(sw - 1, (int) ((long) x * sw / w));
+                  long[] ar = new long[sw], ag = new long[sw], ab = new long[sw];
+                  int[] an = new int[sw];
+                  int ty = 0;
+                  for (int y = 0; y < h; y++) {
+                      int t = Math.min(sh - 1, (int) ((long) y * sh / h));
+                      if (t != ty) { flush(o, ty, sw, ar, ag, ab, an); ty = t; }
+                      p.get(y, row);
+                      for (int x = 0; x < w; x++) {
+                          int c = row[x], j = xs[x];
+                          ar[j] += (c >> 16) & 255; ag[j] += (c >> 8) & 255; ab[j] += c & 255; an[j]++;
+                      }
+                  }
+                  flush(o, ty, sw, ar, ag, ab, an);
+                  return o;
+              }
+
+              private static void flush(int[] o, int ty, int sw, long[] ar, long[] ag, long[] ab, int[] an) {
+                  for (int j = 0; j < sw; j++) {
+                      int n = Math.max(1, an[j]);
+                      int r = (int) ((ar[j] + n / 2) / n), g = (int) ((ag[j] + n / 2) / n), b = (int) ((ab[j] + n / 2) / n);
+                      o[2 + ty * sw + j] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                      ar[j] = 0; ag[j] = 0; ab[j] = 0; an[j] = 0;
+                  }
+              }
+
+              private static int lum(int c) { return ((((c >> 16) & 255) * 54 + ((c >> 8) & 255) * 183 + (c & 255) * 19) >> 8); }
+
+              private static int pct(int[] hist, int n, double p) {
+                  int target = (int) Math.floor(n * p), acc = 0;
+                  for (int t = 0; t < 256; t++) { acc += hist[t]; if (acc >= target) return t; }
+                  return 255;
+              }
+
+              /** chooseImageFilter بتاع A2R: إيصال / حراري باهت / فوتوكوبي. */
+              static String choose(int[] px, int w, int h) {
+                  int[] hist = new int[256];
+                  int n = 0, colored = 0, dark = 0, ink = 0;
+                  int x0 = (int) Math.floor(w * .12), x1 = (int) Math.ceil(w * .88);
+                  int y0 = (int) Math.floor(h * .12), y1 = (int) Math.ceil(h * .88);
+                  for (int y = y0; y < y1 && y < h; y++) for (int x = x0; x < x1 && x < w; x++) {
+                      int c = px[y * w + x], r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                      int l = (r * 54 + g * 183 + b * 19) >> 8;
+                      hist[l]++;
+                      if (Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) > 38) colored++;
+                      if (l < 120) dark++;
+                      if (l < 210) ink++;
+                      n++;
+                  }
+                  if (n < 16) return "receipt";
+                  int low = pct(hist, n, .08), mid = pct(hist, n, .50), high = pct(hist, n, .92);
+                  if (colored / (double) n > .07 || mid < 170 || high < 205) return "receipt";
+                  if (high - low < 65 || (dark / (double) n < .015 && ink / (double) n > .015)) return "thermal";
+                  if (mid > 218 && dark / (double) n >= .015) return "receiptBw";
+                  return "receipt";
+              }
+
+              // ---------------- مصفوفات الألوان (editMatrix في A2R) ----------------
+              private static double[] diag(double c, double t0) {
+                  return new double[]{c, 0, 0, t0, 0, c, 0, t0, 0, 0, c, t0};
+              }
+
+              private static double[] sat(double s, double c, double t0) {
+                  double lr = 0.2126, lg = 0.7152, lb = 0.0722;
+                  return new double[]{
+                          c * (lr * (1 - s) + s), c * lg * (1 - s), c * lb * (1 - s), t0,
+                          c * lr * (1 - s), c * (lg * (1 - s) + s), c * lb * (1 - s), t0,
+                          c * lr * (1 - s), c * lg * (1 - s), c * (lb * (1 - s) + s), t0};
+              }
+
+              /** «ضبط مستويات»: أدنى حبر (1%) وأعلى ورق لكل قناة (85%). */
+              private static double[] levels(int[] px) {
+                  int n = px.length;
+                  int[] hl = new int[256], hr = new int[256], hg = new int[256], hb = new int[256];
+                  for (int i = 0; i < n; i++) {
+                      int c = px[i];
+                      hl[lum(c)]++; hr[(c >> 16) & 255]++; hg[(c >> 8) & 255]++; hb[c & 255]++;
+                  }
+                  if (n < 16) return diag(1, 0);
+                  int lo = Math.max(0, Math.min(90, pct(hl, n, 0.01)));
+                  int[][] hc = {hr, hg, hb};
+                  double[] m = new double[12];
+                  for (int c = 0; c < 3; c++) {
+                      int hi = Math.max(lo + 70, Math.min(255, pct(hc[c], n, 0.85)));
+                      double sc = 255.0 / Math.max(40.0, hi - lo);
+                      m[c * 4 + c] = sc;
+                      m[c * 4 + 3] = -sc * lo;
+                  }
+                  return m;
+              }
+
+              private static int cl(double v) { return v < 0 ? 0 : (v > 255 ? 255 : (int) Math.round(v)); }
+
+              /** m = null → من غير مصفوفة. k > 0 → حدة (Unsharp 3x3) بعدها. */
+              static void matrix(Px p, double[] m, double k) {
+                  int w = p.w(), h = p.h();
+                  int[] a = new int[w], b = new int[w], c = new int[w], o = new int[w];
+                  int[] t;
+                  p.get(0, b); mrow(b, m);
+                  if (h > 1) { p.get(1, c); mrow(c, m); }
+                  if (k <= 0) {
+                      p.set(0, b);
+                      for (int y = 1; y < h; y++) {
+                          if (y > 1) { p.get(y, c); mrow(c, m); }
+                          p.set(y, c);
+                      }
+                      return;
+                  }
+                  p.set(0, b);
+                  for (int y = 1; y < h - 1; y++) {
+                      t = a; a = b; b = c; c = t;
+                      p.get(y + 1, c); mrow(c, m);
+                      sharpRow(a, b, c, o, w, k, false);
+                      p.set(y, o);
+                  }
+                  if (h > 1) p.set(h - 1, c);
+              }
+
+              private static void mrow(int[] r, double[] m) {
+                  if (m == null) return;
+                  for (int x = 0; x < r.length; x++) {
+                      int v = r[x];
+                      double R = (v >> 16) & 255, G = (v >> 8) & 255, B = v & 255;
+                      int nr = cl(m[0] * R + m[1] * G + m[2] * B + m[3]);
+                      int ng = cl(m[4] * R + m[5] * G + m[6] * B + m[7]);
+                      int nb = cl(m[8] * R + m[9] * G + m[10] * B + m[11]);
+                      r[x] = 0xFF000000 | (nr << 16) | (ng << 8) | nb;
+                  }
+              }
+
+              /** صف y من الصورة المتظبطة (b) بالحدة باستعمال الصف اللي فوقه (a) واللي تحته (c). */
+              private static void sharpRow(int[] a, int[] b, int[] c, int[] o, int w, double k, boolean th) {
+                  o[0] = b[0];
+                  if (w > 1) o[w - 1] = b[w - 1];
+                  for (int x = 1; x < w - 1; x++) {
+                      int v = b[x];
+                      int r = (v >> 16) & 255, g = (v >> 8) & 255, bl = v & 255;
+                      if (th && r > 246 && g > 246 && bl > 246) { o[x] = v; continue; }
+                      int L = b[x - 1], R = b[x + 1], U = a[x], D = c[x];
+                      int nr = cl(r * (1 + 4 * k) - k * (((L >> 16) & 255) + ((R >> 16) & 255) + ((U >> 16) & 255) + ((D >> 16) & 255)));
+                      int ng = cl(g * (1 + 4 * k) - k * (((L >> 8) & 255) + ((R >> 8) & 255) + ((U >> 8) & 255) + ((D >> 8) & 255)));
+                      int nb = cl(bl * (1 + 4 * k) - k * ((L & 255) + (R & 255) + (U & 255) + (D & 255)));
+                      o[x] = 0xFF000000 | (nr << 16) | (ng << 8) | nb;
+                  }
+              }
+
+              // ---------------- _cleanJob بتاع A2R (إيصال/حراري/فوتوكوبي/تنضيف) ----------------
+              static void clean(Px p, boolean th, boolean plain, boolean photocopy) {
+                  int w = p.w(), h = p.h();
+                  int bs = Math.max(th ? 12 : 16, (int) Math.round(Math.max(w, h) / (th ? 48.0 : 40.0)));
+                  int gw = (w + bs - 1) / bs, gh = (h + bs - 1) / bs;
+                  double[] b0 = new double[gw * gh], b1 = new double[gw * gh], b2 = new double[gw * gh];
+                  int[] hist = new int[256];
+                  int[] buf = new int[w * bs];
+                  int[] row = new int[w];
+                  for (int gy = 0; gy < gh; gy++) {
+                      int y0 = gy * bs, y1 = Math.min(h, y0 + bs);
+                      for (int y = y0; y < y1; y++) {
+                          p.get(y, row);
+                          System.arraycopy(row, 0, buf, (y - y0) * w, w);
+                      }
+                      for (int gx = 0; gx < gw; gx++) {
+                          int x0 = gx * bs, x1 = Math.min(w, x0 + bs);
+                          for (int t = 0; t < 256; t++) hist[t] = 0;
+                          for (int y = y0; y < y1; y++) {
+                              int o = (y - y0) * w;
+                              for (int x = x0; x < x1; x++) hist[lum(buf[o + x])]++;
+                          }
+                          int target = (int) Math.floor((x1 - x0) * (y1 - y0) * 0.8), acc = 0, thr = 255;
+                          for (int t = 0; t < 256; t++) { acc += hist[t]; if (acc >= target) { thr = t; break; } }
+                          long sr = 0, sg = 0, sb = 0;
+                          int n = 0;
+                          for (int y = y0; y < y1; y++) {
+                              int o = (y - y0) * w;
+                              for (int x = x0; x < x1; x++) {
+                                  int c = buf[o + x];
+                                  if (lum(c) >= thr) { sr += (c >> 16) & 255; sg += (c >> 8) & 255; sb += c & 255; n++; }
+                              }
+                          }
+                          int kk = gy * gw + gx;
+                          if (n > 0) { b0[kk] = sr / (double) n; b1[kk] = sg / (double) n; b2[kk] = sb / (double) n; }
+                          else { b0[kk] = 255; b1[kk] = 255; b2[kk] = 255; }
+                      }
+                  }
+                  buf = null;
+                  b0 = blur(blur(b0, gw, gh), gw, gh);
+                  b1 = blur(blur(b1, gw, gh), gw, gh);
+                  b2 = blur(blur(b2, gw, gh), gw, gh);
+                  double wp = th ? 242.0 : (plain ? 255.0 : 238.0);
+                  double gam = photocopy ? 1.25 : (th ? 1.65 : (plain ? 1.0 : 1.25));
+                  double black = photocopy ? 45.0 : 0.0;
+                  int[] lut = new int[256];
+                  for (int i = 0; i < 256; i++) {
+                      double t = (i - black) / (wp - black);
+                      if (t < 0) t = 0; if (t > 1) t = 1;
+                      lut[i] = cl(255.0 * Math.pow(t, gam));
+                  }
+                  int[] cx0 = new int[w], cx1 = new int[w];
+                  double[] ctx = new double[w];
+                  for (int x = 0; x < w; x++) {
+                      double fx = (x + 0.5) / bs - 0.5;
+                      if (fx < 0) fx = 0; if (fx > gw - 1.0) fx = gw - 1.0;
+                      cx0[x] = (int) Math.floor(fx);
+                      cx1[x] = Math.min(gw - 1, cx0[x] + 1);
+                      ctx[x] = fx - cx0[x];
+                  }
+                  double k = th ? 0.30 : (plain ? 0.15 : 0.35);
+                  CleanMap cm = new CleanMap(w, bs, gw, gh, b0, b1, b2, lut, cx0, cx1, ctx, photocopy);
+                  int[] a = new int[w], b = new int[w], c = new int[w], o = new int[w], t;
+                  p.get(0, b); cm.map(0, b);
+                  if (h > 1) { p.get(1, c); cm.map(1, c); }
+                  p.set(0, b);
+                  for (int y = 1; y < h - 1; y++) {
+                      t = a; a = b; b = c; c = t;
+                      p.get(y + 1, c); cm.map(y + 1, c);
+                      sharpRow(a, b, c, o, w, k, th);
+                      p.set(y, o);
+                  }
+                  if (h > 1) p.set(h - 1, c);
+              }
+
+              private static final class CleanMap {
+                  final int w, bs, gw, gh;
+                  final double[] b0, b1, b2, ctx;
+                  final int[] lut, cx0, cx1;
+                  final boolean photocopy;
+
+                  CleanMap(int w, int bs, int gw, int gh, double[] b0, double[] b1, double[] b2, int[] lut,
+                           int[] cx0, int[] cx1, double[] ctx, boolean photocopy) {
+                      this.w = w; this.bs = bs; this.gw = gw; this.gh = gh; this.b0 = b0; this.b1 = b1; this.b2 = b2;
+                      this.lut = lut; this.cx0 = cx0; this.cx1 = cx1; this.ctx = ctx; this.photocopy = photocopy;
+                  }
+
+                  void map(int y, int[] r) {
+                      double fy = (y + 0.5) / bs - 0.5;
+                      if (fy < 0) fy = 0; if (fy > gh - 1.0) fy = gh - 1.0;
+                      int y0 = (int) Math.floor(fy), y1 = Math.min(gh - 1, y0 + 1);
+                      double ty = fy - y0;
+                      for (int x = 0; x < w; x++) {
+                          double tx = ctx[x];
+                          int a0 = y0 * gw + cx0[x], a1 = y0 * gw + cx1[x], c0 = y1 * gw + cx0[x], c1 = y1 * gw + cx1[x];
+                          double pr = (b0[a0] * (1 - tx) + b0[a1] * tx) * (1 - ty) + (b0[c0] * (1 - tx) + b0[c1] * tx) * ty;
+                          double pg = (b1[a0] * (1 - tx) + b1[a1] * tx) * (1 - ty) + (b1[c0] * (1 - tx) + b1[c1] * tx) * ty;
+                          double pb = (b2[a0] * (1 - tx) + b2[a1] * tx) * (1 - ty) + (b2[c0] * (1 - tx) + b2[c1] * tx) * ty;
+                          int v = r[x];
+                          double vr = ((v >> 16) & 255) * 255.0 / (pr < 40 ? 40 : pr);
+                          double vg = ((v >> 8) & 255) * 255.0 / (pg < 40 ? 40 : pg);
+                          double vb = (v & 255) * 255.0 / (pb < 40 ? 40 : pb);
+                          if (vr > 255) vr = 255;
+                          if (vg > 255) vg = 255;
+                          if (vb > 255) vb = 255;
+                          int R, G, B;
+                          if (photocopy) {
+                              int l = cl((vr * 54 + vg * 183 + vb * 19) / 256);
+                              R = G = B = lut[l];
+                          } else {
+                              R = lut[(int) Math.round(vr)]; G = lut[(int) Math.round(vg)]; B = lut[(int) Math.round(vb)];
+                          }
+                          r[x] = 0xFF000000 | (R << 16) | (G << 8) | B;
+                      }
+                  }
+              }
+
+              private static double[] blur(double[] g, int gw, int gh) {
+                  double[] o = new double[g.length];
+                  for (int y = 0; y < gh; y++) for (int x = 0; x < gw; x++) {
+                      double s = 0;
+                      for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                          int yy = Math.max(0, Math.min(gh - 1, y + dy)), xx = Math.max(0, Math.min(gw - 1, x + dx));
+                          s += g[yy * gw + xx];
+                      }
+                      o[y * gw + x] = s / 9;
+                  }
+                  return o;
+              }
+          }
+          EOF_FLT
           cat > app/src/main/java/com/a2r/cam/Pdf.java <<'EOF_9'
           package com.a2r.cam;
 
