@@ -49,7 +49,6 @@ jobs:
           EOF_1
           cat > gradle.properties <<'EOF_2'
           org.gradle.jvmargs=-Xmx2g
-          android.useAndroidX=true
           EOF_2
           mkdir -p app
           cat > app/build.gradle <<'EOF_3'
@@ -63,7 +62,8 @@ jobs:
 
               defaultConfig {
                   applicationId "com.a2r.cam"
-                  minSdk 21
+                  // أندرويد 4.1 وأحدث (موبايلات وتابلت قديمة) — من غير أي مكتبات Google/androidx
+                  minSdk 16
                   targetSdk 33
                   versionCode 1
                   versionName "0.1"
@@ -79,6 +79,7 @@ jobs:
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_1_8
                   targetCompatibility JavaVersion.VERSION_1_8
+                  encoding 'UTF-8'
               }
 
               lint {
@@ -86,19 +87,18 @@ jobs:
                   checkReleaseBuilds false
               }
           }
-
-          dependencies {
-              implementation 'androidx.core:core:1.9.0'
-          }
           EOF_3
-          mkdir -p app/src/main
+          mkdir -p app/src/main/java/com/a2r/cam app/src/main/assets app/src/main/res/drawable-nodpi app/src/main/res/values app/src/main/res/values-v21
           cat > app/src/main/AndroidManifest.xml <<'EOF_4'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+              <!-- الكاميرا بتتفتح بتطبيق الكاميرا نفسه (Intent) فمش محتاجين إذن CAMERA -->
               <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="22" />
-              <uses-permission android:name="android.permission.CAMERA" />
               <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+              <supports-screens android:smallScreens="true" android:normalScreens="true"
+                  android:largeScreens="true" android:xlargeScreens="true" android:anyDensity="true" />
 
               <queries>
                   <intent>
@@ -110,13 +110,17 @@ jobs:
                   android:allowBackup="false"
                   android:icon="@drawable/ic_launcher"
                   android:label="A2R-CAM"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  android:largeHeap="true"
+                  android:hardwareAccelerated="true"
+                  android:theme="@style/AppTheme">
 
                   <activity
                       android:name=".MainActivity"
-                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:configChanges="orientation|screenSize|keyboardHidden|keyboard|screenLayout|smallestScreenSize"
                       android:exported="true"
-                      android:screenOrientation="portrait">
+                      android:launchMode="singleTask"
+                      android:screenOrientation="portrait"
+                      android:windowSoftInputMode="adjustResize">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
@@ -124,95 +128,138 @@ jobs:
                   </activity>
 
                   <provider
-                      android:name="androidx.core.content.FileProvider"
+                      android:name=".Files"
                       android:authorities="com.a2r.cam.fp"
                       android:exported="false"
-                      android:grantUriPermissions="true">
-                      <meta-data
-                          android:name="android.support.FILE_PROVIDER_PATHS"
-                          android:resource="@xml/file_paths" />
-                  </provider>
+                      android:grantUriPermissions="true" />
               </application>
           </manifest>
           EOF_4
-          mkdir -p app/src/main/res/xml
-          cat > app/src/main/res/xml/file_paths.xml <<'EOF_5'
+          cat > app/src/main/res/values/styles.xml <<'EOF_5'
           <?xml version="1.0" encoding="utf-8"?>
-          <paths>
-              <cache-path name="c" path="." />
-              <external-cache-path name="ec" path="." />
-              <files-path name="f" path="." />
-              <external-files-path name="ef" path="." />
-              <external-path name="e" path="." />
-          </paths>
+          <resources>
+              <style name="AppTheme" parent="@android:style/Theme.Holo.Light.NoActionBar">
+                  <item name="android:windowBackground">@android:color/white</item>
+              </style>
+          </resources>
           EOF_5
-          mkdir -p app/src/main/java/com/a2r/cam
+          cat > app/src/main/res/values-v21/styles.xml <<'EOF_5B'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+                  <item name="android:windowBackground">@android:color/white</item>
+                  <item name="android:statusBarColor">#0D47A1</item>
+                  <item name="android:colorPrimaryDark">#0D47A1</item>
+              </style>
+          </resources>
+          EOF_5B
           cat > app/src/main/java/com/a2r/cam/MainActivity.java <<'EOF_6'
           package com.a2r.cam;
 
-          import android.Manifest;
           import android.app.Activity;
-          import android.content.ClipData;
-          import android.content.ClipboardManager;
-          import android.content.Context;
-          import android.content.pm.PackageManager;
-          import android.webkit.PermissionRequest;
-          import android.webkit.WebChromeClient;
-          import org.json.JSONArray;
-          import java.util.ArrayList;
           import android.content.ActivityNotFoundException;
+          import android.content.ClipData;
+          import android.content.Context;
           import android.content.Intent;
           import android.content.pm.ResolveInfo;
           import android.graphics.Bitmap;
-          import android.graphics.BitmapFactory;
-          import android.graphics.Matrix;
-          import android.media.ExifInterface;
-          import android.media.MediaScannerConnection;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
           import android.os.Environment;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.media.MediaScannerConnection;
           import android.provider.MediaStore;
-          import android.util.Base64;
           import android.webkit.JavascriptInterface;
-          import android.webkit.ValueCallback;
-          import android.webkit.WebResourceRequest;
+          import android.webkit.WebChromeClient;
           import android.webkit.WebResourceResponse;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import android.widget.Toast;
 
-          import androidx.core.content.FileProvider;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
 
           import java.io.ByteArrayInputStream;
+          import java.io.ByteArrayOutputStream;
           import java.io.File;
           import java.io.FileInputStream;
           import java.io.FileOutputStream;
           import java.io.InputStream;
-          import java.util.HashMap;
+          import java.io.OutputStream;
+          import java.util.ArrayList;
           import java.util.List;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
 
           public class MainActivity extends Activity {
               private static final int REQ_CAM = 11;
-              private static final int MAX_SIDE = 2600;
+              private static final int REQ_GAL = 12;
+              private static final int MAX_SIDE = 2400;   // أقصى ضلع لصورة الكاميرا بعد التجهيز
+              private static final int SMALL_SIDE = 1000; // نسخة المعاينة والتحديد التلقائي
               private static final String HOST = "a2r.local";
+              private static final String BASE = "https://" + HOST + "/";
 
               private WebView web;
               private boolean pageReady = false;
-              private String pendingJs = null;
-              private PermissionRequest pendingPerm = null;
-              private FileOutputStream outFile = null;
-              private File outPath = null;
+              private final ArrayList<String> pendingJs = new ArrayList<String>();
+              private final ExecutorService worker = Executors.newSingleThreadExecutor();
+              private final Handler ui = new Handler(Looper.getMainLooper());
+              private volatile File previewFile = null;
+
+              static File publicBase() {
+                  try {
+                      return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+                  } catch (Throwable t) {
+                      return null;
+                  }
+              }
 
               private File captureFile() {
-                  File d = getExternalCacheDir();
+                  File d = null;
+                  if (Build.VERSION.SDK_INT < 24) d = getExternalCacheDir();
                   if (d == null) d = getCacheDir();
+                  d.mkdirs();
                   return new File(d, "capture.jpg");
               }
 
-              private File photoFile() {
-                  return new File(getCacheDir(), "photo.jpg");
+              private File photoFile() { return new File(getCacheDir(), "photo.jpg"); }
+              private File smallFile() { return new File(getCacheDir(), "photo_s.jpg"); }
+
+              private File workDir() {
+                  File d = new File(getFilesDir(), "work");
+                  d.mkdirs();
+                  return d;
+              }
+
+              private File saveDir() {
+                  File d;
+                  File pub = publicBase();
+                  if (Build.VERSION.SDK_INT < 23 && pub != null && Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) {
+                      d = new File(pub, "A2R-CAM");
+                  } else {
+                      File base = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+                      if (base == null) base = getFilesDir();
+                      d = new File(base, "A2R-CAM");
+                  }
+                  d.mkdirs();
+                  if (!d.isDirectory()) { d = new File(getFilesDir(), "A2R-CAM"); d.mkdirs(); }
+                  return d;
+              }
+
+              /** يظهر الملف في المعرض/مدير الملفات (مهم للنسخ القديمة اللي بتحفظ في Pictures). */
+              private void scan(File f) {
+                  try {
+                      MediaScannerConnection.scanFile(this, new String[]{f.getAbsolutePath()}, null, null);
+                  } catch (Throwable t) {
+                      // ignore
+                  }
+              }
+
+              private static boolean safeName(String n) {
+                  return n != null && n.length() > 0 && n.length() < 120 && n.matches("[A-Za-z0-9_.-]+") && !n.contains("..");
               }
 
               @Override
@@ -223,257 +270,396 @@ jobs:
                   WebSettings s = web.getSettings();
                   s.setJavaScriptEnabled(true);
                   s.setDomStorageEnabled(true);
+                  s.setDatabaseEnabled(true);
+                  if (Build.VERSION.SDK_INT < 19) {
+                      try { s.setDatabasePath(getDir("wvdb", Context.MODE_PRIVATE).getPath()); } catch (Throwable t) { /* ignore */ }
+                  }
                   s.setAllowFileAccess(false);
                   s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+                  s.setTextZoom(100);
+                  s.setSupportZoom(false);
+                  web.setVerticalScrollBarEnabled(false);
+                  web.setHorizontalScrollBarEnabled(false);
                   web.addJavascriptInterface(new Bridge(), "Android");
-                  web.setWebChromeClient(new WebChromeClient() {
-                      @Override
-                      public void onPermissionRequest(final PermissionRequest req) {
-                          runOnUiThread(new Runnable() {
-                              @Override
-                              public void run() {
-                                  if (req.getOrigin() == null || !HOST.equals(req.getOrigin().getHost())) {
-                                      req.deny();
-                                      return;
-                                  }
-                                  if (Build.VERSION.SDK_INT >= 23
-                                          && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                                      pendingPerm = req;
-                                      requestPermissions(new String[]{Manifest.permission.CAMERA}, 21);
-                                  } else {
-                                      req.grant(req.getResources());
-                                  }
-                              }
-                          });
-                      }
-                  });
+                  web.setWebChromeClient(new WebChromeClient());
                   web.setWebViewClient(new WebViewClient() {
+                      // النسخة القديمة من الدالة شغالة على كل الإصدارات (من 4.1 لحد آخر إصدار)
                       @Override
-                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                          return serve(r.getUrl());
+                      @SuppressWarnings("deprecation")
+                      public WebResourceResponse shouldInterceptRequest(WebView v, String url) {
+                          return serve(url);
+                      }
+
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                          return true; // مفيش تنقل لأي صفحة برا التطبيق
                       }
 
                       @Override
                       public void onPageFinished(WebView v, String url) {
                           pageReady = true;
-                          if (pendingJs != null) {
-                              String js = pendingJs;
-                              pendingJs = null;
-                              web.evaluateJavascript(js, null);
+                          ArrayList<String> q = new ArrayList<String>(pendingJs);
+                          pendingJs.clear();
+                          for (String c : q) runJs(c);
+                      }
+                  });
+                  String html;
+                  try {
+                      InputStream in = getAssets().open("index.html");
+                      ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                      byte[] buf = new byte[16384];
+                      int r;
+                      while ((r = in.read(buf)) > 0) bo.write(buf, 0, r);
+                      in.close();
+                      html = new String(bo.toByteArray(), "UTF-8");
+                  } catch (Exception e) {
+                      html = "<html><body>error</body></html>";
+                  }
+                  web.loadDataWithBaseURL(BASE + "index.html", html, "text/html", "utf-8", null);
+              }
+
+              private WebResourceResponse file(File f, String mime) {
+                  try {
+                      if (f == null || !f.exists()) return null;
+                      return new WebResourceResponse(mime, null, new FileInputStream(f));
+                  } catch (Exception e) {
+                      return null;
+                  }
+              }
+
+              private WebResourceResponse serve(String url) {
+                  try {
+                      Uri u = Uri.parse(url);
+                      if (!HOST.equals(u.getHost())) return null;
+                      String p = u.getPath();
+                      if (p == null) return null;
+                      if (p.equals("/photo_s")) return file(smallFile(), "image/jpeg");
+                      if (p.equals("/prev")) return file(previewFile, "image/jpeg");
+                      if (p.startsWith("/w/")) {
+                          String n = p.substring(3);
+                          if (!safeName(n)) return null;
+                          return file(new File(workDir(), n), "image/jpeg");
+                      }
+                      if (p.equals("/tag")) {
+                          float w = Float.parseFloat(u.getQueryParameter("w"));
+                          Bitmap t = Img.tagAtWidth(Math.max(40f, Math.min(1600f, w)), nz(u.getQueryParameter("n")),
+                                  nz(u.getQueryParameter("u")), nz(u.getQueryParameter("d")), true, null);
+                          ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                          t.compress(Bitmap.CompressFormat.PNG, 100, bo);
+                          t.recycle();
+                          return new WebResourceResponse("image/png", null, new ByteArrayInputStream(bo.toByteArray()));
+                      }
+                  } catch (Throwable e) {
+                      // fall through
+                  }
+                  return null;
+              }
+
+              private static String nz(String s) { return s == null ? "" : s; }
+
+              private void runJs(String code) {
+                  try {
+                      if (Build.VERSION.SDK_INT >= 19) web.evaluateJavascript(code, null);
+                      else web.loadUrl("javascript:" + code);
+                  } catch (Throwable t) {
+                      // ignore
+                  }
+              }
+
+              /** نداء دالة في الصفحة ومعاها JSON (بيتأجل لحد ما الصفحة تجهز — مهم بعد ما الكاميرا تقفل التطبيق). */
+              private void call(final String fn, final JSONObject data) {
+                  String payload = data == null ? "null" : data.toString().replace("%", "\\u0025");
+                  final String code = "window." + fn + "&&" + fn + "(" + payload + ")";
+                  ui.post(new Runnable() {
+                      @Override
+                      public void run() {
+                          if (pageReady) runJs(code);
+                          else pendingJs.add(code);
+                      }
+                  });
+              }
+
+              @Override
+              protected void onActivityResult(int req, final int res, final Intent data) {
+                  super.onActivityResult(req, res, data);
+                  if (req != REQ_CAM && req != REQ_GAL) return;
+                  if (res != RESULT_OK) {
+                      call("onPhotoCancel", null);
+                      return;
+                  }
+                  final boolean gal = req == REQ_GAL;
+                  worker.execute(new Runnable() {
+                      @Override
+                      public void run() {
+                          JSONObject o = new JSONObject();
+                          try {
+                              File src = captureFile();
+                              if (gal) {
+                                  Uri u = data == null ? null : data.getData();
+                                  if (u == null) throw new Exception("no data");
+                                  InputStream in = getContentResolver().openInputStream(u);
+                                  OutputStream out = new FileOutputStream(src);
+                                  byte[] buf = new byte[65536];
+                                  int r;
+                                  while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                                  out.close();
+                                  in.close();
+                              }
+                              if (!src.exists() || src.length() == 0) throw new Exception("empty");
+                              int[] wh = Img.prepare(src, photoFile(), smallFile(), MAX_SIDE, SMALL_SIDE);
+                              if (wh == null) throw new Exception("decode");
+                              o.put("ok", true);
+                              o.put("w", wh[0]); o.put("h", wh[1]); o.put("sw", wh[2]); o.put("sh", wh[3]);
+                              o.put("t", System.currentTimeMillis());
+                              call("onPhoto", o);
+                          } catch (Throwable t) {
+                              try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                              call("onPhotoFail", o);
                           }
                       }
                   });
-                  web.loadUrl("https://" + HOST + "/index.html");
-              }
-
-              private WebResourceResponse serve(Uri u) {
-                  try {
-                      if (!HOST.equals(u.getHost())) return notFound();
-                      String p = u.getPath();
-                      HashMap<String, String> h = new HashMap<String, String>();
-                      h.put("Cache-Control", "no-store");
-                      if (p == null || p.equals("/") || p.equals("/index.html")) {
-                          InputStream in = getAssets().open("index.html");
-                          WebResourceResponse r = new WebResourceResponse("text/html", "utf-8", in);
-                          r.setResponseHeaders(h);
-                          return r;
-                      }
-                      if (p.equals("/photo")) {
-                          File f = photoFile();
-                          if (!f.exists()) return notFound();
-                          WebResourceResponse r = new WebResourceResponse("image/jpeg", null, new FileInputStream(f));
-                          r.setResponseHeaders(h);
-                          return r;
-                      }
-                  } catch (Exception e) {
-                      // fall through
-                  }
-                  return notFound();
-              }
-
-              private WebResourceResponse notFound() {
-                  return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
-                          new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
-              }
-
-              private void js(String code) {
-                  if (pageReady) web.evaluateJavascript(code, null);
-                  else pendingJs = code;
-              }
-
-              @Override
-              protected void onActivityResult(int req, final int res, Intent data) {
-                  super.onActivityResult(req, res, data);
-                  if (req != REQ_CAM) return;
-                  if (res != RESULT_OK) {
-                      js("window.onPhotoCancel&&onPhotoCancel()");
-                      return;
-                  }
-                  new Thread(new Runnable() {
-                      @Override
-                      public void run() {
-                          boolean ok = prepare();
-                          final String code = ok
-                                  ? "window.onPhoto&&onPhoto(" + System.currentTimeMillis() + ")"
-                                  : "window.onPhotoCancel&&onPhotoCancel()";
-                          runOnUiThread(new Runnable() {
-                              @Override
-                              public void run() {
-                                  js(code);
-                              }
-                          });
-                      }
-                  }).start();
-              }
-
-              // Fix rotation, limit size, write to photo.jpg
-              private boolean prepare() {
-                  try {
-                      File src = captureFile();
-                      if (!src.exists() || src.length() == 0) return false;
-                      BitmapFactory.Options o = new BitmapFactory.Options();
-                      o.inJustDecodeBounds = true;
-                      BitmapFactory.decodeFile(src.getAbsolutePath(), o);
-                      int sample = 1;
-                      while (Math.max(o.outWidth, o.outHeight) / sample > MAX_SIDE) sample *= 2;
-                      int rot = 0;
-                      try {
-                          ExifInterface ex = new ExifInterface(src.getAbsolutePath());
-                          int ori = ex.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
-                          if (ori == ExifInterface.ORIENTATION_ROTATE_90) rot = 90;
-                          else if (ori == ExifInterface.ORIENTATION_ROTATE_180) rot = 180;
-                          else if (ori == ExifInterface.ORIENTATION_ROTATE_270) rot = 270;
-                      } catch (Exception e) {
-                          rot = 0;
-                      }
-                      File dst = photoFile();
-                      if (sample == 1 && rot == 0) {
-                          copy(src, dst);
-                          return true;
-                      }
-                      BitmapFactory.Options o2 = new BitmapFactory.Options();
-                      o2.inSampleSize = sample;
-                      Bitmap bm = BitmapFactory.decodeFile(src.getAbsolutePath(), o2);
-                      if (bm == null) return false;
-                      if (rot != 0) {
-                          Matrix m = new Matrix();
-                          m.postRotate(rot);
-                          Bitmap r = Bitmap.createBitmap(bm, 0, 0, bm.getWidth(), bm.getHeight(), m, true);
-                          if (r != bm) bm.recycle();
-                          bm = r;
-                      }
-                      FileOutputStream out = new FileOutputStream(dst);
-                      bm.compress(Bitmap.CompressFormat.JPEG, 95, out);
-                      out.close();
-                      bm.recycle();
-                      return true;
-                  } catch (Throwable t) {
-                      return false;
-                  }
-              }
-
-              private static void copy(File a, File b) throws Exception {
-                  FileInputStream in = new FileInputStream(a);
-                  FileOutputStream out = new FileOutputStream(b);
-                  byte[] buf = new byte[65536];
-                  int n;
-                  while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                  out.close();
-                  in.close();
-              }
-
-              private File saveDir() {
-                  File d;
-                  if (Build.VERSION.SDK_INT < 23) {
-                      d = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "A2R-CAM");
-                  } else {
-                      File base = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
-                      if (base == null) base = getFilesDir();
-                      d = new File(base, "A2R-CAM");
-                  }
-                  d.mkdirs();
-                  return d;
-              }
-
-              @Override
-              public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
-                  super.onRequestPermissionsResult(code, perms, res);
-                  if (code == 21 && pendingPerm != null) {
-                      if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) pendingPerm.grant(pendingPerm.getResources());
-                      else pendingPerm.deny();
-                      pendingPerm = null;
-                  }
               }
 
               @Override
               protected void onResume() {
                   super.onResume();
-                  if (pageReady) web.evaluateJavascript("window.onResumeApp&&onResumeApp()", null);
+                  if (pageReady) runJs("window.onResumeApp&&onResumeApp()");
               }
 
               @Override
               public void onBackPressed() {
-                  web.evaluateJavascript("window.onBackKey?(onBackKey()?'1':'0'):'0'", new ValueCallback<String>() {
-                      @Override
-                      public void onReceiveValue(String v) {
-                          if (v == null || !v.contains("1")) finish();
-                      }
-                  });
+                  if (!pageReady) { finish(); return; }
+                  runJs("window.onBackKey&&onBackKey()");
+              }
+
+              @Override
+              protected void onDestroy() {
+                  worker.shutdown();
+                  super.onDestroy();
+              }
+
+              private Uri shareUri(File f) {
+                  Uri u = Files.uriFor(this, f);
+                  if (u == null) u = Uri.fromFile(f);
+                  return u;
+              }
+
+              private static float[] quadOf(JSONArray a) throws Exception {
+                  float[] q = new float[8];
+                  for (int i = 0; i < 8; i++) q[i] = (float) a.getDouble(i);
+                  return q;
               }
 
               private class Bridge {
                   @JavascriptInterface
                   public void openCamera() {
-                      runOnUiThread(new Runnable() {
+                      ui.post(new Runnable() {
                           @Override
                           public void run() {
                               try {
                                   File f = captureFile();
                                   if (f.exists()) f.delete();
-                                  Uri uri = FileProvider.getUriForFile(MainActivity.this, "com.a2r.cam.fp", f);
+                                  Uri uri;
+                                  if (Build.VERSION.SDK_INT < 24 && !f.getAbsolutePath().startsWith(getCacheDir().getAbsolutePath())) {
+                                      uri = Uri.fromFile(f); // كاميرات أندرويد القديم بتفهم file:// بس
+                                  } else {
+                                      uri = Files.uriFor(MainActivity.this, f);
+                                  }
                                   Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
                                   i.putExtra(MediaStore.EXTRA_OUTPUT, uri);
-                                  i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                                  List<ResolveInfo> ls = getPackageManager().queryIntentActivities(i, 0);
-                                  for (ResolveInfo ri : ls) {
-                                      grantUriPermission(ri.activityInfo.packageName, uri,
-                                              Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                  if (!"file".equals(uri.getScheme())) {
+                                      i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                      List<ResolveInfo> ls = getPackageManager().queryIntentActivities(i, 0);
+                                      for (ResolveInfo ri : ls) {
+                                          grantUriPermission(ri.activityInfo.packageName, uri,
+                                                  Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                      }
+                                      if (Build.VERSION.SDK_INT >= 16) i.setClipData(ClipData.newRawUri("", uri));
                                   }
                                   startActivityForResult(i, REQ_CAM);
                               } catch (ActivityNotFoundException e) {
                                   Toast.makeText(MainActivity.this, "مفيش تطبيق كاميرا", Toast.LENGTH_LONG).show();
-                              } catch (Exception e) {
+                                  call("onPhotoCancel", null);
+                              } catch (Throwable e) {
                                   Toast.makeText(MainActivity.this, "تعذر فتح الكاميرا", Toast.LENGTH_LONG).show();
+                                  call("onPhotoCancel", null);
                               }
                           }
                       });
                   }
 
                   @JavascriptInterface
-                  public String save(String b64, String name) {
-                      try {
-                          byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
-                          File f = new File(saveDir(), name);
-                          FileOutputStream out = new FileOutputStream(f);
-                          out.write(bytes);
-                          out.close();
-                          MediaScannerConnection.scanFile(MainActivity.this, new String[]{f.getAbsolutePath()},
-                                  new String[]{"image/jpeg"}, null);
-                          return f.getAbsolutePath();
-                      } catch (Throwable t) {
-                          return "";
-                      }
+                  public void openGallery() {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() {
+                              try {
+                                  Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                                  i.setType("image/*");
+                                  i.addCategory(Intent.CATEGORY_OPENABLE);
+                                  startActivityForResult(Intent.createChooser(i, "اختار صورة"), REQ_GAL);
+                              } catch (Throwable e) {
+                                  Toast.makeText(MainActivity.this, "تعذر فتح الصور", Toast.LENGTH_LONG).show();
+                                  call("onPhotoCancel", null);
+                              }
+                          }
+                      });
+                  }
+
+                  /** قص + منظور + فلتر. preview=true: نسخة صغيرة للمعاينة بس. */
+                  @JavascriptInterface
+                  public void process(final String json) {
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() {
+                              JSONObject o = new JSONObject();
+                              Bitmap src = null, out = null;
+                              try {
+                                  JSONObject a = new JSONObject(json);
+                                  boolean prev = a.optBoolean("preview", true);
+                                  String filter = a.optString("filter", "auto");
+                                  float[] q = quadOf(a.getJSONArray("quad"));
+                                  int maxSide = prev ? 900 : MAX_SIDE;
+                                  src = Img.decode(prev ? smallFile() : photoFile(), prev ? SMALL_SIDE : MAX_SIDE, false);
+                                  if (src == null) throw new Exception("decode");
+                                  try {
+                                      out = Img.warp(src, q, maxSide);
+                                  } catch (OutOfMemoryError e) {
+                                      src.recycle(); src = null; System.gc();
+                                      src = Img.decode(photoFile(), MAX_SIDE / 2, false);
+                                      out = Img.warp(src, q, MAX_SIDE / 2);
+                                  }
+                                  src.recycle(); src = null;
+                                  Img.enhance(out, filter);
+                                  File f;
+                                  if (prev) {
+                                      f = new File(getCacheDir(), "prev_" + System.currentTimeMillis() + ".jpg");
+                                      if (!Img.saveJpeg(out, f, 85)) throw new Exception("save");
+                                      File old = previewFile;
+                                      previewFile = f;
+                                      if (old != null && !old.equals(f)) old.delete();
+                                  } else {
+                                      String kind = a.optString("kind", "img").replaceAll("[^a-z]", "");
+                                      String name = kind + "_" + System.currentTimeMillis() + ".jpg";
+                                      f = new File(workDir(), name);
+                                      if (!Img.saveJpeg(out, f, 92)) throw new Exception("save");
+                                      // صورة مصغرة للقوائم
+                                      float k = Math.min(1f, 260f / Math.max(out.getWidth(), out.getHeight()));
+                                      Bitmap t = Bitmap.createScaledBitmap(out, Math.max(1, Math.round(out.getWidth() * k)),
+                                              Math.max(1, Math.round(out.getHeight() * k)), true);
+                                      Img.saveJpeg(t, new File(workDir(), name.replace(".jpg", "_t.jpg")), 75);
+                                      if (t != out) t.recycle();
+                                      o.put("file", name);
+                                      o.put("thumb", name.replace(".jpg", "_t.jpg"));
+                                  }
+                                  o.put("ok", true);
+                                  o.put("preview", prev);
+                                  o.put("w", out.getWidth());
+                                  o.put("h", out.getHeight());
+                                  o.put("t", System.currentTimeMillis());
+                              } catch (Throwable t) {
+                                  try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                              } finally {
+                                  if (src != null) src.recycle();
+                                  if (out != null) out.recycle();
+                              }
+                              call("onProcessed", o);
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public String tagAspect(String name, String unit, String date) {
+                      try { return String.valueOf(Img.tagAspect(name, unit, date, true)); } catch (Throwable t) { return "0.2"; }
+                  }
+
+                  @JavascriptInterface
+                  public void composeBatch(final String json) {
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() {
+                              JSONObject o = new JSONObject();
+                              try {
+                                  JSONObject a = new JSONObject(json);
+                                  String file = a.getString("file");
+                                  if (!safeName(file)) throw new Exception("name");
+                                  String outName = a.getString("outName").replaceAll("[\\\\/:*?\"<>|]", " ").trim();
+                                  File dir = new File(saveDir(), "batch/" + System.currentTimeMillis());
+                                  dir.mkdirs();
+                                  File out = new File(dir, outName);
+                                  boolean ok = Img.composeBatch(new File(workDir(), file), out,
+                                          (float) a.getDouble("cx"), (float) a.getDouble("cy"), (float) a.getDouble("s"),
+                                          a.optBoolean("on", true), a.getString("name"), a.getString("unit"), a.getString("date"));
+                                  if (!ok) throw new Exception("compose");
+                                  scan(out);
+                                  o.put("ok", true);
+                                  o.put("path", out.getAbsolutePath());
+                              } catch (Throwable t) {
+                                  try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                              }
+                              call("onComposed", o);
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void buildPdf(final String json) {
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() {
+                              JSONObject o = new JSONObject();
+                              try {
+                                  JSONObject a = new JSONObject(json);
+                                  JSONArray fs = a.getJSONArray("files");
+                                  File[] imgs = new File[fs.length()];
+                                  for (int i = 0; i < imgs.length; i++) {
+                                      String n = fs.getString(i);
+                                      if (!safeName(n)) throw new Exception("name");
+                                      imgs[i] = new File(workDir(), n);
+                                      if (!imgs[i].exists()) throw new Exception("missing " + (i + 1));
+                                  }
+                                  String outName = a.getString("outName").replaceAll("[\\\\/:*?\"<>|]", " ").trim();
+                                  File dir = new File(saveDir(), "pdfs/" + System.currentTimeMillis());
+                                  dir.mkdirs();
+                                  File out = new File(dir, outName);
+                                  if (!Pdf.build(imgs, out, a.getString("name"), a.getString("unit"), a.getString("date")))
+                                      throw new Exception("pdf");
+                                  scan(out);
+                                  o.put("ok", true);
+                                  o.put("path", out.getAbsolutePath());
+                                  o.put("size", out.length());
+                              } catch (Throwable t) {
+                                  try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                              }
+                              call("onPdf", o);
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void del(String name) {
+                      if (!safeName(name)) return;
+                      new File(workDir(), name).delete();
+                      new File(workDir(), name.replace(".jpg", "_t.jpg")).delete();
+                  }
+
+                  @JavascriptInterface
+                  public boolean exists(String name) {
+                      return safeName(name) && new File(workDir(), name).exists();
                   }
 
                   @JavascriptInterface
                   public void copyText(final String t) {
-                      runOnUiThread(new Runnable() {
+                      ui.post(new Runnable() {
                           @Override
                           public void run() {
                               try {
-                                  ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                                  cm.setPrimaryClip(ClipData.newPlainText("caption", t));
-                              } catch (Exception e) {
+                                  if (Build.VERSION.SDK_INT >= 11) {
+                                      android.content.ClipboardManager cm =
+                                              (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                                      cm.setPrimaryClip(ClipData.newPlainText("caption", t));
+                                  }
+                              } catch (Throwable e) {
                                   // ignore
                               }
                           }
@@ -481,47 +667,14 @@ jobs:
                   }
 
                   @JavascriptInterface
-                  public String beginFile(String name) {
-                      try {
-                          if (outFile != null) outFile.close();
-                          outPath = new File(saveDir(), name);
-                          outFile = new FileOutputStream(outPath);
-                          return outPath.getAbsolutePath();
-                      } catch (Throwable t) {
-                          return "";
-                      }
-                  }
-
-                  @JavascriptInterface
-                  public void appendB64(String chunk) {
-                      try {
-                          if (outFile != null) outFile.write(Base64.decode(chunk, Base64.DEFAULT));
-                      } catch (Throwable t) {
-                          // ignore
-                      }
-                  }
-
-                  @JavascriptInterface
-                  public void endFile() {
-                      try {
-                          if (outFile != null) outFile.close();
-                      } catch (Throwable t) {
-                          // ignore
-                      }
-                      outFile = null;
-                  }
-
-                  @JavascriptInterface
                   public void send(final String pathsJson, final String caption, final String mime) {
-                      runOnUiThread(new Runnable() {
+                      ui.post(new Runnable() {
                           @Override
                           public void run() {
                               try {
                                   JSONArray arr = new JSONArray(pathsJson);
                                   ArrayList<Uri> uris = new ArrayList<Uri>();
-                                  for (int k = 0; k < arr.length(); k++) {
-                                      uris.add(FileProvider.getUriForFile(MainActivity.this, "com.a2r.cam.fp", new File(arr.getString(k))));
-                                  }
+                                  for (int k = 0; k < arr.length(); k++) uris.add(shareUri(new File(arr.getString(k))));
                                   Intent i;
                                   if (uris.size() == 1) {
                                       i = new Intent(Intent.ACTION_SEND);
@@ -532,12 +685,14 @@ jobs:
                                   }
                                   i.setType(mime);
                                   if (caption != null && caption.length() > 0) i.putExtra(Intent.EXTRA_TEXT, caption);
-                                  ClipData cd = ClipData.newRawUri("", uris.get(0));
-                                  for (int k = 1; k < uris.size(); k++) cd.addItem(new ClipData.Item(uris.get(k)));
-                                  i.setClipData(cd);
+                                  if (Build.VERSION.SDK_INT >= 16) {
+                                      ClipData cd = ClipData.newRawUri("", uris.get(0));
+                                      for (int k = 1; k < uris.size(); k++) cd.addItem(new ClipData.Item(uris.get(k)));
+                                      i.setClipData(cd);
+                                  }
                                   i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                                   startActivity(Intent.createChooser(i, "ارسال"));
-                              } catch (Exception e) {
+                              } catch (Throwable e) {
                                   Toast.makeText(MainActivity.this, "تعذر الارسال", Toast.LENGTH_LONG).show();
                               }
                           }
@@ -545,27 +700,654 @@ jobs:
                   }
 
                   @JavascriptInterface
-                  public void share(final String path) {
-                      runOnUiThread(new Runnable() {
+                  public void toast(final String t) {
+                      ui.post(new Runnable() {
                           @Override
-                          public void run() {
-                              try {
-                                  Uri uri = FileProvider.getUriForFile(MainActivity.this, "com.a2r.cam.fp", new File(path));
-                                  Intent i = new Intent(Intent.ACTION_SEND);
-                                  i.setType("image/jpeg");
-                                  i.putExtra(Intent.EXTRA_STREAM, uri);
-                                  i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                                  startActivity(Intent.createChooser(i, "مشاركة"));
-                              } catch (Exception e) {
-                                  Toast.makeText(MainActivity.this, "تعذر المشاركة", Toast.LENGTH_LONG).show();
-                              }
-                          }
+                          public void run() { Toast.makeText(MainActivity.this, t, Toast.LENGTH_SHORT).show(); }
                       });
                   }
+
+                  @JavascriptInterface
+                  public void exit() {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() { finish(); }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public int sdk() { return Build.VERSION.SDK_INT; }
               }
           }
           EOF_6
-          mkdir -p app/src/main/res/drawable-nodpi
+          cat > app/src/main/java/com/a2r/cam/Files.java <<'EOF_7'
+          package com.a2r.cam;
+
+          import android.content.ContentProvider;
+          import android.content.ContentValues;
+          import android.content.Context;
+          import android.database.Cursor;
+          import android.database.MatrixCursor;
+          import android.net.Uri;
+          import android.os.ParcelFileDescriptor;
+          import android.provider.OpenableColumns;
+
+          import java.io.File;
+          import java.io.FileNotFoundException;
+
+          /**
+           * مزوّد ملفات بسيط (بدل androidx FileProvider) علشان التطبيق يشتغل من أندرويد 4.1:
+           * content://com.a2r.cam.fp/<root>/<name>  — root: c (cache) | f (files) | e (external files) | x (external cache) | p (الصور العامة)
+           */
+          public class Files extends ContentProvider {
+              static final String AUTH = "com.a2r.cam.fp";
+
+              @Override
+              public boolean onCreate() { return true; }
+
+              static File root(Context c, String r) {
+                  if ("c".equals(r)) return c.getCacheDir();
+                  if ("f".equals(r)) return c.getFilesDir();
+                  if ("x".equals(r)) return c.getExternalCacheDir();
+                  if ("e".equals(r)) return c.getExternalFilesDir(null);
+                  if ("p".equals(r)) return MainActivity.publicBase();
+                  return null;
+              }
+
+              static Uri uriFor(Context c, File f) {
+                  String[] rs = {"f", "c", "e", "x", "p"};
+                  try {
+                      String p = f.getCanonicalPath();
+                      for (String r : rs) {
+                          File d = root(c, r);
+                          if (d == null) continue;
+                          String dp = d.getCanonicalPath();
+                          if (p.startsWith(dp + "/")) {
+                              return new Uri.Builder().scheme("content").authority(AUTH)
+                                      .appendPath(r).appendEncodedPath(Uri.encode(p.substring(dp.length() + 1), "/")).build();
+                          }
+                      }
+                  } catch (Exception e) {
+                      // ignore
+                  }
+                  return null;
+              }
+
+              private File fileOf(Uri u) throws FileNotFoundException {
+                  java.util.List<String> seg = u.getPathSegments();
+                  if (seg.size() < 2) throw new FileNotFoundException();
+                  File d = root(getContext(), seg.get(0));
+                  if (d == null) throw new FileNotFoundException();
+                  StringBuilder rel = new StringBuilder();
+                  for (int i = 1; i < seg.size(); i++) { if (i > 1) rel.append('/'); rel.append(seg.get(i)); }
+                  try {
+                      File f = new File(d, rel.toString()).getCanonicalFile();
+                      if (!f.getPath().startsWith(d.getCanonicalPath() + "/")) throw new FileNotFoundException();
+                      return f;
+                  } catch (java.io.IOException e) {
+                      throw new FileNotFoundException();
+                  }
+              }
+
+              @Override
+              public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+                  File f = fileOf(uri);
+                  int m;
+                  if (mode != null && mode.contains("w")) {
+                      File p = f.getParentFile();
+                      if (p != null) p.mkdirs();
+                      m = ParcelFileDescriptor.MODE_READ_WRITE | ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_TRUNCATE;
+                  } else m = ParcelFileDescriptor.MODE_READ_ONLY;
+                  return ParcelFileDescriptor.open(f, m);
+              }
+
+              @Override
+              public String getType(Uri uri) {
+                  String n = uri.getLastPathSegment();
+                  if (n == null) return "application/octet-stream";
+                  n = n.toLowerCase();
+                  if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+                  if (n.endsWith(".png")) return "image/png";
+                  if (n.endsWith(".pdf")) return "application/pdf";
+                  return "application/octet-stream";
+              }
+
+              @Override
+              public Cursor query(Uri uri, String[] proj, String sel, String[] args, String sort) {
+                  File f;
+                  try { f = fileOf(uri); } catch (FileNotFoundException e) { return null; }
+                  if (proj == null) proj = new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
+                  String[] cols = new String[proj.length];
+                  Object[] vals = new Object[proj.length];
+                  int k = 0;
+                  for (String c : proj) {
+                      if (OpenableColumns.DISPLAY_NAME.equals(c)) { cols[k] = c; vals[k++] = f.getName(); }
+                      else if (OpenableColumns.SIZE.equals(c)) { cols[k] = c; vals[k++] = f.length(); }
+                  }
+                  String[] c2 = new String[k]; Object[] v2 = new Object[k];
+                  System.arraycopy(cols, 0, c2, 0, k); System.arraycopy(vals, 0, v2, 0, k);
+                  MatrixCursor mc = new MatrixCursor(c2, 1);
+                  mc.addRow(v2);
+                  return mc;
+              }
+
+              @Override
+              public Uri insert(Uri uri, ContentValues v) { throw new UnsupportedOperationException(); }
+
+              @Override
+              public int delete(Uri uri, String s, String[] a) { return 0; }
+
+              @Override
+              public int update(Uri uri, ContentValues v, String s, String[] a) { return 0; }
+          }
+          EOF_7
+          cat > app/src/main/java/com/a2r/cam/Img.java <<'EOF_8'
+          package com.a2r.cam;
+
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.Matrix;
+          import android.graphics.Paint;
+          import android.graphics.RectF;
+          import android.graphics.Typeface;
+          import android.media.ExifInterface;
+
+          import java.io.File;
+          import java.io.FileOutputStream;
+
+          /** معالجة الصور كلها هنا (Java عادية) عشان تشتغل على أضعف موبايل من أندرويد 4.1. */
+          final class Img {
+              private Img() {}
+
+              /** فك صورة بأقصى ضلع maxSide (تصغير بالقسمة على 2) ولو الذاكرة مكفتش بيصغّر أكتر. */
+              static Bitmap decode(File f, int maxSide, boolean mutable) {
+                  BitmapFactory.Options o = new BitmapFactory.Options();
+                  o.inJustDecodeBounds = true;
+                  BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+                  if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+                  int sample = 1;
+                  while (Math.max(o.outWidth, o.outHeight) / sample > maxSide * 2) sample *= 2;
+                  for (int tries = 0; tries < 4; tries++) {
+                      try {
+                          BitmapFactory.Options o2 = new BitmapFactory.Options();
+                          o2.inSampleSize = sample;
+                          o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                          if (mutable) o2.inMutable = true;
+                          Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath(), o2);
+                          if (b == null) return null;
+                          int long0 = Math.max(b.getWidth(), b.getHeight());
+                          if (long0 > maxSide) {
+                              float k = maxSide / (float) long0;
+                              Bitmap s = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)),
+                                      Math.max(1, Math.round(b.getHeight() * k)), true);
+                              if (s != b) b.recycle();
+                              b = s;
+                          }
+                          if (mutable && !b.isMutable()) {
+                              Bitmap c = b.copy(Bitmap.Config.ARGB_8888, true);
+                              b.recycle();
+                              b = c;
+                          }
+                          return b;
+                      } catch (OutOfMemoryError e) {
+                          System.gc();
+                          sample *= 2;
+                      }
+                  }
+                  return null;
+              }
+
+              static int[] size(File f) {
+                  BitmapFactory.Options o = new BitmapFactory.Options();
+                  o.inJustDecodeBounds = true;
+                  BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+                  return new int[]{o.outWidth, o.outHeight};
+              }
+
+              static int exifRotation(File f) {
+                  try {
+                      ExifInterface ex = new ExifInterface(f.getAbsolutePath());
+                      int ori = ex.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                      if (ori == ExifInterface.ORIENTATION_ROTATE_90) return 90;
+                      if (ori == ExifInterface.ORIENTATION_ROTATE_180) return 180;
+                      if (ori == ExifInterface.ORIENTATION_ROTATE_270) return 270;
+                  } catch (Throwable t) {
+                      // ignore
+                  }
+                  return 0;
+              }
+
+              static Bitmap rotate(Bitmap b, int deg) {
+                  if (deg == 0 || b == null) return b;
+                  Matrix m = new Matrix();
+                  m.postRotate(deg);
+                  Bitmap r = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
+                  if (r != b) b.recycle();
+                  return r;
+              }
+
+              static boolean saveJpeg(Bitmap b, File f, int q) {
+                  FileOutputStream out = null;
+                  try {
+                      File tmp = new File(f.getAbsolutePath() + ".tmp");
+                      out = new FileOutputStream(tmp);
+                      boolean ok = b.compress(Bitmap.CompressFormat.JPEG, q, out);
+                      out.close();
+                      out = null;
+                      if (!ok) { tmp.delete(); return false; }
+                      if (f.exists()) f.delete();
+                      return tmp.renameTo(f);
+                  } catch (Throwable t) {
+                      try { if (out != null) out.close(); } catch (Throwable e) { /* ignore */ }
+                      return false;
+                  }
+              }
+
+              /** صورة الكاميرا: تدوير حسب EXIF + أقصى ضلع maxSide، ونسخة صغيرة للمعاينة والتحديد التلقائي. */
+              static int[] prepare(File src, File big, File small, int maxSide, int smallSide) {
+                  int rot = exifRotation(src);
+                  Bitmap b = decode(src, maxSide, false);
+                  if (b == null) return null;
+                  try {
+                      b = rotate(b, rot);
+                  } catch (OutOfMemoryError e) {
+                      b.recycle();
+                      System.gc();
+                      b = decode(src, maxSide / 2, false);
+                      if (b == null) return null;
+                      b = rotate(b, rot);
+                  }
+                  if (!saveJpeg(b, big, 93)) { b.recycle(); return null; }
+                  int w = b.getWidth(), h = b.getHeight();
+                  float k = Math.min(1f, smallSide / (float) Math.max(w, h));
+                  Bitmap s = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), true);
+                  if (s != b) b.recycle();
+                  boolean ok = saveJpeg(s, small, 85);
+                  int sw = s.getWidth(), sh = s.getHeight();
+                  s.recycle();
+                  if (!ok) return null;
+                  return new int[]{w, h, sw, sh};
+              }
+
+              private static float dist(float ax, float ay, float bx, float by) {
+                  float dx = ax - bx, dy = ay - by;
+                  return (float) Math.sqrt(dx * dx + dy * dy);
+              }
+
+              /** قص + تعديل منظور: q = 8 أرقام (x,y) نسب من الصورة، بالترتيب: فوق يمين/شمال... TL,TR,BR,BL. */
+              static Bitmap warp(Bitmap src, float[] q, int maxSide) {
+                  int W = src.getWidth(), H = src.getHeight();
+                  float[] p = new float[8];
+                  for (int i = 0; i < 4; i++) { p[i * 2] = q[i * 2] * W; p[i * 2 + 1] = q[i * 2 + 1] * H; }
+                  float ow = Math.max(dist(p[0], p[1], p[2], p[3]), dist(p[6], p[7], p[4], p[5]));
+                  float oh = Math.max(dist(p[0], p[1], p[6], p[7]), dist(p[2], p[3], p[4], p[5]));
+                  if (ow < 8 || oh < 8) { ow = W; oh = H; p = new float[]{0, 0, W, 0, W, H, 0, H}; }
+                  float k = Math.min(1f, maxSide / Math.max(ow, oh));
+                  int w = Math.max(8, Math.round(ow * k)), h = Math.max(8, Math.round(oh * k));
+                  float[] d = new float[]{0, 0, w, 0, w, h, 0, h};
+                  Matrix m = new Matrix();
+                  if (!m.setPolyToPoly(p, 0, d, 0, 4)) {
+                      m.reset();
+                      m.setRectToRect(new RectF(0, 0, W, H), new RectF(0, 0, w, h), Matrix.ScaleToFit.FILL);
+                  }
+                  Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                  Canvas c = new Canvas(out);
+                  c.drawColor(Color.WHITE);
+                  Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+                  c.drawBitmap(src, m, pt);
+                  return out;
+              }
+
+              /**
+               * تحسين الورقة: تقدير لون الورق في كل حتة (شبكة صغيرة) والقسمة عليه = ورق أبيض وإضاءة متساوية،
+               * وبعدين مستويات حسب الفلتر. صف صف عشان الذاكرة.
+               * filter: auto | receipt | bw | orig
+               */
+              static void enhance(Bitmap b, String filter) {
+                  if (filter == null || filter.equals("orig")) return;
+                  int w = b.getWidth(), h = b.getHeight();
+                  // نسخة صغيرة (متوسط) للتقدير
+                  int sl = 256;
+                  float k = Math.min(1f, sl / (float) Math.max(w, h));
+                  int sw = Math.max(4, Math.round(w * k)), sh = Math.max(4, Math.round(h * k));
+                  Bitmap s = Bitmap.createScaledBitmap(b, sw, sh, true);
+                  int[] sp = new int[sw * sh];
+                  s.getPixels(sp, 0, sw, 0, 0, sw, sh);
+                  if (s != b) s.recycle();
+                  // شبكة الورق: أعلى قيمة (بعد استبعاد 5% الأعلى تقريبًا) في كل خلية = لون الورق
+                  int gl = 24;
+                  int gw = Math.max(2, Math.round(gl * sw / (float) Math.max(sw, sh)));
+                  int gh = Math.max(2, Math.round(gl * sh / (float) Math.max(sw, sh)));
+                  float[][] bg = new float[3][gw * gh];
+                  int[] hist = new int[256];
+                  for (int gy = 0; gy < gh; gy++) {
+                      for (int gx = 0; gx < gw; gx++) {
+                          int x0 = gx * sw / gw, x1 = Math.max(x0 + 1, (gx + 1) * sw / gw);
+                          int y0 = gy * sh / gh, y1 = Math.max(y0 + 1, (gy + 1) * sh / gh);
+                          // توسيع الخلية شوية علشان الخلايا اللي كلها كتابة
+                          x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2);
+                          x1 = Math.min(sw, x1 + 2); y1 = Math.min(sh, y1 + 2);
+                          java.util.Arrays.fill(hist, 0);
+                          int n = 0;
+                          for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+                              int c = sp[y * sw + x];
+                              int l = (((c >> 16) & 255) * 77 + ((c >> 8) & 255) * 150 + (c & 255) * 29) >> 8;
+                              hist[l]++; n++;
+                          }
+                          int want = Math.max(1, n * 8 / 100), acc = 0, t = 255;
+                          for (int v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= want) { t = v; break; } }
+                          float sr = 0, sg = 0, sb = 0; int m = 0;
+                          for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+                              int c = sp[y * sw + x];
+                              int l = (((c >> 16) & 255) * 77 + ((c >> 8) & 255) * 150 + (c & 255) * 29) >> 8;
+                              if (l >= t - 6) { sr += (c >> 16) & 255; sg += (c >> 8) & 255; sb += c & 255; m++; }
+                          }
+                          int gi = gy * gw + gx;
+                          bg[0][gi] = m > 0 ? sr / m : 255; bg[1][gi] = m > 0 ? sg / m : 255; bg[2][gi] = m > 0 ? sb / m : 255;
+                      }
+                  }
+                  // تنعيم الشبكة + حد أدنى (خلية كلها حبر غامق متتحسبش ورق)
+                  float med = 0;
+                  {
+                      float[] ls = new float[gw * gh];
+                      for (int i = 0; i < ls.length; i++) ls[i] = (bg[0][i] * 77 + bg[1][i] * 150 + bg[2][i] * 29) / 256f;
+                      float[] so = ls.clone();
+                      java.util.Arrays.sort(so);
+                      med = so[so.length / 2];
+                      for (int i = 0; i < ls.length; i++) {
+                          if (ls[i] < med * 0.55f) { float f = med * 0.55f / Math.max(1f, ls[i]); for (int ch = 0; ch < 3; ch++) bg[ch][i] *= f; }
+                      }
+                      for (int pass = 0; pass < 2; pass++) {
+                          for (int ch = 0; ch < 3; ch++) {
+                              float[] a = bg[ch], o = new float[a.length];
+                              for (int gy = 0; gy < gh; gy++) for (int gx = 0; gx < gw; gx++) {
+                                  float sum = 0; int c = 0;
+                                  for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                                      int xx = gx + dx, yy = gy + dy;
+                                      if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue;
+                                      sum += a[yy * gw + xx]; c++;
+                                  }
+                                  o[gy * gw + gx] = sum / c;
+                              }
+                              bg[ch] = o;
+                          }
+                      }
+                  }
+                  boolean gray = !filter.equals("auto");
+                  // نقطة الأسود من عينة بعد التطبيع
+                  int[] h2 = new int[256]; int hn = 0;
+                  for (int y = 0; y < sh; y += 2) for (int x = 0; x < sw; x += 2) {
+                      int c = sp[y * sw + x];
+                      float gx = Math.min(gw - 1f, Math.max(0f, (x + 0.5f) * gw / sw - 0.5f));
+                      float gy = Math.min(gh - 1f, Math.max(0f, (y + 0.5f) * gh / sh - 0.5f));
+                      int gi = Math.round(gy) * gw + Math.round(gx);
+                      float l = (((c >> 16) & 255) * 77 + ((c >> 8) & 255) * 150 + (c & 255) * 29) / 256f;
+                      float bl = (bg[0][gi] * 77 + bg[1][gi] * 150 + bg[2][gi] * 29) / 256f;
+                      int v = (int) Math.min(255, Math.max(0, l * 248f / Math.max(1f, bl)));
+                      h2[v]++; hn++;
+                  }
+                  int bp = 0, acc = 0;
+                  for (int v = 0; v < 256; v++) { acc += h2[v]; if (acc >= hn * 0.015f) { bp = v; break; } }
+                  bp = Math.min(bp, 110);
+                  // جدول المستويات
+                  int[] lut = new int[256];
+                  for (int v = 0; v < 256; v++) {
+                      float t = (v - bp) / (float) Math.max(1, 238 - bp);
+                      if (t < 0) t = 0; if (t > 1) t = 1;
+                      float o;
+                      if (filter.equals("receipt")) o = (float) Math.pow(t, 2.0);       // حبر الإيصال الحراري الباهت يغمق
+                      else if (filter.equals("bw")) { float z = (t - 0.72f) * 12f; o = (float) (1.0 / (1.0 + Math.exp(-z))); }
+                      else o = (float) Math.pow(t, 1.25);
+                      lut[v] = Math.round(o * 255);
+                  }
+                  int[] row = new int[w];
+                  float[] rr = new float[w], rg = new float[w], rb = new float[w];
+                  for (int y = 0; y < h; y++) {
+                      b.getPixels(row, 0, w, 0, y, w, 1);
+                      float gyf = Math.min(gh - 1f, Math.max(0f, (y + 0.5f) * gh / h - 0.5f));
+                      int gy0 = (int) gyf, gy1 = Math.min(gh - 1, gy0 + 1);
+                      float fy = gyf - gy0;
+                      for (int x = 0; x < w; x++) {
+                          float gxf = Math.min(gw - 1f, Math.max(0f, (x + 0.5f) * gw / w - 0.5f));
+                          int gx0 = (int) gxf, gx1 = Math.min(gw - 1, gx0 + 1);
+                          float fx = gxf - gx0;
+                          int i00 = gy0 * gw + gx0, i01 = gy0 * gw + gx1, i10 = gy1 * gw + gx0, i11 = gy1 * gw + gx1;
+                          float w00 = (1 - fx) * (1 - fy), w01 = fx * (1 - fy), w10 = (1 - fx) * fy, w11 = fx * fy;
+                          rr[x] = bg[0][i00] * w00 + bg[0][i01] * w01 + bg[0][i10] * w10 + bg[0][i11] * w11;
+                          rg[x] = bg[1][i00] * w00 + bg[1][i01] * w01 + bg[1][i10] * w10 + bg[1][i11] * w11;
+                          rb[x] = bg[2][i00] * w00 + bg[2][i01] * w01 + bg[2][i10] * w10 + bg[2][i11] * w11;
+                      }
+                      for (int x = 0; x < w; x++) {
+                          int c = row[x];
+                          int r = (c >> 16) & 255, g = (c >> 8) & 255, bl = c & 255;
+                          if (gray) {
+                              float l = (r * 77 + g * 150 + bl * 29) / 256f;
+                              float L = (rr[x] * 77 + rg[x] * 150 + rb[x] * 29) / 256f;
+                              int v = lut[(int) Math.min(255, Math.max(0, l * 248f / Math.max(1f, L)))];
+                              row[x] = 0xFF000000 | (v << 16) | (v << 8) | v;
+                          } else {
+                              int nr = lut[(int) Math.min(255, Math.max(0, r * 248f / Math.max(1f, rr[x])))];
+                              int ng = lut[(int) Math.min(255, Math.max(0, g * 248f / Math.max(1f, rg[x])))];
+                              int nb = lut[(int) Math.min(255, Math.max(0, bl * 248f / Math.max(1f, rb[x])))];
+                              row[x] = 0xFF000000 | (nr << 16) | (ng << 8) | nb;
+                          }
+                      }
+                      b.setPixels(row, 0, w, 0, y, w, 1);
+                  }
+              }
+
+              // ===================== ورقة البيانات (نفس شكل A2R) =====================
+
+              static final float TAG_FONT = 0.05f;
+
+              private static Paint textPaint(float fs) {
+                  Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+                  p.setColor(Color.BLACK);
+                  p.setTextSize(fs);
+                  p.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+                  p.setFakeBoldText(false);
+                  return p;
+              }
+
+              /** ورقة بعرض مرجعي w (زي _renderTag في A2R). */
+              static Bitmap renderTag(float w, String name, String unit, String date, boolean batch, String pageLabel) {
+                  float fs = w * TAG_FONT;
+                  Paint p1 = textPaint(fs);
+                  String l1 = name + "  |  " + unit;
+                  String l2 = date;
+                  Paint.FontMetrics fm = p1.getFontMetrics();
+                  float lh = fm.descent - fm.ascent;
+                  float w1 = p1.measureText(l1), w2 = p1.measureText(l2);
+                  Paint p3 = null; float w3 = 0, lh3 = 0; Paint.FontMetrics fm3 = null;
+                  if (pageLabel != null) {
+                      p3 = textPaint(fs * 1.5f);
+                      w3 = p3.measureText(pageLabel);
+                      fm3 = p3.getFontMetrics();
+                      lh3 = fm3.descent - fm3.ascent;
+                  }
+                  float pad = fs * (batch ? 0.6f : 0.3f);
+                  float gap = fs * (batch ? 0.25f : 0.12f);
+                  float textW = Math.max(w1, w2);
+                  float numW = p3 == null ? 0f : w3 + pad * 2;
+                  float cw = batch ? Math.min(Math.max(textW + pad * 2 + numW, 0f), w * 0.96f) : w * 0.96f;
+                  float ch = lh * 2 + gap + pad * 2;
+                  int iw = (int) Math.ceil(cw), ih = (int) Math.ceil(ch);
+                  Bitmap bm = Bitmap.createBitmap(Math.max(1, iw), Math.max(1, ih), Bitmap.Config.ARGB_8888);
+                  Canvas c = new Canvas(bm);
+                  float sw = w * (batch ? 0.006f : 0.004f);
+                  float inset = batch ? sw / 2 : 0f;
+                  RectF rr = new RectF(inset, inset, cw - inset, ch - inset);
+                  Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  fill.setColor(Color.WHITE);
+                  c.drawRoundRect(rr, fs * 0.5f, fs * 0.5f, fill);
+                  Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  st.setStyle(Paint.Style.STROKE);
+                  st.setStrokeWidth(sw);
+                  st.setColor(Color.BLACK);
+                  c.drawRoundRect(rr, fs * 0.5f, fs * 0.5f, st);
+                  float tx0 = numW;
+                  // الكتابة متوسّطة في الجزء الباقي
+                  c.drawText(l1, tx0 + (cw - tx0 - w1) / 2, pad - fm.ascent, p1);
+                  c.drawText(l2, tx0 + (cw - tx0 - w2) / 2, pad + lh + gap - fm.ascent, p1);
+                  if (p3 != null) {
+                      c.drawText(pageLabel, (numW - w3) / 2, (ch - lh3) / 2 - fm3.ascent, p3);
+                      Paint ln = new Paint(Paint.ANTI_ALIAS_FLAG);
+                      ln.setColor(Color.BLACK);
+                      ln.setStrokeWidth(Math.max(1f, sw * 0.6f));
+                      c.drawLine(numW, ch * 0.18f, numW, ch * 0.82f, ln);
+                  }
+                  return bm;
+              }
+
+              /** ورقة عرضها النهائي targetW بالبكسل (نفس طريقة A2R: مرجع 1000 وبعدين نفس النسبة). */
+              static Bitmap tagAtWidth(float targetW, String name, String unit, String date, boolean batch, String pageLabel) {
+                  Bitmap ref = renderTag(1000f, name, unit, date, batch, pageLabel);
+                  float rw = ref.getWidth();
+                  ref.recycle();
+                  return renderTag(1000f * targetW / Math.max(1f, rw), name, unit, date, batch, pageLabel);
+              }
+
+              /** نسبة الارتفاع للعرض في ورقة الباتش (للمعاينة في الواجهة). */
+              static float tagAspect(String name, String unit, String date, boolean batch) {
+                  Bitmap ref = renderTag(1000f, name, unit, date, batch, null);
+                  float a = ref.getHeight() / (float) ref.getWidth();
+                  ref.recycle();
+                  return a;
+              }
+
+              /** الباتش + الورقة فوق الصورة في مكانها (cx, cy, s نسب من عرض الصورة زي TagPos في A2R). */
+              static boolean composeBatch(File src, File out, float cx, float cy, float s, boolean on,
+                                          String name, String unit, String date) {
+                  Bitmap b = decode(src, 100000, true);
+                  if (b == null) return false;
+                  try {
+                      if (on) {
+                          float W = b.getWidth();
+                          Bitmap t = tagAtWidth(W * s, name, unit, date, true, null);
+                          Canvas c = new Canvas(b);
+                          Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+                          c.drawBitmap(t, cx * W - t.getWidth() / 2f, cy * W - t.getHeight() / 2f, p);
+                          t.recycle();
+                      }
+                      return saveJpeg(b, out, 95);
+                  } finally {
+                      b.recycle();
+                  }
+              }
+          }
+          EOF_8
+          cat > app/src/main/java/com/a2r/cam/Pdf.java <<'EOF_9'
+          package com.a2r.cam;
+
+          import android.graphics.Bitmap;
+
+          import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.FileOutputStream;
+          import java.io.IOException;
+          import java.io.OutputStream;
+          import java.util.ArrayList;
+          import java.util.Locale;
+
+          /**
+           * PDF الإيصالات بنفس تقسيم A2R: كل صفحة عرضها 595 = شريط أبيض فيه الورقة (رقم الصفحة) + صورة الإيصال.
+           * الصور بتتكتب في الملف زي ما هي (JPEG) من غير فك، عشان الذاكرة على الموبايلات الضعيفة.
+           */
+          final class Pdf {
+              private Pdf() {}
+
+              private static final class Out {
+                  final OutputStream o; long n = 0;
+                  Out(OutputStream o) { this.o = o; }
+                  void s(String t) throws IOException { byte[] b = t.getBytes("ISO-8859-1"); o.write(b); n += b.length; }
+                  void b(byte[] b, int len) throws IOException { o.write(b, 0, len); n += len; }
+              }
+
+              private static String f(float v) { return String.format(Locale.US, "%.2f", v); }
+
+              static boolean build(File[] imgs, File out, String name, String unit, String date) {
+                  FileOutputStream fo = null;
+                  try {
+                      File tmp = new File(out.getAbsolutePath() + ".tmp");
+                      fo = new FileOutputStream(tmp);
+                      Out w = new Out(new java.io.BufferedOutputStream(fo, 65536));
+                      int n = imgs.length;
+                      ArrayList<Long> offs = new ArrayList<Long>();
+                      offs.add(0L);
+                      // 1 catalog, 2 pages, then per page: img, tagImg, content, page  (4 objects)
+                      int total = 2 + 4 * n;
+                      for (int i = 0; i <= total; i++) offs.add(0L);
+                      w.s("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n");
+                      offs.set(1, w.n);
+                      w.s("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+                      StringBuilder kids = new StringBuilder();
+                      for (int i = 0; i < n; i++) kids.append(6 + 4 * i).append(" 0 R ");
+                      offs.set(2, w.n);
+                      w.s("2 0 obj\n<< /Type /Pages /Kids [" + kids + "] /Count " + n + " >>\nendobj\n");
+                      final float pageW = 595f, pad = pageW * 0.02f;
+                      byte[] buf = new byte[65536];
+                      for (int i = 0; i < n; i++) {
+                          int im = 3 + 4 * i, tg = 4 + 4 * i, ct = 5 + 4 * i, pg = 6 + 4 * i;
+                          int[] sz = Img.size(imgs[i]);
+                          if (sz[0] <= 0 || sz[1] <= 0) throw new IOException("bad image " + i);
+                          long len = imgs[i].length();
+                          offs.set(im, w.n);
+                          w.s(im + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + sz[0] + " /Height " + sz[1]
+                                  + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + len + " >>\nstream\n");
+                          FileInputStream in = new FileInputStream(imgs[i]);
+                          int r;
+                          while ((r = in.read(buf)) > 0) w.b(buf, r);
+                          in.close();
+                          w.s("\nendstream\nendobj\n");
+                          // الورقة (بعرض مناسب للطباعة)
+                          Bitmap t = Img.tagAtWidth(1400f * 0.96f, name, unit, date, false, (i + 1) + " / " + n);
+                          ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                          Bitmap flat = Bitmap.createBitmap(t.getWidth(), t.getHeight(), Bitmap.Config.ARGB_8888);
+                          android.graphics.Canvas c = new android.graphics.Canvas(flat);
+                          c.drawColor(0xFFFFFFFF);
+                          c.drawBitmap(t, 0, 0, null);
+                          flat.compress(Bitmap.CompressFormat.JPEG, 95, bo);
+                          int tw = t.getWidth(), th = t.getHeight();
+                          t.recycle(); flat.recycle();
+                          byte[] tb = bo.toByteArray();
+                          offs.set(tg, w.n);
+                          w.s(tg + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + tw + " /Height " + th
+                                  + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + tb.length + " >>\nstream\n");
+                          w.b(tb, tb.length);
+                          w.s("\nendstream\nendobj\n");
+                          float imgH = pageW * sz[1] / (float) sz[0];
+                          float tW = pageW * 0.96f, tH = tW * th / (float) tw;
+                          float band = tH + pad * 2;
+                          float pageH = band + imgH + 1;
+                          String cs = "q " + f(pageW) + " 0 0 " + f(imgH) + " 0 0 cm /Im0 Do Q\n"
+                                  + "q " + f(tW) + " 0 0 " + f(tH) + " " + f((pageW - tW) / 2) + " " + f(imgH + 1 + pad) + " cm /Tg0 Do Q";
+                          offs.set(ct, w.n);
+                          w.s(ct + " 0 obj\n<< /Length " + cs.length() + " >>\nstream\n" + cs + "\nendstream\nendobj\n");
+                          offs.set(pg, w.n);
+                          w.s(pg + " 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + f(pageW) + " " + f(pageH)
+                                  + "] /Resources << /XObject << /Im0 " + im + " 0 R /Tg0 " + tg + " 0 R >> >> /Contents " + ct + " 0 R >>\nendobj\n");
+                      }
+                      long xr = w.n;
+                      StringBuilder x = new StringBuilder();
+                      x.append("xref\n0 ").append(total + 1).append("\n0000000000 65535 f \n");
+                      for (int i = 1; i <= total; i++) x.append(String.format(Locale.US, "%010d 00000 n \n", offs.get(i)));
+                      x.append("trailer\n<< /Size ").append(total + 1).append(" /Root 1 0 R >>\nstartxref\n").append(xr).append("\n%%EOF\n");
+                      w.s(x.toString());
+                      w.o.flush();
+                      w.o.close();
+                      fo = null;
+                      if (out.exists()) out.delete();
+                      return tmp.renameTo(out);
+                  } catch (Throwable e) {
+                      try { if (fo != null) fo.close(); } catch (Throwable t) { /* ignore */ }
+                      return false;
+                  }
+              }
+          }
+          EOF_9
           base64 -d > app/src/main/res/drawable-nodpi/ic_launcher.png <<'EOF_ICON'
           iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAYAAABS3GwHAAA7eElEQVR42u29eXwe1X3v/z5nlmfXakne5X3BNthsDphgsxhDQvY4
           KZCQpEmz3bS9t7ftL0lTDC1tenNf3V5pk5JAbkLSpsUtoQQIhM0Oe8xiDMZ43xdJlrU+68yc8/tj5nkk2bL0yJYtWZ7v6zUvW882
@@ -772,9 +1554,165 @@ jobs:
           kwlhgFZoVdAg9oB8FSme14gnux+7ZUvpO8vXmKxAnS7cOXsC0NsiLL/TYP2dXm+pbVh5fyIjjQuFwYVKMRvlXImQFlrNEdKoQCsd
           WoIxqPmFFMGWXNvQykFaL0rJdu2xKa68TU1P3p4ejHeGm/5/AB6hR/icrXwAAAAASUVORK5CYII=
           EOF_ICON
-          mkdir -p app/src/main/assets
           sed "s/__VER__/v0.$GITHUB_RUN_NUMBER/" ../index.html > app/src/main/assets/index.html
           sed -i "s/versionCode 1/versionCode $GITHUB_RUN_NUMBER/;s/versionName \"0.1\"/versionName \"0.$GITHUB_RUN_NUMBER\"/" app/build.gradle
+
+      # توقيع ثابت — كل نسخة بنفس التوقيع، فالتحديث بيتثبت فوق القديم من غير ما تمسح التطبيق.
+      # المفتاح بيتعمل من «جملة سر» واحدة في Secrets باسم A2R_SIGN_SECRET (مفيش ملف مفتاح في الريبو خالص).
+      - name: Signing key (ثابت من A2R_SIGN_SECRET)
+        working-directory: proj
+        env:
+          A2R_SIGN_SECRET: ${{ secrets.A2R_SIGN_SECRET }}
+        run: |
+          if [ ${#A2R_SIGN_SECRET} -lt 12 ]; then
+            echo "::warning title=التوقيع::مفيش Secret اسمه A2R_SIGN_SECRET (أو أقصر من 12 حرف) — النسخة دي متوقعة بمفتاح مؤقت وهتتطلب مسح التطبيق القديم"
+            echo "### ⚠️ التوقيع: مفتاح مؤقت (ضيف Secret اسمه A2R_SIGN_SECRET علشان التوقيع يثبت)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          KS_DIR="$RUNNER_TEMP/a2rks"
+          mkdir -p "$KS_DIR"
+          chmod 700 "$KS_DIR"
+          cat > "$KS_DIR/a2r_sign.py" <<'PYSIGN'
+          #!/usr/bin/env python3
+          # A2R CAM: deterministic signing key from ONE secret phrase (GitHub secret A2R_SIGN_SECRET).
+          # Same phrase -> same RSA key + same certificate on every build -> APK signature never changes.
+          # Pure Python (no pip). Writes key.pem + cert.pem; the workflow packs them into a .p12 with openssl.
+          import hashlib, hmac, sys, os
+
+          def drbg(seed):
+              c = 0
+              while True:
+                  yield hashlib.sha256(seed + c.to_bytes(8, 'big')).digest()
+                  c += 1
+
+          class Rnd:
+              def __init__(self, seed):
+                  self.g = drbg(seed); self.buf = b''
+              def bytes(self, n):
+                  while len(self.buf) < n:
+                      self.buf += next(self.g)
+                  out, self.buf = self.buf[:n], self.buf[n:]
+                  return out
+              def int_below(self, n):
+                  k = (n.bit_length() + 7) // 8 + 8
+                  return int.from_bytes(self.bytes(k), 'big') % n
+
+          SMALL = [p for p in range(3, 2000, 2) if all(p % d for d in range(3, int(p ** 0.5) + 1, 2))]
+
+          def is_probable_prime(n, r):
+              if n < 2: return False
+              for p in SMALL:
+                  if n % p == 0: return n == p
+              d, s = n - 1, 0
+              while d % 2 == 0: d //= 2; s += 1
+              for _ in range(48):
+                  a = 2 + r.int_below(n - 3)
+                  x = pow(a, d, n)
+                  if x in (1, n - 1): continue
+                  for _ in range(s - 1):
+                      x = pow(x, 2, n)
+                      if x == n - 1: break
+                  else:
+                      return False
+              return True
+
+          def gen_prime(r, bits, e):
+              while True:
+                  c = int.from_bytes(r.bytes(bits // 8), 'big') | (3 << (bits - 2)) | 1
+                  if (c - 1) % e == 0: continue
+                  if is_probable_prime(c, r): return c
+
+          def der_len(n):
+              if n < 0x80: return bytes([n])
+              b = n.to_bytes((n.bit_length() + 7) // 8, 'big'); return bytes([0x80 | len(b)]) + b
+          def tlv(tag, body): return bytes([tag]) + der_len(len(body)) + body
+          def dint(v):
+              b = v.to_bytes(max(1, (v.bit_length() + 8) // 8), 'big'); return tlv(0x02, b)
+          def seq(*xs): return tlv(0x30, b''.join(xs))
+          def oid(s):
+              p = [int(x) for x in s.split('.')]; out = bytes([40 * p[0] + p[1]])
+              for v in p[2:]:
+                  enc = [v & 0x7f]; v >>= 7
+                  while v: enc.append(0x80 | (v & 0x7f)); v >>= 7
+                  out += bytes(reversed(enc))
+              return tlv(0x06, out)
+          def utf8(s): return tlv(0x0c, s.encode())
+          def gtime(s): return tlv(0x18, s.encode())
+          def pem(label, der):
+              import base64
+              b = base64.b64encode(der).decode()
+              return f'-----BEGIN {label}-----\n' + '\n'.join(b[i:i + 64] for i in range(0, len(b), 64)) + f'\n-----END {label}-----\n'
+
+          def build(secret):
+              seed = hmac.new(secret.encode(), b'a2r-cam-apk-signing-v1', hashlib.sha256).digest()
+              r = Rnd(seed); e = 65537
+              while True:
+                  p = gen_prime(r, 1024, e); q = gen_prime(r, 1024, e)
+                  if p == q: continue
+                  if p < q: p, q = q, p
+                  n = p * q
+                  if n.bit_length() == 2048: break
+              d = pow(e, -1, (p - 1) * (q - 1))
+              key = seq(dint(0), dint(n), dint(e), dint(d), dint(p), dint(q), dint(d % (p - 1)), dint(d % (q - 1)), dint(pow(q, -1, p)))
+              sha256rsa = seq(oid('1.2.840.113549.1.1.11'), tlv(0x05, b''))
+              name = seq(tlv(0x31, seq(oid('2.5.4.3'), utf8('A2R CAM'))), tlv(0x31, seq(oid('2.5.4.10'), utf8('A2R'))))
+              spki = seq(seq(oid('1.2.840.113549.1.1.1'), tlv(0x05, b'')), tlv(0x03, b'\x00' + seq(dint(n), dint(e))))
+              tbs = seq(tlv(0xa0, dint(2)), dint(1), sha256rsa, name,
+                        seq(gtime('20260101000000Z'), gtime('20760101000000Z')), name, spki)
+              h = hashlib.sha256(tbs).digest()
+              di = seq(seq(oid('2.16.840.1.101.3.4.2.1'), tlv(0x05, b'')), tlv(0x04, h))
+              k = 256
+              em = b'\x00\x01' + b'\xff' * (k - len(di) - 3) + b'\x00' + di
+              sig = pow(int.from_bytes(em, 'big'), d, n).to_bytes(k, 'big')
+              cert = seq(tbs, sha256rsa, tlv(0x03, b'\x00' + sig))
+              return pem('RSA PRIVATE KEY', key), pem('CERTIFICATE', cert), hashlib.sha256(cert).hexdigest()
+
+          if __name__ == '__main__':
+              secret = os.environ.get('A2R_SIGN_SECRET', '')
+              if len(secret) < 12:
+                  print('secret too short'); sys.exit(2)
+              out = sys.argv[1] if len(sys.argv) > 1 else '.'
+              k, c, fp = build(secret)
+              open(os.path.join(out, 'key.pem'), 'w').write(k)
+              open(os.path.join(out, 'cert.pem'), 'w').write(c)
+              print('cert sha256:', fp)
+          PYSIGN
+          python3 "$KS_DIR/a2r_sign.py" "$KS_DIR"
+          PW=$(printf '%s' "$A2R_SIGN_SECRET:a2r-cam-store" | sha256sum | cut -c1-32)
+          echo "::add-mask::$PW"
+          openssl pkcs12 -export -inkey "$KS_DIR/key.pem" -in "$KS_DIR/cert.pem" -name a2r -passout "pass:$PW" \
+            -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg sha256 -out "$KS_DIR/a2r.p12"
+          rm -f "$KS_DIR/key.pem" "$KS_DIR/a2r_sign.py"
+          FP=$(openssl x509 -in "$KS_DIR/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)
+          echo "A2R_KS=$KS_DIR/a2r.p12" >> "$GITHUB_ENV"
+          echo "A2R_KS_PW=$PW" >> "$GITHUB_ENV"
+          echo "A2R_CERT_FP=$FP" >> "$GITHUB_ENV"
+          python3 - <<'PYGR'
+          import re
+          f = 'app/build.gradle'
+          s = open(f, encoding='utf-8').read()
+          cfg = (
+              '    signingConfigs {\n'
+              '        a2r {\n'
+              '            storeFile file(System.getenv("A2R_KS"))\n'
+              '            storeType "pkcs12"\n'
+              '            storePassword System.getenv("A2R_KS_PW")\n'
+              '            keyAlias "a2r"\n'
+              '            keyPassword System.getenv("A2R_KS_PW")\n'
+              '            v1SigningEnabled true\n'
+              '            v2SigningEnabled true\n'
+              '        }\n'
+              '    }\n\n')
+          assert s.count('    buildTypes {') == 1, 'buildTypes block not found'
+          s = s.replace('    buildTypes {', cfg + '    buildTypes {', 1)
+          s, n = re.subn(r'signingConfig\s+signingConfigs\.debug', 'signingConfig signingConfigs.a2r', s)
+          assert n == 1, 'release signingConfig line not found'
+          open(f, 'w', encoding='utf-8').write(s)
+          print(s)
+          PYGR
+          echo "### 🔏 التوقيع ثابت — بصمة الشهادة: \`$FP\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "(لازم البصمة دي تفضل هي هي في كل نسخة)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Build
         run: cd proj && gradle --no-daemon assembleRelease
       - name: Rename
