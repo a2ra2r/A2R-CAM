@@ -81,6 +81,14 @@ input{-webkit-user-select:text;user-select:text}
 #dlg{background:rgba(0,0,0,.55)}
 #dlg .b{background:#fff;border-radius:16px;width:310px;max-width:92%;margin:0 auto;position:relative;top:28%;padding:16px;font-size:16px;text-align:center;line-height:1.6}
 #toast{position:absolute;bottom:120px;left:20px;right:20px;background:#0D47A1;color:#fff;text-align:center;padding:10px;border-radius:12px;display:none;z-index:10;font-size:15px}
+.it.lg{padding-left:12px;min-height:0}
+.it .tm{float:left;font-size:12px;color:#1565C0;font-weight:bold}
+.it .fn{direction:ltr;text-align:right;color:#7f97b8;font-size:11px;word-wrap:break-word}
+.stw{background:#EAF6FF;border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.stw .n{font-size:17px;font-weight:bold}
+.stw .u{font-size:14px;color:#1565C0;margin-top:2px}
+.card .t2{font-size:15px;font-weight:bold;color:#0D47A1;margin:0 2px 6px}
+.ver{text-align:center;color:#5b7aa6;font-size:12px;margin:6px 0 16px}
 .logo{display:inline-block;vertical-align:middle;background:#fff;color:#0D47A1;border-radius:8px;padding:0 8px;height:30px;line-height:30px;font-weight:900;font-size:17px;margin-top:-3px}
 .logo i{color:#1976D2;font-style:normal;font-size:12px;letter-spacing:2px;margin-right:3px}
 </style>
@@ -88,7 +96,7 @@ input{-webkit-user-select:text;user-select:text}
 <body>
 
 <div id="home" class="scr on">
-  <div class="bar"><button class="br" onclick="openSetup()">&#9881;</button><span class="logo">A2R<i>CAM</i></span> <small>__VER__</small></div>
+  <div class="bar"><button class="br" onclick="openSettings()">&#9881;</button><button class="bl" onclick="openLog()">السجل</button><span class="logo">A2R<i>CAM</i></span> <small>__VER__</small></div>
   <div class="body"><div class="wrap">
     <div class="who" id="who"></div>
     <div class="tiles"><div>
@@ -109,6 +117,30 @@ input{-webkit-user-select:text;user-select:text}
     <div class="note">بيتكتبوا على ورقة البيانات اللي على الباتش وعلى صفحات الـPDF، واسم الوحدة بيبقى اسم الملف. تقدر تغيّرهم من الترس فوق.</div>
     <button class="btn" onclick="saveSetup()">حفظ</button>
   </div></div></div>
+</div>
+
+<div id="settings" class="scr">
+  <div class="bar"><button class="br" onclick="goHome()">&#8594;</button>الإعدادات</div>
+  <div class="body"><div class="wrap">
+    <div class="card"><div class="t2">بيانات الموظف</div><div class="stw" id="stWho"></div>
+      <button class="btn out sm" onclick="openSetup()">تعديل الاسم والوحدة</button>
+      <div class="note">لو غيّرتهم، شغل النهارده اللي لسه متبعتش بياخد البيانات الجديدة (ورقة الباتش وصفحات الـPDF واسم الملف). اللي اتبعت أو من يوم تاني مبيتغيرش.</div></div>
+    <div class="card"><div class="t2">مكان ورقة البيانات على الباتش</div><div id="stTag"></div>
+      <div class="note">المكان اللي الورقة بتبدأ فيه في كل باتش جديد، وزرار الرجوع للمكان الافتراضي. تقدر تسحبها برضه وقت التصوير.</div></div>
+    <div class="card"><div class="t2">الفلتر الافتراضي — الباتش</div><div id="stFB"></div>
+      <div class="t2" style="margin-top:12px">الفلتر الافتراضي — إيصالات الدفع</div><div id="stFR"></div>
+      <div class="note">بيتغير كمان لوحده لما تختار فلتر وقت التصوير.</div></div>
+    <div class="card"><div class="t2">جودة الصور</div><div id="stQ"></div>
+      <div class="note">«خفيفة»: صور أصغر وأسرع ومبتقفلش على الموبايلات الضعيفة والقديمة. «عالية»: أوضح بس محتاجة ذاكرة أكتر.</div></div>
+    <div class="card"><div class="t2">سجل الإرسال</div><div class="note" id="stLog" style="margin-top:0"></div>
+      <div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="openLog()">افتح السجل</button></div><div><button class="btn red sm" onclick="clearLog()">مسح السجل</button></div></div></div>
+    <div class="ver">A2R CAM __VER__</div>
+  </div></div>
+</div>
+
+<div id="log" class="scr">
+  <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>سجل الإرسال<button class="bl" id="logClr" onclick="clearLog()">مسح</button></div>
+  <div class="body" id="logBody"><div class="wrap" id="logList"></div></div>
 </div>
 
 <div id="crop" class="scr">
@@ -133,7 +165,7 @@ input{-webkit-user-select:text;user-select:text}
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>الباتش <small id="bInfo"></small></div>
   <div class="stage" id="bstage"><img id="bimg" alt=""><img id="tagimg" alt=""><div class="hint" id="bHintW"><span id="bHint">اسحب ورقة البيانات لمكانها</span></div></div>
   <div class="foot" id="bfoot">
-    <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">ورقة</button> <button onclick="tagReset()">تحت</button></div>
+    <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">ورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
     <div class="warn" id="bwarn"></div>
     <div class="f4">
       <div><div class="lab">عدد المعاملات</div><input id="fCnt" class="fld" type="tel" oninput="saveFields()"></div>
@@ -1341,6 +1373,8 @@ input{-webkit-user-select:text;user-select:text}
     if (!S || typeof S !== 'object') S = {};
     if (!S.sessions) S.sessions = [];
     if (!S.filter) S.filter = { batch: 'auto', receipt: 'auto' };
+    if (!S.log) S.log = [];           // سجل الإرسال — بيتمسح بالإيد بس
+    if (!S.tagDef) S.tagDef = 'bottom'; // مكان ورقة البيانات الافتراضي على الباتش
     if (!S.profile) {
       // من النسخة القديمة من CAM
       try {
@@ -1437,6 +1471,7 @@ input{-webkit-user-select:text;user-select:text}
     var p = S.profile || { name: '', unit: '' };
     $('inName').value = p.name; $('inUnit').value = p.unit;
     $('setupBack').style.display = S.profile ? '' : 'none';
+    V.setupFrom = V.screen === 'settings' ? 'settings' : '';
     S.screen = 'setup'; save();
     show('setup');
   }
@@ -1444,8 +1479,24 @@ input{-webkit-user-select:text;user-select:text}
     var n = $('inName').value.replace(/^\s+|\s+$/g, ''), u = $('inUnit').value.replace(/^\s+|\s+$/g, '');
     if (!n) { toast('اكتب الاسم'); return; }
     if (!u || !unitFile(u)) { toast('اكتب الوحدة'); return; }
-    S.profile = { name: n, unit: u }; save();
-    goHome();
+    var old = S.profile;
+    S.profile = { name: n, unit: u };
+    var c = (old && (old.name !== n || old.unit !== u)) ? syncToday() : 0;
+    save();
+    if (c) toast('شغل النهارده اللي لسه متبعتش (' + c + ') اتحدّث بالبيانات الجديدة');
+    if (V.setupFrom === 'settings') openSettings(); else goHome();
+  }
+  // تغيير الاسم/الوحدة: شغل النهارده اللي لسه متبعتش ياخد البيانات الجديدة (ورقة الباتش وصفحات الـPDF واسم الملف).
+  // اللي اتبعت أو من يوم تاني بيفضل زي ما هو (نفس فكرة تغيير الحساب في A2R).
+  function syncToday() {
+    var i, s, k = dayKey(), c = 0, p = S.profile;
+    for (i = 0; i < S.sessions.length; i++) {
+      s = S.sessions[i];
+      if (s.sent || dayKey(s.created) !== k) continue;
+      if (s.name === p.name && s.unit === p.unit) continue;
+      s.name = p.name; s.unit = p.unit; c++;
+    }
+    return c;
   }
 
   // ---------------- شغل جديد / فتح القديم ----------------
@@ -1710,6 +1761,11 @@ input{-webkit-user-select:text;user-select:text}
     var aspect = b.h / b.w, sc = th >= aspect ? aspect / th : 1;
     return { cx: 0.5, cy: aspect - sc * th / 2, s: sc };
   }
+  function topTagPos(b, th) {
+    var aspect = b.h / b.w, sc = th >= aspect ? aspect / th : 1;
+    return { cx: 0.5, cy: sc * th / 2, s: sc };
+  }
+  function defTagPos(b, th) { return S.tagDef === 'top' ? topTagPos(b, th) : bottomTagPos(b, th); }
   function fitTagPos(p, b, th) {
     var aspect = b.h / b.w, sc = Math.max(0.2, Math.min(1, p.s));
     if (sc * th > aspect) sc = aspect / th;
@@ -1730,7 +1786,10 @@ input{-webkit-user-select:text;user-select:text}
     show('batch');
     $('bHintW').style.display = '';
     V.th = tagAspect(s);
-    if (!s.batch.pos) { s.batch.pos = bottomTagPos(s.batch, V.th); save(); }
+    if (!s.batch.pos) s.batch.pos = defTagPos(s.batch, V.th);
+    else s.batch.pos = fitTagPos(s.batch.pos, s.batch, V.th); // لو الاسم/الوحدة اتغيروا الورقة بيتغير طولها
+    save();
+    $('tgDef').textContent = S.tagDef === 'top' ? 'فوق' : 'تحت';
     $('tgOn').className = s.batch.on ? 'on' : '';
     layoutStage('bstage', 'bfoot');
     var im = $('bimg');
@@ -1798,7 +1857,7 @@ input{-webkit-user-select:text;user-select:text}
   }
   function tagReset() {
     var s = cur(); if (!s || !s.batch) return;
-    s.batch.pos = bottomTagPos(s.batch, V.th); s.batch.on = true; $('tgOn').className = 'on';
+    s.batch.pos = defTagPos(s.batch, V.th); s.batch.on = true; $('tgOn').className = 'on';
     save(); drawTag();
   }
   function saveFields() {
@@ -1840,7 +1899,9 @@ input{-webkit-user-select:text;user-select:text}
     var s = sess(V.sendSid); if (!s) return;
     A.copyText(V.sendCap);
     toast('البيانات اتنسخت — لو مظهرتش في واتساب الزق');
-    s.sent = true; s.sentAt = now(); s.out = r.path; save();
+    s.sent = true; s.sentAt = now(); s.out = r.path;
+    addLog(s, 'batch', 'عدد المعاملات ' + digits(s.fields.c) + ' - الإجمالي ' + digits(s.fields.t), r.path, 1);
+    save();
     A.send(JSON.stringify([r.path]), V.sendCap, 'image/jpeg');
     showBatch();
   };
@@ -1881,10 +1942,94 @@ input{-webkit-user-select:text;user-select:text}
     busy();
     if (!r.ok) { toast('معرفتش أعمل الـPDF — جرّب تاني'); return; }
     var s = sess(V.sendSid); if (!s) return;
-    s.sent = true; s.sentAt = now(); s.out = r.path; save();
+    s.sent = true; s.sentAt = now(); s.out = r.path;
+    addLog(s, 'receipts', s.files.length + ' صفحة - PDF', r.path, s.files.length);
+    save();
     A.send(JSON.stringify([r.path]), '', 'application/pdf');
     showReceipts();
   };
+
+  // ---------------- سجل الإرسال ----------------
+  // بيتسجل لما شاشة الإرسال تتفتح (بعد ما الملف يجهز). بيفضل على التليفون لحد ما يتمسح بالإيد.
+  function addLog(s, kind, detail, path, pages) {
+    var fn = String(path || '').split('/').pop();
+    S.log.unshift({ t: now(), k: kind, n: s.name, u: s.unit, d: detail, f: fn, p: pages || 0 });
+  }
+  function dayLabel(t) {
+    var d = new Date(t), n = new Date();
+    var a = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), b = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+    var diff = Math.round((b - a) / 86400000);
+    if (diff === 0) return 'النهارده';
+    if (diff === 1) return 'امبارح';
+    return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear();
+  }
+  function time12(t) {
+    var d = new Date(t), h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
+    return h + ':' + z(d.getMinutes()) + ' ' + (d.getHours() < 12 ? 'ص' : 'م');
+  }
+  function openLog() {
+    S.screen = 'log'; save();
+    var l = S.log, h = '', i, e, d, last = null, cnt = {}, k;
+    for (i = 0; i < l.length; i++) {
+      d = dayLabel(l[i].t);
+      if (!cnt[d]) cnt[d] = [0, 0];
+      cnt[d][l[i].k === 'batch' ? 0 : 1]++;
+    }
+    for (i = 0; i < l.length; i++) {
+      e = l[i]; d = dayLabel(e.t);
+      if (d !== last) { last = d; k = cnt[d]; h += '<div class="sec">' + d + ' &nbsp;-&nbsp; ' + k[0] + ' باتش &nbsp;-&nbsp; ' + k[1] + ' إرسال إيصالات</div>'; }
+      h += '<div class="it lg' + (e.k === 'batch' ? '' : ' r') + '"><div class="a">' + (e.k === 'batch' ? 'الباتش' : 'إيصالات الدفع') + ' — ' + esc(e.u) +
+        '<span class="tm">' + time12(e.t) + '</span></div>' +
+        '<div class="b">' + esc(e.n) + ' — ' + esc(e.d) + '</div>' +
+        (e.f ? '<div class="b fn">' + esc(e.f) + '</div>' : '') + '</div>';
+    }
+    $('logList').innerHTML = h || '<div class="empty">لسه مفيش حاجة اتبعتت</div>';
+    $('logClr').style.display = l.length ? '' : 'none';
+    show('log');
+    $('logBody').scrollTop = 0;
+  }
+  function clearLog() {
+    if (!S.log.length) { toast('السجل فاضي'); return; }
+    ask('مسح السجل؟<br><small>سجل الإرسال كله هيتمسح (الملفات نفسها مش هتتأثر)</small>', 'امسح', 'إلغاء', function (y) {
+      if (!y) return;
+      S.log = []; save();
+      if (V.screen === 'log') openLog(); else renderSettings();
+      toast('السجل اتمسح');
+    });
+  }
+
+  // ---------------- الإعدادات ----------------
+  function openSettings() {
+    if (!S.profile) { openSetup(); return; }
+    S.screen = 'settings'; save();
+    renderSettings();
+    show('settings');
+  }
+  function optRow(list, curV, fn) {
+    var h = '<div class="chips">', i;
+    for (i = 0; i < list.length; i++)
+      h += '<div><button class="fc' + (list[i][0] === curV ? ' on' : '') + '" onclick="' + fn + '(\'' + list[i][0] + '\')">' + list[i][1] + '</button></div>';
+    return h + '</div>';
+  }
+  function renderSettings() {
+    var p = S.profile, light = false;
+    try { light = A ? !!A.isLight() : !!S.light; } catch (e) { light = !!S.light; }
+    $('stWho').innerHTML = '<div class="n">' + esc(p.name) + '</div><div class="u">' + esc(p.unit) + '</div>';
+    $('stTag').innerHTML = optRow([['bottom', 'تحت'], ['top', 'فوق']], S.tagDef, 'setTagDef');
+    $('stFB').innerHTML = optRow(FILTERS, S.filter.batch || 'auto', 'setFB');
+    $('stFR').innerHTML = optRow(FILTERS, S.filter.receipt || 'auto', 'setFR');
+    $('stQ').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], light ? 'light' : 'high', 'setQ');
+    $('stLog').textContent = S.log.length ? (S.log.length + ' إرسال متسجل') : 'السجل فاضي';
+  }
+  function setTagDef(v) { S.tagDef = v === 'top' ? 'top' : 'bottom'; save(); renderSettings(); }
+  function setFB(v) { S.filter.batch = v; save(); renderSettings(); }
+  function setFR(v) { S.filter.receipt = v; save(); renderSettings(); }
+  function setQ(v) {
+    S.light = v === 'light';
+    try { if (A) A.setLight(S.light); } catch (e) { /* ignore */ }
+    save(); renderSettings();
+    toast(S.light ? 'الصور الجاية هتبقى أخف (أحسن للموبايلات الضعيفة)' : 'الصور الجاية بالجودة العالية');
+  }
 
   // ---------------- رجوع / استكمال ----------------
   window.onBackKey = function () {
@@ -1895,9 +2040,10 @@ input{-webkit-user-select:text;user-select:text}
     }
     var sc = V.screen;
     if (sc === 'home') { if (A) A.exit(); return; }
-    if (sc === 'setup') { if (S.profile) goHome(); else if (A) A.exit(); return; }
+    if (sc === 'setup') { if (!S.profile) { if (A) A.exit(); } else if (V.setupFrom === 'settings') openSettings(); else goHome(); return; }
     if (sc === 'result') { backToCrop(); return; }
     if (sc === 'crop') { backToSession(); return; }
+    if (sc === 'log' && V.logFrom === 'settings') { openSettings(); return; }
     goHome();
   };
   window.onResumeApp = function () {
@@ -1928,7 +2074,9 @@ input{-webkit-user-select:text;user-select:text}
   var G = { goHome: goHome, openSetup: openSetup, saveSetup: saveSetup, newSession: newSession, openSession: openSession, delSession: delSession,
     setFull: setFull, redetect: redetect, retake: retake, toResult: toResult, pickFilter: pickFilter, backToCrop: backToCrop, confirmShot: confirmShot,
     tagSize: tagSize, tagToggle: tagToggle, tagReset: tagReset, saveFields: saveFields, retakeBatch: retakeBatch, sendBatch: sendBatch,
-    shoot: shoot, pickGallery: pickGallery, delRec: delRec, sendPdf: sendPdf };
+    shoot: shoot, pickGallery: pickGallery, delRec: delRec, sendPdf: sendPdf,
+    openSettings: openSettings, openLog: openLogFrom, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ };
+  function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;
   for (k in G) if (G.hasOwnProperty(k)) window[k] = G[k];
   var _onPhoto = window.onPhoto, _onCancel = window.onPhotoCancel;
