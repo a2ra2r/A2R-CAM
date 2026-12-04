@@ -69,6 +69,18 @@ input{-webkit-user-select:text;user-select:text}
 .tagbar button{height:32px;min-width:42px;border-radius:16px;border:2px solid #1976D2;background:#fff;color:#0D47A1;font-weight:bold;font-size:16px;margin:0 3px;vertical-align:middle;padding:0 8px}
 .tagbar button.on{background:#1976D2;color:#fff}
 .warn{background:#FFF3CD;color:#7a5b00;font-size:12px;padding:4px 10px;display:none}
+.fld.err{border-color:#d32f2f;background:#FFEBEE}
+.ocri{display:none;color:#0D47A1;font-size:12px;padding:3px 10px}
+.ocri .sp{display:inline-block;width:10px;height:10px;border:2px solid #4FC3F7;border-top-color:#0D47A1;border-radius:50%;margin-left:6px;vertical-align:-2px;-webkit-animation:spn 1s linear infinite;animation:spn 1s linear infinite}
+@-webkit-keyframes spn{to{-webkit-transform:rotate(360deg)}}
+@keyframes spn{to{transform:rotate(360deg)}}
+.ocrn{display:none;color:#1565C0;font-size:12px;padding:2px 10px}
+.alerts{display:none;background:#FFEBEE;border:1.5px solid #FF5252;border-radius:10px;margin:4px 8px;padding:6px 10px;color:#B71C1C;font-size:12.5px;line-height:1.5}
+.alerts .al b{color:#FF1744}
+#dlg .dt{font-weight:bold;margin-bottom:8px}
+#dlg .dt .wi{color:#FB8C00}
+#dlg .di{text-align:right;font-size:14px;margin-bottom:8px;position:relative;padding-right:16px}
+#dlg .dd{position:absolute;right:0;top:8px;width:8px;height:8px;border-radius:50%;background:#FB8C00}
 .grid{padding:8px 4px;text-align:center}
 .th{display:inline-block;vertical-align:top;width:100px;height:134px;background:#fff;border:2px solid #1976D2;border-radius:8px;position:relative;margin:5px;overflow:hidden}
 .th .ti{position:absolute;top:0;left:0;right:0;bottom:0;background-color:#fff;background-repeat:no-repeat;background-position:center center;-webkit-background-size:contain;background-size:contain}
@@ -141,6 +153,17 @@ input{-webkit-user-select:text;user-select:text}
 .lgv{text-align:center;color:#8aa4c8;font-size:12px;margin-top:16px}
 .lbk{position:absolute;top:8px;right:8px;width:44px;height:44px;border:0;background:none;padding:0;z-index:2}
 .lbk img{width:26px;height:26px}
+/* زرار صورة السيستم في شريط الباتش (اختياري) */
+.bar .sysb{padding:0 8px;min-width:58px;line-height:normal;text-align:center}
+.sysb .si{position:relative;display:block;width:28px;height:26px;margin:5px auto 0}
+.sysb .si img{width:26px;height:26px;display:block}
+.sysb .sk{display:none;position:absolute;left:-6px;bottom:-3px;width:15px;height:15px;line-height:15px;border-radius:8px;background:#25A244;color:#fff;font-size:10px;font-weight:bold;text-align:center;border:1px solid #fff}
+.sysb.on .sk{display:block}
+.sysb .sl{display:block;font-size:10px;font-weight:normal;color:#90A9C9;margin-top:1px}
+.sysb.on .sl{color:#B3E5FC;font-weight:bold}
+#sheet .o.off{color:#b0bccb}
+#sheet .o.off img{opacity:.35}
+#sstage img{position:absolute}
 /* اختيار الكاميرا/المعرض (زي A2R) + قايمة ⋯ */
 #sheet,#menu{position:absolute;top:0;left:0;right:0;bottom:0;display:none;z-index:8}
 #sheet{background:rgba(0,0,0,.45)}
@@ -224,11 +247,14 @@ input{-webkit-user-select:text;user-select:text}
 </div>
 
 <div id="batch" class="scr">
-  <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>الباتش <small id="bInfo"></small></div>
+  <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>الباتش <small id="bInfo"></small><button class="bl sysb" id="sysBtn" onclick="sysTap()"><span class="si"><img id="sysIc" alt=""><span class="sk" id="sysOk">&#10003;</span></span><span class="sl">السيستم</span></button></div>
   <div class="stage" id="bstage"><img id="bimg" alt=""><img id="tagimg" alt=""><div class="hint" id="bHintW"><span id="bHint">اسحب ورقة البيانات لمكانها</span></div></div>
   <div class="foot" id="bfoot">
     <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">ورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
     <div class="warn" id="bwarn"></div>
+    <div class="ocri" id="ocrI"><span class="sp"></span>بيقرا الأرقام...</div>
+    <div class="alerts" id="balert"></div>
+    <div class="ocrn" id="ocrN"></div>
     <div class="f4">
       <div><div class="lab">عدد المعاملات</div><input id="fCnt" class="fld" type="tel" oninput="saveFields()"></div>
       <div><div class="lab">القروش الفاصلة</div><input id="fPia" class="fld" type="tel" oninput="saveFields()"></div>
@@ -236,6 +262,15 @@ input{-webkit-user-select:text;user-select:text}
       <div><div class="lab">الإجمالي</div><input id="fTot" class="fld" type="text" oninput="saveFields()"></div>
     </div>
     <div class="trow"><div><button class="btn alt" onclick="retakeBatch()">إعادة التصوير</button></div><div><button class="btn grn" onclick="sendBatch()">إرسال واتساب</button></div></div>
+  </div>
+</div>
+
+<div id="sysView" class="scr">
+  <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>صورة السيستم</div>
+  <div class="stage" id="sstage"><img id="simg" alt=""></div>
+  <div class="foot" id="sfoot">
+    <div class="trow"><div><button class="btn red sm" onclick="sysDelete()">شيل الصورة</button></div><div><button class="btn alt sm" onclick="sysRetake()">صورة تانية</button></div></div>
+    <div class="trow"><div><button class="btn" onclick="showBatch()">رجوع للباتش</button></div></div>
   </div>
 </div>
 
@@ -251,6 +286,7 @@ input{-webkit-user-select:text;user-select:text}
 <div id="sheet" onclick="sheetCancel()"><div class="p" onclick="event.stopPropagation()"><div class="hd"></div>
   <div class="o" onclick="sheetPick('cam')"><img id="icCam" alt="">الكاميرا</div>
   <div class="o" onclick="sheetPick('gal')"><img id="icGal" alt="">المعرض</div>
+  <div class="o" id="shPrev" onclick="sheetPick('prev')"><img id="icPrev" alt="">معاينة</div>
 </div></div>
 <div id="menu" onclick="closeMenu()"><div class="p" onclick="event.stopPropagation()">
   <div class="o" onclick="closeMenu();openLog()">سجل الإرسال</div>
@@ -1452,7 +1488,10 @@ input{-webkit-user-select:text;user-select:text}
     ok: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
     no: 'M12 2C6.47 2 2 6.47 2 12s4.47 10 10 10 10-4.47 10-10S17.53 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z',
     pdf: 'M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8.5 7.5c0 .83-.67 1.5-1.5 1.5H9v2H7.5V7H10c.83 0 1.5.67 1.5 1.5v1zm5 2c0 .83-.67 1.5-1.5 1.5h-2.5V7H15c.83 0 1.5.67 1.5 1.5v3zm4-3H19v1h1.5V11H19v2h-1.5V7h3v1.5zM9 9.5h1v-1H9v1zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm10 5.5h1v-3h-1v3z',
-    back: 'M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z'
+    back: 'M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z',
+    pc: 'M20 2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-3v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H4V4h16v12z',
+    pcf: 'M20 2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-3v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z',
+    eye: 'M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z'
   };
   function icSrc(n, col) {
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="' + col + '" d="' + IC[n] + '"/></svg>';
@@ -1466,6 +1505,7 @@ input{-webkit-user-select:text;user-select:text}
     if (!S || typeof S !== 'object') S = {};
     if (!S.sessions) S.sessions = [];
     if (!S.filter) S.filter = { batch: 'auto', receipt: 'auto' };
+    if (!S.filter.sys) S.filter.sys = 'orig'; // صورة السيستم: زي ما اتصورت (زي A2R)
     if (!S.log) S.log = [];           // سجل الإرسال — بيتمسح بالإيد بس
     if (!S.tagDef) S.tagDef = 'bottom'; // مكان ورقة البيانات الافتراضي على الباتش
     if (!S.profile) {
@@ -1513,7 +1553,7 @@ input{-webkit-user-select:text;user-select:text}
   // ---------------- الرئيسية ----------------
   function goHome() {
     if (!S.profile) { openSetup(); return; }
-    S.screen = 'home'; S.cur = null; S.flow = null; save();
+    S.screen = 'home'; S.cur = null; S.flow = null; S.pickTg = ''; save();
     var p = S.profile, ac = '#4FC3F7';
     $('who').innerHTML = '<div class="r">' + ic('person', ac) + '<span class="n">' + esc(p.name) + '</span></div>' +
       '<div class="r">' + ic('pin', ac) + esc(p.unit) + '</div>' +
@@ -1562,6 +1602,7 @@ input{-webkit-user-select:text;user-select:text}
     var i;
     if (!A) return;
     if (s.batch) A.del(s.batch.f);
+    if (s.sys) A.del(s.sys.f);
     if (s.files) for (i = 0; i < s.files.length; i++) A.del(s.files[i].f);
   }
 
@@ -1630,28 +1671,40 @@ input{-webkit-user-select:text;user-select:text}
   }
   function backToSession() {
     var s = cur();
-    S.flow = null; save();
+    S.flow = null; S.pickTg = ''; save();
     if (!s || dropIfEmpty(s)) { goHome(); return; }
     if (s.kind === 'batch') showBatch(); else showReceipts();
   }
 
   // ---------------- الكاميرا ----------------
   // اختيار المصدر زي A2R: «الكاميرا» أو «المعرض» (الإيصالات تقدر تختار كذا صورة من المعرض)
-  function chooseSource(multi) {
-    V.sheetMulti = !!multi;
+  // tg = 'sys' لصورة السيستم (اختيارية) — غير كده الورقة نفسها (الباتش/الإيصال)
+  function chooseSource(multi, tg) {
+    V.sheetMulti = !!multi && tg !== 'sys';
+    S.pickTg = tg === 'sys' ? 'sys' : ''; save();
+    var s = cur(), pv = $('shPrev');
+    if (S.pickTg === 'sys') { pv.style.display = ''; pv.className = 'o' + (s && s.sys ? '' : ' off'); }
+    else pv.style.display = 'none';
     $('sheet').style.display = 'block';
   }
   function sheetHide() { $('sheet').style.display = 'none'; }
-  function sheetPick(w) { sheetHide(); if (w === 'gal') pickGallery(V.sheetMulti); else shoot(); }
-  function sheetCancel() { sheetHide(); var s = cur(); if (V.screen !== 'crop' && V.screen !== 'result') backToSession(); else if (!s) goHome(); }
+  function sheetPick(w) {
+    if (w === 'prev') { var s = cur(); if (!s || !s.sys) { toast('لسه مفيش صورة سيستم'); return; } sheetHide(); sysView(); return; }
+    sheetHide(); if (w === 'gal') pickGallery(V.sheetMulti); else shoot();
+  }
+  function sheetCancel() {
+    sheetHide(); var s = cur();
+    if (S.pickTg === 'sys' && (V.screen === 'batch' || V.screen === 'sysView')) { S.pickTg = ''; save(); return; }
+    if (V.screen !== 'crop' && V.screen !== 'result') backToSession(); else if (!s) goHome();
+  }
   function shoot() {
-    S.flow = { stage: 'await', sid: S.cur }; save();
+    S.flow = { stage: 'await', sid: S.cur, tg: S.pickTg || '' }; save();
     if (A) { busy('افتح الكاميرا وصوّر الورقة...'); A.openCamera(); }
     else toast('الكاميرا شغالة من التطبيق بس');
   }
   function pickGallery(multi) {
     var s = cur();
-    S.flow = { stage: 'await', sid: S.cur }; save();
+    S.flow = { stage: 'await', sid: S.cur, tg: S.pickTg || '' }; save();
     if (A) {
       busy('اختار الصورة...');
       if (multi === true && s && s.kind === 'receipt' && A.openGalleryMulti) A.openGalleryMulti(); else A.openGallery();
@@ -1679,7 +1732,8 @@ input{-webkit-user-select:text;user-select:text}
     busy();
     if (!S.cur && S.flow && S.flow.sid) S.cur = S.flow.sid;
     if (!cur()) { goHome(); return; }
-    S.flow = { stage: 'crop', sid: S.cur, w: r.w, h: r.h, t: r.t, quad: null, left: r.left || 0 };
+    var tg = (S.flow && S.flow.tg) || '';
+    S.flow = { stage: 'crop', sid: S.cur, w: r.w, h: r.h, t: r.t, quad: null, left: r.left || 0, tg: tg };
     save();
     startCrop(true);
   };
@@ -1687,7 +1741,7 @@ input{-webkit-user-select:text;user-select:text}
   // ---------------- القص (تحديد الورقة) ----------------
   function startCrop(detectNow) {
     var s = cur(), f = S.flow;
-    $('cropTitle').textContent = s && s.kind === 'batch' ? 'حدد ورقة الباتش' : 'حدد الإيصال';
+    $('cropTitle').textContent = f && f.tg === 'sys' ? 'حدد صورة السيستم' : (s && s.kind === 'batch' ? 'حدد ورقة الباتش' : 'حدد الإيصال');
     show('crop');
     layoutStage('cstage', 'cfoot');
     setHint('cHint', 'بيحضّر الصورة...', '');
@@ -1821,16 +1875,16 @@ input{-webkit-user-select:text;user-select:text}
   function quadArr(q) { var o = [], i; for (i = 0; i < 4; i++) { o.push(q[i].x); o.push(q[i].y); } return o; }
   function retake() {
     if (qLeft() > 0) { A.queueClear(); }
-    chooseSource(false);
+    chooseSource(false, S.flow && S.flow.tg);
   }
 
   // ---------------- شكل الورقة (فلتر) ----------------
-  function kindOf() { var s = cur(); return s ? s.kind : 'receipt'; }
+  function kindOf() { if (S.flow && S.flow.tg === 'sys') return 'sys'; var s = cur(); return s ? s.kind : 'receipt'; }
   function toResult() {
     if (!S.flow || !S.flow.quad) return;
     if (!quadOk(S.flow.quad)) { toast('الأطراف متلخبطة، رتّبها على أركان الورقة'); return; }
     S.flow.stage = 'result'; save();
-    $('resTitle').textContent = kindOf() === 'batch' ? 'شكل ورقة الباتش' : 'شكل الإيصال';
+    $('resTitle').textContent = kindOf() === 'sys' ? 'شكل صورة السيستم' : (kindOf() === 'batch' ? 'شكل ورقة الباتش' : 'شكل الإيصال');
     buildChips();
     show('result');
     layoutStage('rstage', 'rfoot');
@@ -1868,13 +1922,26 @@ input{-webkit-user-select:text;user-select:text}
     busy();
     if (!r.ok) { toast('الذاكرة مكفتش أو حصلت مشكلة، جرّب تاني'); return; }
     var s = cur(); if (!s) { goHome(); return; }
+    var tgt = (S.flow && S.flow.tg) || '';
+    S.pickTg = '';
+    if (tgt === 'sys' && s.kind === 'batch') {
+      if (s.sys && s.sys.f && A) A.del(s.sys.f);
+      s.sys = { f: r.file, t: r.thumb, w: r.w, h: r.h };
+      s.sent = false;
+      S.flow = null; save();
+      showBatch();
+      toast('صورة السيستم اتضافت ✓ هتتبعت مع الباتش');
+      return;
+    }
     s.fresh = false;
     if (s.kind === 'batch') {
       if (s.batch && s.batch.f && A) A.del(s.batch.f);
       s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: true };
       s.sent = false;
+      ocrReset(s);
       S.flow = null; save();
       showBatch();
+      ocrStart(s);
     } else {
       s.files.push({ f: r.file, t: r.thumb, w: r.w, h: r.h });
       s.sent = false;
@@ -1888,7 +1955,7 @@ input{-webkit-user-select:text;user-select:text}
   function confirmShot() {
     busy('بيحفظ الورقة بالجودة الكاملة...');
     var k = kindOf();
-    if (A) A.process(JSON.stringify({ preview: false, kind: k === 'batch' ? 'batch' : 'rec', filter: S.filter[k] || 'auto', quad: quadArr(S.flow.quad) }));
+    if (A) A.process(JSON.stringify({ preview: false, kind: k === 'sys' ? 'sys' : (k === 'batch' ? 'batch' : 'rec'), filter: S.filter[k] || 'auto', quad: quadArr(S.flow.quad) }));
   }
 
   // ---------------- الباتش ----------------
@@ -1923,19 +1990,96 @@ input{-webkit-user-select:text;user-select:text}
     if (s.sent) w.push('الباتش ده اتبعت قبل كده');
     else if (sentToday('batch')) w.push('تنبيه: اتبعت باتش النهارده قبل كده (مش بيمنع الإرسال)');
     $('bwarn').innerHTML = w.join('<br>'); $('bwarn').style.display = w.length ? 'block' : 'none';
+    fldErr('fCnt', false); fldErr('fTot', false);
+    ocrRender(s);
     show('batch');
     $('bHintW').style.display = '';
     V.th = tagAspect(s);
     if (!s.batch.pos) s.batch.pos = defTagPos(s.batch, V.th);
     else s.batch.pos = fitTagPos(s.batch.pos, s.batch, V.th); // لو الاسم/الوحدة اتغيروا الورقة بيتغير طولها
     save();
+    sysIcon(s);
     $('tgDef').textContent = S.tagDef === 'top' ? 'فوق' : 'تحت';
     $('tgOn').className = s.batch.on ? 'on' : '';
     layoutStage('bstage', 'bfoot');
     var im = $('bimg');
     im.onload = layoutBatch;
     im.src = 'https://a2r.local/w/' + s.batch.f;
+    // القراية اتقطعت (التطبيق اتقفل وهي شغالة) → نقرا تاني
+    if (s.ocr && s.ocr.st === 'run' && !(V.ocrJob && V.ocrJob.sid === s.id && V.ocrJob.f === s.batch.f)) ocrStart(s);
   }
+  // ---------------- قراية الأرقام من صورة الباتش (Tesseract في الـJava) ----------------
+  var OCR_WAIT = 90000; // لو النتيجة متجتش في الوقت ده الخانات تفضل زي ما هي
+  function ocrReset(s) {
+    // الأرقام اللي اتكتبت أوتوماتيك من الصورة القديمة تتشال، اللي اتكتب بالإيد يفضل
+    var f = s.fields || (s.fields = { c: '', p: '', l: '', t: '' }), a = s.auto || {};
+    if (a.c && f.c === a.c) f.c = '';
+    if (a.t && f.t === a.t) f.t = '';
+    s.auto = {}; s.warns = []; s.ocrNote = ''; s.ocr = null;
+  }
+  function ocrStart(s) {
+    if (!A || !A.ocrBatch || !s || !s.batch) return;
+    s.ocr = { st: 'run', f: s.batch.f }; save();
+    V.ocrJob = { sid: s.id, f: s.batch.f };
+    if (V.ocrT) clearTimeout(V.ocrT);
+    V.ocrT = setTimeout(function () {
+      var x = sess(V.ocrJob && V.ocrJob.sid);
+      V.ocrJob = null; V.ocrT = null;
+      if (x && x.ocr && x.ocr.st === 'run') { x.ocr = { st: 'fail' }; save(); if (V.screen === 'batch' && cur() === x) ocrRender(x, true); }
+    }, OCR_WAIT);
+    try { A.ocrBatch(JSON.stringify({ sid: s.id, file: s.batch.f })); } catch (e) { s.ocr = { st: 'fail' }; V.ocrJob = null; save(); }
+    if (V.screen === 'batch' && cur() === s) ocrRender(s, true);
+  }
+  function dmyOk(d) { return /^\d{2}\/\d{2}\/\d{4}$/.test(d || ''); }
+  // نفس تنبيهات A2R (من غير تنبيه رقم الماكينة — CAM مفيهوش أرقام ماكينات الوحدات)
+  function ocrWarnings(r, s) {
+    var w = [];
+    if (!r || !r.hasText) return w;
+    if (r.summary) w.push('الورقة دي SUMMARY REPORT (سمري) ومش إغلاق باتش صحيح!');
+    if (r.reprint) w.push('الورقة مكتوب عليها REPRINT (إعادة طباعة) وليست إغلاق باتش أصلي!');
+    if (!r.batchClosed && !r.summary) w.push('لم يتم العثور على جملة "BATCH CLOSED SUCCESSFULLY" — اتأكد إن الورقة إغلاق باتش صحيح');
+    if (dmyOk(r.date) && dmyOk(s.date) && r.date !== s.date) w.push('تاريخ الباتش في الصورة (' + r.date + ') مختلف عن تاريخ النهارده (' + s.date + ')');
+    return w;
+  }
+  window.onOcr = function (r) {
+    if (!r) return;
+    var s = sess(r.sid);
+    if (V.ocrJob && V.ocrJob.sid === r.sid && V.ocrJob.f === r.file) { V.ocrJob = null; if (V.ocrT) { clearTimeout(V.ocrT); V.ocrT = null; } }
+    if (!s || !s.batch || s.batch.f !== r.file || !s.ocr || s.ocr.st !== 'run') return; // صورة قديمة / اتأخرت
+    if (!r.ok) { s.ocr = { st: 'fail' }; save(); if (V.screen === 'batch' && cur() === s) ocrRender(s, true); return; }
+    if (V.screen === 'batch' && cur() === s) saveFields(); // اللي مكتوب في الخانات دلوقتي
+    var f = s.fields || (s.fields = { c: '', p: '', l: '', t: '' }), a = s.auto || (s.auto = {});
+    // بتتكتب بس لو الخانة فاضية أو كانت متكتبة أوتوماتيك قبل كده — اللي اتكتب بالإيد مبيتغيرش
+    if (r.count && (!f.c || f.c === a.c)) { f.c = r.count; a.c = r.count; }
+    if (r.total && (!f.t || f.t === a.t)) { f.t = r.total; a.t = r.total; }
+    var n;
+    if (!r.count && !r.total) n = 'معرفتش أقرا الأرقام من الصورة، اكتبها بإيدك';
+    else if (!r.count || !r.total) n = 'اتقرا جزء بس من الصورة، كمّل الباقي وراجع القيم';
+    else if ((r.missing || 0) > 0) n = 'في ورقة باتش مش واضحة في الصورة، الإجمالي والعدد ممكن يكونوا ناقصين. راجعهم من الصورة';
+    else if ((r.parts || 1) > 1) n = 'اتقرا ' + r.parts + ' أوراق باتش في الصورة واتجمعوا (' + r.detail + '). راجع القيم قبل الإرسال';
+    else n = 'اتقرا من الصورة، راجع القيم قبل الإرسال';
+    s.ocrNote = n;
+    s.warns = ocrWarnings(r, s);
+    s.ocr = { st: 'done' };
+    save();
+    if (s.warns.length && A && A.buzz) { try { A.buzz(); } catch (e) { /* ignore */ } }
+    if (V.screen === 'batch' && cur() === s) {
+      $('fCnt').value = f.c || ''; $('fTot').value = f.t || '';
+      if (f.c) fldErr('fCnt', false);
+      if (f.t) fldErr('fTot', false);
+      ocrRender(s, true);
+    }
+  };
+  function ocrRender(s, relayout) {
+    var st = s.ocr && s.ocr.st, w = s.warns || [], i, h = '';
+    $('ocrI').style.display = st === 'run' ? 'block' : 'none';
+    $('ocrN').textContent = st === 'done' ? (s.ocrNote || '') : '';
+    $('ocrN').style.display = st === 'done' && s.ocrNote ? 'block' : 'none';
+    for (i = 0; i < w.length; i++) h += '<div class="al"><b>&#9888;</b> ' + esc(w[i]) + '</div>';
+    $('balert').innerHTML = h; $('balert').style.display = w.length ? 'block' : 'none';
+    if (relayout && V.screen === 'batch') { layoutStage('bstage', 'bfoot'); layoutBatch(); }
+  }
+  function fldErr(id, on) { var e = $(id); e.className = 'fld' + (on ? ' err' : ''); }
   function layoutBatch() {
     var s = cur(); if (!s || !s.batch) return;
     var st = $('bstage'), b = s.batch, im = $('bimg');
@@ -2003,10 +2147,45 @@ input{-webkit-user-select:text;user-select:text}
   function saveFields() {
     var s = cur(); if (!s || s.kind !== 'batch') return;
     s.fields = { c: $('fCnt').value, p: $('fPia').value, l: $('fCol').value, t: $('fTot').value };
+    if (s.fields.c) fldErr('fCnt', false);
+    if (s.fields.t) fldErr('fTot', false);
     save();
   }
   function retakeBatch() {
     ask('تصوّر الباتش من الأول؟<br><small>الصورة الحالية هتتشال لما تأكد الصورة الجديدة</small>', 'صوّر تاني', 'لا', function (y) { if (y) chooseSource(false); });
+  }
+  // ---------------- صورة السيستم (اختيارية) ----------------
+  function sysIcon(s) {
+    var on = !!(s && s.sys);
+    $('sysBtn').className = 'bl sysb' + (on ? ' on' : '');
+    $('sysIc').src = icSrc(on ? 'pcf' : 'pc', on ? '#4FC3F7' : '#90A9C9');
+  }
+  function sysTap() { var s = cur(); if (!s || s.kind !== 'batch') return; chooseSource(false, 'sys'); }
+  function sysView() {
+    var s = cur(); if (!s || !s.sys) { showBatch(); return; }
+    S.screen = 'sysView'; save();
+    show('sysView');
+    layoutStage('sstage', 'sfoot');
+    var im = $('simg'), st = $('sstage');
+    im.onload = function () {
+      var sw = st.offsetWidth, sh = st.offsetHeight, m = 8;
+      var k = Math.min((sw - 2 * m) / s.sys.w, (sh - 2 * m) / s.sys.h);
+      var w = Math.round(s.sys.w * k), h = Math.round(s.sys.h * k);
+      im.style.width = w + 'px'; im.style.height = h + 'px';
+      im.style.left = Math.round((sw - w) / 2) + 'px'; im.style.top = Math.round((sh - h) / 2) + 'px';
+    };
+    im.onerror = function () { toast('صورة السيستم مش موجودة — صوّرها تاني'); };
+    im.src = 'https://a2r.local/w/' + s.sys.f;
+  }
+  function sysRetake() { chooseSource(false, 'sys'); }
+  function sysDelete() {
+    var s = cur(); if (!s || !s.sys) { showBatch(); return; }
+    ask('تشيل صورة السيستم؟<br><small>الباتش هيتبعت من غيرها</small>', 'شيلها', 'لا', function (y) {
+      if (!y) return;
+      if (A) A.del(s.sys.f);
+      s.sys = null; s.sent = false; save();
+      showBatch();
+    });
   }
   function caption(s, f) {
     return ['الاسم: ' + s.name, 'الوحده : ' + s.unit, 'عدد المعاملات : ' + f.c, 'عدد القروش الفاصله: ' + f.p,
@@ -2017,21 +2196,44 @@ input{-webkit-user-select:text;user-select:text}
     var s = cur(); if (!s || !s.batch) return;
     saveFields();
     var f = { c: digits(s.fields.c), p: digits(s.fields.p), l: digits(s.fields.l), t: digits(s.fields.t) };
+    // الإجباري بس: عدد المعاملات والإجمالي
+    if (!f.c || !f.t) {
+      fldErr('fCnt', !f.c); fldErr('fTot', !f.t);
+      toast('اكتب عدد المعاملات والإجمالي');
+      return;
+    }
+    fldErr('fCnt', false); fldErr('fTot', false);
     if (!isInt(f.c)) { toast('اكتب عدد المعاملات (أرقام بس)'); return; }
     if (f.p && !isInt(f.p)) { toast('عدد القروش الفاصلة لازم يكون رقم'); return; }
     if (f.l && !isInt(f.l)) { toast('عدد المعاملات المجمعة لازم يكون رقم'); return; }
     var tv = parseFloat(f.t);
     if (!/^\d+(\.\d+)?$/.test(f.t) || isNaN(tv) || tv < 0) { toast('اكتب الإجمالي صح (مثال 28107.19)'); return; }
+    // زي A2R: الخانات الاختيارية الفاضية بتتبعت 0
+    if (!f.p) f.p = '0';
+    if (!f.l) f.l = '0';
     var go = function () {
       V.sendCap = caption(s, f);
       V.sendSid = s.id;
       busy('بيجهز صورة الباتش...');
+      var sysF = (s.sys && s.sys.f && (!A.exists || A.exists(s.sys.f))) ? s.sys.f : '';
+      if (s.sys && !sysF) toast('صورة السيستم مش موجودة — الباتش هيتبعت لوحده');
+      V.sendSys = !!sysF;
       A.composeBatch(JSON.stringify({ file: s.batch.f, outName: 'باتش ' + unitFile(s.unit) + ' ' + s.dm + '.jpg',
+        sys: sysF, sysName: 'سيستم ' + unitFile(s.unit) + ' ' + s.dm + '.jpg',
         cx: s.batch.pos.cx, cy: s.batch.pos.cy, s: s.batch.pos.s, on: !!s.batch.on, name: s.name, unit: s.unit, date: s.date }));
     };
-    if (!s.batch.on) ask('ورقة البيانات مقفولة — الباتش هيتبعت من غيرها. تكمل؟', 'كمّل', 'رجوع', function (y) { if (y) go(); });
-    else if (!s.sent && sentToday('batch')) ask('اتبعت باتش النهارده قبل كده. تبعت تاني؟', 'ابعت برضه', 'رجوع', function (y) { if (y) go(); });
-    else go();
+    var go2 = function () {
+      if (!s.batch.on) ask('ورقة البيانات مقفولة — الباتش هيتبعت من غيرها. تكمل؟', 'كمّل', 'رجوع', function (y) { if (y) go(); });
+      else if (!s.sent && sentToday('batch')) ask('اتبعت باتش النهارده قبل كده. تبعت تاني؟', 'ابعت برضه', 'رجوع', function (y) { if (y) go(); });
+      else go();
+    };
+    // زي A2R: تنبيهات ورقة الباتش بتسأل قبل الإرسال (مش بتمنع)
+    var ws = s.warns || [];
+    if (ws.length) {
+      var h = '<div class="dt"><b class="wi">&#9888;</b> تنبيه في ورقة الباتش</div>', i;
+      for (i = 0; i < ws.length; i++) h += '<div class="di"><span class="dd"></span>' + esc(ws[i]) + '</div>';
+      ask(h, 'متابعة برضه', 'رجوع', function (y) { if (y) go2(); });
+    } else go2();
   }
   window.onComposed = function (r) {
     busy();
@@ -2040,16 +2242,17 @@ input{-webkit-user-select:text;user-select:text}
     A.copyText(V.sendCap);
     toast('البيانات اتنسخت — لو مظهرتش في واتساب الزق');
     s.sent = true; s.sentAt = now(); s.out = r.path;
-    addLog(s, 'batch', 'عدد المعاملات ' + digits(s.fields.c) + ' - الإجمالي ' + digits(s.fields.t), r.path, 1);
+    var paths = r.sysPath ? [r.sysPath, r.path] : [r.path]; // زي A2R: صورة السيستم الأول والباتش آخر صورة (الوصف تحت آخر صورة)
+    addLog(s, 'batch', 'عدد المعاملات ' + digits(s.fields.c) + ' - الإجمالي ' + digits(s.fields.t) + (r.sysPath ? ' + صورة السيستم' : ''), r.path, paths.length);
     save();
-    A.send(JSON.stringify([r.path]), V.sendCap, 'image/jpeg');
+    A.send(JSON.stringify(paths), V.sendCap, 'image/jpeg');
     showBatch();
   };
 
   // ---------------- الإيصالات ----------------
   function showReceipts() {
     var s = cur(); if (!s) { goHome(); return; }
-    S.screen = 'receipts'; save();
+    S.screen = 'receipts'; S.pickTg = ''; save();
     var h = '', i;
     for (i = 0; i < s.files.length; i++) {
       h += '<div class="th"><div class="ti" style="background-image:url(https://a2r.local/w/' + s.files[i].t + ')"></div><div class="x" onclick="delRec(' + i + ')">&#10005;</div><div class="n">' + (i + 1) + '</div></div>';
@@ -2194,6 +2397,7 @@ input{-webkit-user-select:text;user-select:text}
       backToSession(); return;
     }
     if (sc === 'log' && V.logFrom === 'settings') { openSettings(); return; }
+    if (sc === 'sysView') { showBatch(); return; }
     goHome();
   };
   window.onResumeApp = function () {
@@ -2203,6 +2407,7 @@ input{-webkit-user-select:text;user-select:text}
   window.onresize = function () {
     if (V.screen === 'crop' && V.img) { layoutStage('cstage', 'cfoot'); layoutCrop(); }
     else if (V.screen === 'batch') { layoutStage('bstage', 'bfoot'); layoutBatch(); }
+    else if (V.screen === 'sysView') sysView();
   };
   function resume() {
     var f = S.flow, s = cur();
@@ -2227,7 +2432,7 @@ input{-webkit-user-select:text;user-select:text}
     $('icMore').innerHTML = ic('more', '#4FC3F7');
     $('ibB').innerHTML = ic('receipt', '#1976D2');
     $('ibR').innerHTML = ic('pay', '#1976D2');
-    $('icCam').src = icSrc('cam', '#1976D2'); $('icGal').src = icSrc('gal', '#1976D2');
+    $('icCam').src = icSrc('cam', '#1976D2'); $('icGal').src = icSrc('gal', '#1976D2'); $('icPrev').src = icSrc('eye', '#1976D2');
     $('icN').src = icSrc('person', '#4FC3F7'); $('icU').src = icSrc('pin', '#4FC3F7');
     $('setupBack').innerHTML = ic('back', '#B3E5FC');
     $('lgImg').src = $('barLogo').src;
@@ -2245,7 +2450,7 @@ input{-webkit-user-select:text;user-select:text}
   var G = { goHome: goHome, openSetup: openSetup, saveSetup: saveSetup, newSession: newSession, openSession: openSession, delSession: delSession,
     setFull: setFull, redetect: redetect, retake: retake, toResult: toResult, pickFilter: pickFilter, backToCrop: backToCrop, confirmShot: confirmShot,
     tagSize: tagSize, tagToggle: tagToggle, tagReset: tagReset, saveFields: saveFields, retakeBatch: retakeBatch, sendBatch: sendBatch,
-    shoot: shoot, pickGallery: pickGallery, delRec: delRec, sendPdf: sendPdf,
+    shoot: shoot, pickGallery: pickGallery, delRec: delRec, sendPdf: sendPdf, sysTap: sysTap, sysRetake: sysRetake, sysDelete: sysDelete, showBatch: showBatch,
     chooseSource: chooseSource, sheetPick: sheetPick, sheetCancel: sheetCancel, openMenu: openMenu, closeMenu: closeMenu, changeAccount: changeAccount, setupBack: setupBack,
     openSettings: openSettings, openLog: openLogFrom, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
