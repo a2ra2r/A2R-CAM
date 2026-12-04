@@ -198,6 +198,7 @@ jobs:
               private static final int REQ_CAM = 11;
               private static final int REQ_GAL = 12;
               private static final int MAX_SIDE = 2400;   // أقصى ضلع لصورة الكاميرا بعد التجهيز
+              private static final int LIGHT_SIDE = 1600; // جودة «خفيفة» للموبايلات الضعيفة
               private static final int SMALL_SIDE = 1000; // نسخة المعاينة والتحديد التلقائي
               private static final String HOST = "a2r.local";
               private static final String BASE = "https://" + HOST + "/";
@@ -224,6 +225,11 @@ jobs:
                   d.mkdirs();
                   return new File(d, "capture.jpg");
               }
+
+              /** «خفيفة» من الإعدادات: صور أصغر عشان الموبايلات الضعيفة (بيتحفظ في التليفون فبيفضل بعد ما الكاميرا تقفل التطبيق). */
+              private boolean light() { return getSharedPreferences("cam", MODE_PRIVATE).getBoolean("light", false); }
+              private int maxSide() { return light() ? LIGHT_SIDE : MAX_SIDE; }
+              private int jpegQ() { return light() ? 85 : 92; }
 
               private File photoFile() { return new File(getCacheDir(), "photo.jpg"); }
               private File smallFile() { return new File(getCacheDir(), "photo_s.jpg"); }
@@ -406,7 +412,7 @@ jobs:
                                   in.close();
                               }
                               if (!src.exists() || src.length() == 0) throw new Exception("empty");
-                              int[] wh = Img.prepare(src, photoFile(), smallFile(), MAX_SIDE, SMALL_SIDE);
+                              int[] wh = Img.prepare(src, photoFile(), smallFile(), maxSide(), SMALL_SIDE);
                               if (wh == null) throw new Exception("decode");
                               o.put("ok", true);
                               o.put("w", wh[0]); o.put("h", wh[1]); o.put("sw", wh[2]); o.put("sh", wh[3]);
@@ -519,15 +525,16 @@ jobs:
                                   boolean prev = a.optBoolean("preview", true);
                                   String filter = a.optString("filter", "auto");
                                   float[] q = quadOf(a.getJSONArray("quad"));
-                                  int maxSide = prev ? 900 : MAX_SIDE;
-                                  src = Img.decode(prev ? smallFile() : photoFile(), prev ? SMALL_SIDE : MAX_SIDE, false);
+                                  int ms = maxSide();
+                                  int maxSide = prev ? 900 : ms;
+                                  src = Img.decode(prev ? smallFile() : photoFile(), prev ? SMALL_SIDE : ms, false);
                                   if (src == null) throw new Exception("decode");
                                   try {
                                       out = Img.warp(src, q, maxSide);
                                   } catch (OutOfMemoryError e) {
                                       src.recycle(); src = null; System.gc();
-                                      src = Img.decode(photoFile(), MAX_SIDE / 2, false);
-                                      out = Img.warp(src, q, MAX_SIDE / 2);
+                                      src = Img.decode(photoFile(), ms / 2, false);
+                                      out = Img.warp(src, q, ms / 2);
                                   }
                                   src.recycle(); src = null;
                                   Img.enhance(out, filter);
@@ -542,7 +549,7 @@ jobs:
                                       String kind = a.optString("kind", "img").replaceAll("[^a-z]", "");
                                       String name = kind + "_" + System.currentTimeMillis() + ".jpg";
                                       f = new File(workDir(), name);
-                                      if (!Img.saveJpeg(out, f, 92)) throw new Exception("save");
+                                      if (!Img.saveJpeg(out, f, jpegQ())) throw new Exception("save");
                                       // صورة مصغرة للقوائم
                                       float k = Math.min(1f, 260f / Math.max(out.getWidth(), out.getHeight()));
                                       Bitmap t = Bitmap.createScaledBitmap(out, Math.max(1, Math.round(out.getWidth() * k)),
@@ -717,6 +724,14 @@ jobs:
 
                   @JavascriptInterface
                   public int sdk() { return Build.VERSION.SDK_INT; }
+
+                  @JavascriptInterface
+                  public boolean isLight() { return light(); }
+
+                  @JavascriptInterface
+                  public void setLight(boolean v) {
+                      getSharedPreferences("cam", MODE_PRIVATE).edit().putBoolean("light", v).commit();
+                  }
               }
           }
           EOF_6
