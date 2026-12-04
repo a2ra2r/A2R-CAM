@@ -388,8 +388,10 @@ jobs:
                       }
                       if (p.equals("/tag")) {
                           float w = Float.parseFloat(u.getQueryParameter("w"));
+                          float ts = 1f;
+                          try { String sq = u.getQueryParameter("s"); if (sq != null) ts = Math.max(1f, Math.min(3f, Float.parseFloat(sq))); } catch (Exception e) { ts = 1f; }
                           Bitmap t = Img.tagAtWidth(Math.max(40f, Math.min(1600f, w)), nz(u.getQueryParameter("n")),
-                                  nz(u.getQueryParameter("u")), nz(u.getQueryParameter("d")), true, null);
+                                  nz(u.getQueryParameter("u")), nz(u.getQueryParameter("d")), true, null, ts);
                           ByteArrayOutputStream bo = new ByteArrayOutputStream();
                           t.compress(Bitmap.CompressFormat.PNG, 100, bo);
                           t.recycle();
@@ -669,6 +671,8 @@ jobs:
                                   boolean prev = a.optBoolean("preview", true);
                                   String filter = a.optString("filter", "adaptive");
                                   int rot = a.optInt("rot", 0);
+                                  float angle = (float) a.optDouble("angle", 0);
+                                  if (angle != angle || angle < -45 || angle > 45) angle = 0;
                                   String reSrc = a.optString("src", "");
                                   float[] q = quadOf(a.getJSONArray("quad"));
                                   int ms = maxSide();
@@ -677,15 +681,17 @@ jobs:
                                   if (reSrc.length() > 0 && !safeName(reSrc)) throw new Exception("name");
                                   if (src == null) throw new Exception("decode");
                                   try {
-                                      out = Img.warp(src, q, maxSide);
+                                      out = Img.warp(src, q, maxSide, angle);
                                   } catch (OutOfMemoryError e) {
                                       src.recycle(); src = null; System.gc();
                                       src = Img.decode(photoFile(), ms / 2, false);
-                                      out = Img.warp(src, q, ms / 2);
+                                      out = Img.warp(src, q, ms / 2, angle);
                                   }
                                   src.recycle(); src = null;
                                   out = Img.rot90(out, rot);
-                                  o.put("used", Img.enhance(out, filter));
+                                  String used = Img.enhance(out, filter, a.optDouble("c", 0), a.optDouble("b", 0), a.optDouble("s", 0));
+                                  o.put("used", used);
+                                  if (a.optBoolean("trim", false) && Flt.isClean(used)) out = Img.trim(out);
                                   File f;
                                   if (prev) {
                                       f = new File(getCacheDir(), "prev_" + System.currentTimeMillis() + ".jpg");
@@ -733,6 +739,12 @@ jobs:
                   @JavascriptInterface
                   public String tagAspect(String name, String unit, String date) {
                       try { return String.valueOf(Img.tagAspect(name, unit, date, true)); } catch (Throwable t) { return "0.2"; }
+                  }
+
+                  /** v7: نسبة عرض الكتابة لعرض ورقة الباتش (حد التكبير بـ+). */
+                  @JavascriptInterface
+                  public String tagContent(String name, String unit, String date) {
+                      try { return String.valueOf(Img.tagContent(name, unit, date)); } catch (Throwable t) { return "1"; }
                   }
 
                   @JavascriptInterface
@@ -2072,7 +2084,10 @@ jobs:
               }
 
               /** قص + تعديل منظور: q = 8 أرقام (x,y) نسب من الصورة، بالترتيب: فوق يمين/شمال... TL,TR,BR,BL. */
-              static Bitmap warp(Bitmap src, float[] q, int maxSide) {
+              static Bitmap warp(Bitmap src, float[] q, int maxSide) { return warp(src, q, maxSide, 0f); }
+
+              /** v7: angle (درجات، موجب = مع عقارب الساعة) = تدوير دقيق حوالين نص الورقة، والأطراف بيضا. */
+              static Bitmap warp(Bitmap src, float[] q, int maxSide, float angle) {
                   int W = src.getWidth(), H = src.getHeight();
                   float[] p = new float[8];
                   for (int i = 0; i < 4; i++) { p[i * 2] = q[i * 2] * W; p[i * 2 + 1] = q[i * 2 + 1] * H; }
@@ -2087,6 +2102,7 @@ jobs:
                       m.reset();
                       m.setRectToRect(new RectF(0, 0, W, H), new RectF(0, 0, w, h), Matrix.ScaleToFit.FILL);
                   }
+                  if (Math.abs(angle) > 0.001f) m.postRotate(angle, w / 2f, h / 2f);
                   Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                   Canvas c = new Canvas(out);
                   c.drawColor(Color.WHITE);
@@ -2096,8 +2112,24 @@ jobs:
               }
 
               /** فلاتر A2R (Flt.java) على الـBitmap صف صف. بيرجّع اسم الفلتر اللي اتطبق (التلقائي بيختار). */
-              static String enhance(final Bitmap b, String filter) {
-                  return Flt.apply(new Flt.Px() {
+              static String enhance(final Bitmap b, String filter) { return enhance(b, filter, 0, 0, 0); }
+
+              /** v7: c/b/s = التباين والسطوع والحدة بتوع «ضبط الصورة». */
+              static String enhance(final Bitmap b, String filter, double c, double br, double s) {
+                  return Flt.apply(px(b), filter, c, br, s);
+              }
+
+              /** v7: قص الهوامش البيضاء (Flt.trimRect). بيرجّع نفس الـBitmap لو مفيش قص. */
+              static Bitmap trim(Bitmap b) {
+                  int[] r = Flt.trimRect(px(b));
+                  if (r == null) return b;
+                  Bitmap o = Bitmap.createBitmap(b, r[0], r[1], r[2], r[3]);
+                  if (o != b) b.recycle();
+                  return o;
+              }
+
+              private static Flt.Px px(final Bitmap b) {
+                  return new Flt.Px() {
                       public int w() { return b.getWidth(); }
                       public int h() { return b.getHeight(); }
                       public void get(int y, int[] row) { b.getPixels(row, 0, b.getWidth(), 0, y, b.getWidth(), 1); }
@@ -2106,7 +2138,7 @@ jobs:
                           for (int i = 0; i < row.length; i++) row[i] |= 0xFF000000;
                           b.setPixels(row, 0, b.getWidth(), 0, y, b.getWidth(), 1);
                       }
-                  }, filter);
+                  };
               }
 
               /** تدوير ربع لفّات (1 = 90° مع عقارب الساعة) في Bitmap جديدة قابلة للتعديل. */
@@ -2142,6 +2174,11 @@ jobs:
 
               /** ورقة بعرض مرجعي w (زي _renderTag في A2R). */
               static Bitmap renderTag(float w, String name, String unit, String date, boolean batch, String pageLabel) {
+                  return renderTag(w, name, unit, date, batch, pageLabel, 0f);
+              }
+
+              /** capW > 0 (v7، تكبير ورقة الباتش بـ+): عرض الورقة ميعديش عرض الصورة، والكتابة بتكبر والورقة بتطول. */
+              static Bitmap renderTag(float w, String name, String unit, String date, boolean batch, String pageLabel, float capW) {
                   float fs = w * TAG_FONT;
                   Paint p1 = textPaint(fs);
                   String l1 = name + "  |  " + unit;
@@ -2164,6 +2201,7 @@ jobs:
                   float numW = p3 == null ? 0f : w3 + pad * 2;
                   float ch = lh * 2 + gap + pad * 2;
                   float cw = batch ? Math.min(w * 0.96f, Math.max(Math.max(textW + pad * 2 + numW, 0f), ch / BATCH_TAG_ASPECT)) : w * 0.96f;
+                  if (batch && capW > 0 && cw > capW) cw = Math.max(textW + pad * 2 + numW, capW);
                   int iw = (int) Math.ceil(cw), ih = (int) Math.ceil(ch);
                   Bitmap bm = Bitmap.createBitmap(Math.max(1, iw), Math.max(1, ih), Bitmap.Config.ARGB_8888);
                   Canvas c = new Canvas(bm);
@@ -2194,10 +2232,26 @@ jobs:
 
               /** ورقة عرضها النهائي targetW بالبكسل (نفس طريقة A2R: مرجع 1000 وبعدين نفس النسبة). */
               static Bitmap tagAtWidth(float targetW, String name, String unit, String date, boolean batch, String pageLabel) {
+                  return tagAtWidth(targetW, name, unit, date, batch, pageLabel, 1f);
+              }
+
+              /** v7: s > 1 = ورقة الباتش متكبّرة بـ+ (الكتابة × s، والعرض أقصاه targetW / s = عرض الصورة). s ≤ 1 = زي v6 بالظبط. */
+              static Bitmap tagAtWidth(float targetW, String name, String unit, String date, boolean batch, String pageLabel, float s) {
                   Bitmap ref = renderTag(1000f, name, unit, date, batch, pageLabel);
                   float rw = ref.getWidth();
                   ref.recycle();
-                  return renderTag(1000f * targetW / Math.max(1f, rw), name, unit, date, batch, pageLabel);
+                  return renderTag(1000f * targetW / Math.max(1f, rw), name, unit, date, batch, pageLabel, s > 1f ? targetW / s : 0f);
+              }
+
+              /** v7: عرض الكتابة نفسها ÷ عرض الورقة (مرجع 1000) — علشان + ميكبّرش الورقة لحد ما الكتابة تخرج برا الصورة. */
+              static float tagContent(String name, String unit, String date) {
+                  float fs = 1000f * TAG_FONT;
+                  Paint p1 = textPaint(fs);
+                  float textW = Math.max(p1.measureText(name + "  |  " + unit), p1.measureText(date));
+                  Bitmap ref = renderTag(1000f, name, unit, date, true, null);
+                  float iw = ref.getWidth();
+                  ref.recycle();
+                  return (textW + fs * 0.35f * 2) / Math.max(1f, iw);
               }
 
               /** نسبة الارتفاع للعرض في ورقة الباتش (للمعاينة في الواجهة). */
@@ -2216,7 +2270,7 @@ jobs:
                   try {
                       if (on) {
                           float W = b.getWidth();
-                          Bitmap t = tagAtWidth(W * s, name, unit, date, true, null);
+                          Bitmap t = tagAtWidth(W * s, name, unit, date, true, null, s);
                           Canvas c = new Canvas(b);
                           Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
                           c.drawBitmap(t, cx * W - t.getWidth() / 2f, cy * W - t.getHeight() / 2f, p);
@@ -2258,31 +2312,83 @@ jobs:
               }
 
               /** بيطبّق الفلتر وبيرجّع اسم الفلتر اللي اتطبق فعلاً (للتلقائي). */
-              static String apply(Px p, String filter) {
+              static String apply(Px p, String filter) { return apply(p, filter, 0, 0, 0); }
+
+              // v7: التباين/السطوع زي editMatrix بتاع A2R: k = 1 + تباين، الإزاحة = k·(t0 − 127.5) + 127.5 + سطوع·100
+              static double[] edit(double[] m, double c, double b) {
+                  if (c == 0 && b == 0) return m;
+                  double k = 1 + c;
+                  double[] o = m != null ? m.clone() : new double[]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+                  for (int i = 0; i < 3; i++) {
+                      o[i * 4] *= k; o[i * 4 + 1] *= k; o[i * 4 + 2] *= k;
+                      o[i * 4 + 3] = k * (o[i * 4 + 3] - 127.5) + 127.5 + b * 100;
+                  }
+                  return o;
+              }
+
+              private static double num(double v, double lo, double hi) { if (v != v) return 0; return v < lo ? lo : (v > hi ? hi : v); }
+
+              static boolean isClean(String f) { return f.equals("receipt") || f.equals("thermal") || f.equals("receiptBw") || f.equals("clean"); }
+
+              /** c = تباين −0.5..1، b = سطوع −1..1، s = حدة 0..1 (زي محرر A2R). */
+              static String apply(Px p, String filter, double c0, double b0, double s0) {
                   String f = norm(filter);
+                  double c = num(c0, -0.5, 1), b = num(b0, -1, 1), sh = num(s0, 0, 1);
                   int w = p.w(), h = p.h();
                   if (w < 1 || h < 1) return f;
-                  if (f.equals("original")) return f;
                   int[] sm = null;
-                  int sw = 0, sh = 0;
+                  int sw = 0, shh = 0;
                   if (f.equals("adaptive") || f.equals("levels")) {
                       int[] d = sample(p);
-                      sw = d[0]; sh = d[1];
-                      sm = new int[sw * sh];
-                      System.arraycopy(d, 2, sm, 0, sw * sh);
+                      sw = d[0]; shh = d[1];
+                      sm = new int[sw * shh];
+                      System.arraycopy(d, 2, sm, 0, sw * shh);
                   }
-                  if (f.equals("adaptive")) f = choose(sm, sw, sh);
-                  if (f.equals("receipt")) clean(p, false, false, false);
-                  else if (f.equals("thermal")) clean(p, true, false, false);
-                  else if (f.equals("receiptBw")) clean(p, true, false, true);
-                  else if (f.equals("clean")) clean(p, false, true, false);
-                  else if (f.equals("gentle")) matrix(p, diag(1.08, -7), 0);
-                  else if (f.equals("lighten")) matrix(p, diag(1.1, 38), 0);
-                  else if (f.equals("document")) matrix(p, sat(0.75, 1.35, 127.5 * (1 - 1.35) + 22), 0);
-                  else if (f.equals("levels")) matrix(p, levels(sm), 0);
-                  else if (f.equals("sharpen")) matrix(p, null, 0.56);
-                  else return "original";
+                  if (f.equals("adaptive")) f = choose(sm, sw, shh);
+                  // effSharpness: فلتر «حدة» بحد أدنى 0.7، والقوة الفعلية = 0.8 × (أقصى 0.9) زي _sharpenJob
+                  double eff = f.equals("sharpen") ? Math.max(sh, 0.7) : sh;
+                  double k = Math.min(0.9, Math.max(0, eff * 0.8));
+                  if (isClean(f)) {
+                      if (f.equals("receipt")) clean(p, false, false, false);
+                      else if (f.equals("thermal")) clean(p, true, false, false);
+                      else if (f.equals("receiptBw")) clean(p, true, false, true);
+                      else clean(p, false, true, false);
+                      if (c != 0 || b != 0 || k > 0) matrix(p, edit(null, c, b), k);
+                      return f;
+                  }
+                  double[] m = null;
+                  if (f.equals("gentle")) m = diag(1.08, -7);
+                  else if (f.equals("lighten")) m = diag(1.1, 38);
+                  else if (f.equals("document")) m = sat(0.75, 1.35, 127.5 * (1 - 1.35) + 22);
+                  else if (f.equals("levels")) m = levels(sm);
+                  else if (!f.equals("sharpen")) f = "original";
+                  m = edit(m, c, b);
+                  if (m != null || k > 0) matrix(p, m, k);
                   return f;
+              }
+
+              /** v7: قص الهوامش البيضاء زي _trimJob بتاع A2R. بيرجّع {x0, y0, w, h} أو null لو مفيش داعي. */
+              static int[] trimRect(Px p) {
+                  int w = p.w(), h = p.h();
+                  int[] rows = new int[h], cols = new int[w], row = new int[w];
+                  for (int y = 0; y < h; y++) {
+                      p.get(y, row);
+                      for (int x = 0; x < w; x++) {
+                          int v = row[x];
+                          if (((v >> 16) & 255) + ((v >> 8) & 255) + (v & 255) < 744) { rows[y]++; cols[x]++; }
+                      }
+                  }
+                  int y0 = 0, y1 = h - 1, x0 = 0, x1 = w - 1;
+                  while (y0 < h && rows[y0] < 2) y0++;
+                  while (y1 > y0 && rows[y1] < 2) y1--;
+                  while (x0 < w && cols[x0] < 2) x0++;
+                  while (x1 > x0 && cols[x1] < 2) x1--;
+                  if (y0 >= y1 || x0 >= x1) return null;
+                  int px = Math.max(6, (int) Math.round(w * 0.03)), py = Math.max(6, (int) Math.round(h * 0.02));
+                  x0 = Math.max(0, x0 - px); x1 = Math.min(w - 1, x1 + px); y0 = Math.max(0, y0 - py); y1 = Math.min(h - 1, y1 + py);
+                  int nw = x1 - x0 + 1, nh = y1 - y0 + 1;
+                  if (nw < w * 0.2 || nh < h * 0.1 || (double) nw * nh > (double) w * h * 0.97) return null;
+                  return new int[]{x0, y0, nw, nh};
               }
 
               // ---------------- عينة صغيرة (160) ----------------
