@@ -297,6 +297,1002 @@ input{-webkit-user-select:text;user-select:text}
 <div id="dlg"><div class="b"><div id="dlgT" style="margin-bottom:14px"></div><div class="trow" style="margin:0"><div><button class="btn alt" id="dlgNo">لا</button></div><div><button class="btn" id="dlgYes">نعم</button></div></div></div></div>
 
 <script>
+// نسخة الموقع: لو مفيش تطبيق (window.Android)، الكود ده بيعمل نفس واجهة الـJava في المتصفح
+// (الكاميرا/المعرض، القص والفلاتر، ورقة البيانات، PDF، الإرسال، الحفظ). في الـAPK مبيشتغلش خالص.
+(function () {
+  if (window.Android) return;
+  var W = window, D = document;
+  var MAX_SIDE = 2400, LIGHT_SIDE = 1600, SMALL_SIDE = 1000;
+  var LKEY = 'a2rcamw.light';
+
+  function light() { try { return W.localStorage.getItem(LKEY) === '1'; } catch (e) { return false; } }
+  function maxSide() { return light() ? LIGHT_SIDE : MAX_SIDE; }
+  function jpegQ() { return light() ? 85 : 92; }
+  function now() { return new Date().getTime(); }
+  function later(f, ms) { setTimeout(f, ms || 0); }
+  function call(fn, o) { later(function () { if (W[fn]) W[fn](o); }, 0); }
+  var URLx = W.URL || W.webkitURL;
+
+  // ---------------- التخزين (IndexedDB، ولو مش موجود localStorage) ----------------
+  var mem = {};      // اسم الملف -> {b: Blob, u: رابط}
+  var qkeys = [];    // صور المعرض المستنية
+  var out = {};      // ملفات الإرسال (في الذاكرة بس)
+  var outOrder = [];
+  var db = null, lsMode = false;
+  var DBN = 'a2rcam-web:' + (location.pathname.replace(/[^\/]*$/, '') || '/');
+
+  function b64ToBlob(d) {
+    var p = d.split(','), mime = (p[0].match(/:(.*?);/) || [0, 'image/jpeg'])[1], bin = atob(p[1]), n = bin.length, a = new Uint8Array(n), i;
+    for (i = 0; i < n; i++) a[i] = bin.charCodeAt(i);
+    return mkBlob([a], mime);
+  }
+  function mkBlob(parts, type) {
+    try { return new Blob(parts, { type: type }); } catch (e) {
+      var BB = W.BlobBuilder || W.WebKitBlobBuilder, bb = new BB(), i;
+      for (i = 0; i < parts.length; i++) bb.append(parts[i].buffer && !(parts[i] instanceof ArrayBuffer) ? parts[i].buffer : parts[i]);
+      return bb.getBlob(type);
+    }
+  }
+  function readAB(b, cb) {
+    var r = new FileReader();
+    r.onload = function () { cb(r.result); };
+    r.onerror = function () { cb(null); };
+    r.readAsArrayBuffer(b);
+  }
+  function readDU(b, cb) {
+    var r = new FileReader();
+    r.onload = function () { cb(r.result); };
+    r.onerror = function () { cb(null); };
+    r.readAsDataURL(b);
+  }
+  function stPut(k, b, cb) {
+    cb = cb || function () {};
+    if (db) {
+      try {
+        var tx = db.transaction('f', 'readwrite');
+        tx.objectStore('f').put(b, k);
+        tx.oncomplete = function () { cb(true); };
+        tx.onerror = tx.onabort = function () { cb(false); };
+      } catch (e) { cb(false); }
+      return;
+    }
+    if (lsMode) {
+      readDU(b, function (d) {
+        try { W.localStorage.setItem('a2rcamw.f.' + k, d); cb(true); } catch (e) { cb(false); }
+      });
+      return;
+    }
+    cb(false);
+  }
+  function stDel(k) {
+    if (db) { try { db.transaction('f', 'readwrite').objectStore('f')['delete'](k); } catch (e) { /* ignore */ } return; }
+    if (lsMode) try { W.localStorage.removeItem('a2rcamw.f.' + k); } catch (e) { /* ignore */ }
+  }
+  function memSet(k, b) {
+    if (mem[k] && mem[k].u) try { URLx.revokeObjectURL(mem[k].u); } catch (e) { /* ignore */ }
+    mem[k] = { b: b, u: null };
+  }
+  function memUrl(k) {
+    var m = mem[k];
+    if (!m) return '';
+    if (!m.u) try { m.u = URLx.createObjectURL(m.b); } catch (e) { m.u = ''; }
+    return m.u;
+  }
+  function memDel(k) {
+    if (mem[k] && mem[k].u) try { URLx.revokeObjectURL(mem[k].u); } catch (e) { /* ignore */ }
+    delete mem[k];
+  }
+  function putFile(k, b, cb) { memSet(k, b); stPut(k, b, cb); }
+  function delFile(k) { memDel(k); stDel(k); }
+
+  function loadAll(done) {
+    var fin = false;
+    function end() { if (fin) return; fin = true; qkeys.sort(); done(); }
+    later(end, 8000);
+    function lsLoad() {
+      lsMode = true;
+      try {
+        var i, k, ls = W.localStorage;
+        for (i = 0; i < ls.length; i++) {
+          k = ls.key(i);
+          if (k && k.indexOf('a2rcamw.f.') === 0) {
+            var n = k.substring(10);
+            try { mem[n] = { b: b64ToBlob(ls.getItem(k)), u: null }; if (n.indexOf('q/') === 0) qkeys.push(n); } catch (e) { /* ignore */ }
+          }
+        }
+      } catch (e) { /* ignore */ }
+      end();
+    }
+    var idb = null;
+    try { idb = W.indexedDB || W.webkitIndexedDB || null; } catch (e) { idb = null; }
+    if (!idb) { lsLoad(); return; }
+    var rq;
+    try { rq = idb.open(DBN, 1); } catch (e) { lsLoad(); return; }
+    rq.onupgradeneeded = function () { try { rq.result.createObjectStore('f'); } catch (e) { /* ignore */ } };
+    rq.onerror = function () { lsLoad(); };
+    rq.onsuccess = function () {
+      db = rq.result;
+      try {
+        var st = db.transaction('f', 'readonly').objectStore('f'), cur = st.openCursor();
+        cur.onsuccess = function () {
+          var c = cur.result;
+          if (!c) { end(); return; }
+          var k = String(c.key);
+          mem[k] = { b: c.value, u: null };
+          if (k.indexOf('q/') === 0) qkeys.push(k);
+          c['continue']();
+        };
+        cur.onerror = function () { end(); };
+      } catch (e) { end(); }
+    };
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
+  }
+
+  // ---------------- شغل في الخلفية واحد ورا التاني (زي الـworker في الـJava) ----------------
+  var jobs = [], jobOn = false;
+  function job(f) { jobs.push(f); if (!jobOn) nextJob(); }
+  function nextJob() {
+    var f = jobs.shift();
+    if (!f) { jobOn = false; return; }
+    jobOn = true;
+    later(function () {
+      var doneOnce = false;
+      try { f(function () { if (doneOnce) return; doneOnce = true; nextJob(); }); } catch (e) { if (!doneOnce) { doneOnce = true; nextJob(); } }
+    }, 30);
+  }
+
+  // ---------------- الصور ----------------
+  function canvas(w, h) { var c = D.createElement('canvas'); c.width = w; c.height = h; return c; }
+  function loadImg(b, cb) {
+    var u = '', im = new Image();
+    try { u = URLx.createObjectURL(b); } catch (e) { u = ''; }
+    im.onload = function () { cb(im, u); };
+    im.onerror = function () {
+      if (u) try { URLx.revokeObjectURL(u); } catch (e) { /* ignore */ }
+      // متصفحات قديمة: data URL
+      readDU(b, function (d) {
+        if (!d) { cb(null); return; }
+        var im2 = new Image();
+        im2.onload = function () { cb(im2, ''); };
+        im2.onerror = function () { cb(null); };
+        im2.src = d;
+      });
+    };
+    if (u) im.src = u; else im.onerror();
+  }
+  function freeImg(u) { if (u) try { URLx.revokeObjectURL(u); } catch (e) { /* ignore */ } }
+  function toJpeg(c, q, cb) {
+    if (c.toBlob) {
+      try { c.toBlob(function (b) { if (b) cb(b); else cb(b64ToBlob(c.toDataURL('image/jpeg', q / 100))); }, 'image/jpeg', q / 100); return; } catch (e) { /* fall */ }
+    }
+    try { cb(b64ToBlob(c.toDataURL('image/jpeg', q / 100))); } catch (e) { cb(null); }
+  }
+  // تصغير بالنص لحد ما يبقى قريب (زي inSampleSize) وبعدين للمقاس بالظبط
+  function drawScaled(src, sw0, sh0, w, h) {
+    var cur = src, cw = sw0, ch = sh0, c;
+    while (cw / 2 >= w * 2 && ch / 2 >= h * 2) {
+      var nw = Math.max(1, Math.round(cw / 2)), nh = Math.max(1, Math.round(ch / 2));
+      c = canvas(nw, nh); c.getContext('2d').drawImage(cur, 0, 0, cw, ch, 0, 0, nw, nh);
+      cur = c; cw = nw; ch = nh;
+    }
+    c = canvas(w, h);
+    c.getContext('2d').drawImage(cur, 0, 0, cw, ch, 0, 0, w, h);
+    return c;
+  }
+
+  // هل المتصفح بيلف الصورة حسب EXIF لوحده؟
+  var autoOrient = null;
+  function testOrient(cb) {
+    if (autoOrient !== null) { cb(); return; }
+    try {
+      var c = canvas(2, 1), d = c.toDataURL('image/jpeg', 0.9);
+      var bin = atob(d.split(',')[1]);
+      // APP1 Exif فيها Orientation = 6
+      var ex = 'Exif\0\0MM\0*\0\0\0\b\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0';
+      var seg = '\xFF\xE1' + String.fromCharCode((ex.length + 2) >> 8, (ex.length + 2) & 255) + ex;
+      var j = bin.substring(0, 2) + seg + bin.substring(2);
+      var im = new Image();
+      im.onload = function () { autoOrient = im.naturalWidth === 1; cb(); };
+      im.onerror = function () { autoOrient = true; cb(); };
+      im.src = 'data:image/jpeg;base64,' + btoa(j);
+    } catch (e) { autoOrient = true; cb(); }
+  }
+  function exifRot(ab) {
+    try {
+      var v = new DataView(ab), off = 2, len = v.byteLength;
+      if (v.getUint16(0) !== 0xFFD8) return 0;
+      while (off + 4 < len) {
+        var mk = v.getUint16(off), sl = v.getUint16(off + 2);
+        if (mk === 0xFFE1 && v.getUint32(off + 4) === 0x45786966) {
+          var t = off + 10, le = v.getUint16(t) === 0x4949;
+          var ifd = t + v.getUint32(t + 4, le), n = v.getUint16(ifd, le), i;
+          for (i = 0; i < n; i++) {
+            var e = ifd + 2 + i * 12;
+            if (v.getUint16(e, le) === 0x0112) {
+              var o = v.getUint16(e + 8, le);
+              return o === 6 ? 90 : (o === 3 ? 180 : (o === 8 ? 270 : 0));
+            }
+          }
+          return 0;
+        }
+        if ((mk & 0xFF00) !== 0xFF00) return 0;
+        off += 2 + sl;
+      }
+    } catch (e) { /* ignore */ }
+    return 0;
+  }
+
+  /** صورة الكاميرا/المعرض: لف حسب EXIF + أقصى ضلع، ونسخة صغيرة (زي Img.prepare). */
+  function prepare(file, cb) {
+    testOrient(function () {
+      var go = function (rot) {
+        loadImg(file, function (im, u) {
+          if (!im || !im.naturalWidth) { freeImg(u); cb(null); return; }
+          try {
+            var w0 = im.naturalWidth, h0 = im.naturalHeight, ms = maxSide();
+            var k = Math.min(1, ms / Math.max(w0, h0));
+            var w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+            var c = drawScaled(im, w0, h0, w, h);
+            freeImg(u);
+            if (rot) {
+              var r = rot === 180 ? canvas(w, h) : canvas(h, w), g = r.getContext('2d');
+              g.translate(r.width / 2, r.height / 2); g.rotate(rot * Math.PI / 180); g.drawImage(c, -w / 2, -h / 2);
+              c = r; w = c.width; h = c.height;
+            }
+            toJpeg(c, 93, function (big) {
+              if (!big) { cb(null); return; }
+              var ks = Math.min(1, SMALL_SIDE / Math.max(w, h));
+              var sw = Math.max(1, Math.round(w * ks)), sh = Math.max(1, Math.round(h * ks));
+              var s = drawScaled(c, w, h, sw, sh);
+              toJpeg(s, 85, function (small) {
+                if (!small) { cb(null); return; }
+                putFile('_photo', big);
+                putFile('_small', small);
+                cb([w, h, sw, sh]);
+              });
+            });
+          } catch (e) { freeImg(u); cb(null); }
+        });
+      };
+      if (autoOrient) go(0);
+      else readAB(file.slice ? file.slice(0, 262144) : file, function (ab) { go(ab ? exifRot(ab) : 0); });
+    });
+  }
+
+  function imgData(b, maxS, cb) {
+    loadImg(b, function (im, u) {
+      if (!im || !im.naturalWidth) { freeImg(u); cb(null); return; }
+      var w0 = im.naturalWidth, h0 = im.naturalHeight, k = Math.min(1, maxS / Math.max(w0, h0));
+      var w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+      var c = drawScaled(im, w0, h0, w, h);
+      freeImg(u);
+      try { cb(c.getContext('2d').getImageData(0, 0, w, h)); } catch (e) { cb(null); }
+    });
+  }
+
+  function dist(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); }
+  // مصفوفة منظور من 4 نقط لـ4 نقط (dst -> src)
+  function homography(from, to) {
+    var A = [], i, r, c, k;
+    for (i = 0; i < 4; i++) {
+      var x = from[i * 2], y = from[i * 2 + 1], X = to[i * 2], Y = to[i * 2 + 1];
+      A.push([x, y, 1, 0, 0, 0, -x * X, -y * X, X]);
+      A.push([0, 0, 0, x, y, 1, -x * Y, -y * Y, Y]);
+    }
+    for (c = 0; c < 8; c++) {
+      var p = c;
+      for (r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      if (Math.abs(A[p][c]) < 1e-12) return null;
+      var t = A[c]; A[c] = A[p]; A[p] = t;
+      for (r = 0; r < 8; r++) {
+        if (r === c) continue;
+        var f = A[r][c] / A[c][c];
+        for (k = c; k < 9; k++) A[r][k] -= f * A[c][k];
+      }
+    }
+    var h = [];
+    for (i = 0; i < 8; i++) h.push(A[i][8] / A[i][i]);
+    h.push(1);
+    return h;
+  }
+  /** قص + تعديل منظور (زي Img.warp): أبيض برا الصورة، bilinear. */
+  function warp(src, q, maxS) {
+    var Wd = src.width, Hd = src.height, p = [], i;
+    for (i = 0; i < 4; i++) { p[i * 2] = q[i * 2] * Wd; p[i * 2 + 1] = q[i * 2 + 1] * Hd; }
+    var ow = Math.max(dist(p[0], p[1], p[2], p[3]), dist(p[6], p[7], p[4], p[5]));
+    var oh = Math.max(dist(p[0], p[1], p[6], p[7]), dist(p[2], p[3], p[4], p[5]));
+    if (ow < 8 || oh < 8) { ow = Wd; oh = Hd; p = [0, 0, Wd, 0, Wd, Hd, 0, Hd]; }
+    var k = Math.min(1, maxS / Math.max(ow, oh));
+    var w = Math.max(8, Math.round(ow * k)), h = Math.max(8, Math.round(oh * k));
+    var d = [0, 0, w, 0, w, h, 0, h];
+    var H = homography(d, p);
+    if (!H) H = [Wd / w, 0, 0, 0, Hd / h, 0, 0, 0, 1];
+    var o = new Uint8ClampedArray(w * h * 4), s = src.data, x, y;
+    for (y = 0; y < h; y++) {
+      var yy = y + 0.5;
+      for (x = 0; x < w; x++) {
+        var xx = x + 0.5, zz = H[6] * xx + H[7] * yy + H[8];
+        var sx = (H[0] * xx + H[1] * yy + H[2]) / zz, sy = (H[3] * xx + H[4] * yy + H[5]) / zz;
+        var oi = (y * w + x) * 4;
+        if (sx < 0 || sy < 0 || sx > Wd || sy > Hd) { o[oi] = 255; o[oi + 1] = 255; o[oi + 2] = 255; o[oi + 3] = 255; continue; }
+        var fx = sx - 0.5, fy = sy - 0.5, x0 = Math.floor(fx), y0 = Math.floor(fy), ax = fx - x0, ay = fy - y0;
+        var x1 = x0 + 1, y1 = y0 + 1;
+        if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > Wd - 1) x1 = Wd - 1; if (y1 > Hd - 1) y1 = Hd - 1; if (x0 > Wd - 1) x0 = Wd - 1; if (y0 > Hd - 1) y0 = Hd - 1;
+        var i00 = (y0 * Wd + x0) * 4, i01 = (y0 * Wd + x1) * 4, i10 = (y1 * Wd + x0) * 4, i11 = (y1 * Wd + x1) * 4;
+        var w00 = (1 - ax) * (1 - ay), w01 = ax * (1 - ay), w10 = (1 - ax) * ay, w11 = ax * ay;
+        o[oi] = s[i00] * w00 + s[i01] * w01 + s[i10] * w10 + s[i11] * w11 + 0.5;
+        o[oi + 1] = s[i00 + 1] * w00 + s[i01 + 1] * w01 + s[i10 + 1] * w10 + s[i11 + 1] * w11 + 0.5;
+        o[oi + 2] = s[i00 + 2] * w00 + s[i01 + 2] * w01 + s[i10 + 2] * w10 + s[i11 + 2] * w11 + 0.5;
+        o[oi + 3] = 255;
+      }
+    }
+    return { width: w, height: h, data: o };
+  }
+  // createScaledBitmap(..., true) = bilinear
+  function scaleBL(src, w, h) {
+    var Wd = src.width, Hd = src.height, s = src.data, o = new Uint8ClampedArray(w * h * 4), x, y, kx = Wd / w, ky = Hd / h;
+    for (y = 0; y < h; y++) {
+      var fy = (y + 0.5) * ky - 0.5, y0 = Math.floor(fy), ay = fy - y0, y1 = y0 + 1;
+      if (y0 < 0) { y0 = 0; ay = 0; } if (y1 > Hd - 1) y1 = Hd - 1; if (y0 > Hd - 1) y0 = Hd - 1;
+      for (x = 0; x < w; x++) {
+        var fx = (x + 0.5) * kx - 0.5, x0 = Math.floor(fx), ax = fx - x0, x1 = x0 + 1;
+        if (x0 < 0) { x0 = 0; ax = 0; } if (x1 > Wd - 1) x1 = Wd - 1; if (x0 > Wd - 1) x0 = Wd - 1;
+        var i00 = (y0 * Wd + x0) * 4, i01 = (y0 * Wd + x1) * 4, i10 = (y1 * Wd + x0) * 4, i11 = (y1 * Wd + x1) * 4, oi = (y * w + x) * 4, c;
+        for (c = 0; c < 3; c++) o[oi + c] = (s[i00 + c] * (1 - ax) + s[i01 + c] * ax) * (1 - ay) + (s[i10 + c] * (1 - ax) + s[i11 + c] * ax) * ay + 0.5;
+        o[oi + 3] = 255;
+      }
+    }
+    return { width: w, height: h, data: o };
+  }
+  /** تحسين الورقة — نفس Img.enhance بالظبط (auto | receipt | bw | orig). */
+  function enhance(b, filter) {
+    if (!filter || filter === 'orig') return;
+    var w = b.width, h = b.height, px = b.data;
+    var sl = 256, k = Math.min(1, sl / Math.max(w, h));
+    var sw = Math.max(4, Math.round(w * k)), sh = Math.max(4, Math.round(h * k));
+    var sp = (sw === w && sh === h) ? b.data : scaleBL(b, sw, sh).data;
+    var gl = 24;
+    var gw = Math.max(2, Math.round(gl * sw / Math.max(sw, sh)));
+    var gh = Math.max(2, Math.round(gl * sh / Math.max(sw, sh)));
+    var bg = [new Float32Array(gw * gh), new Float32Array(gw * gh), new Float32Array(gw * gh)];
+    var hist = new Int32Array(256), gx, gy, x, y, v, c, l;
+    function lum(i) { return (sp[i] * 77 + sp[i + 1] * 150 + sp[i + 2] * 29) >> 8; }
+    for (gy = 0; gy < gh; gy++) {
+      for (gx = 0; gx < gw; gx++) {
+        var x0 = Math.floor(gx * sw / gw), x1 = Math.max(x0 + 1, Math.floor((gx + 1) * sw / gw));
+        var y0 = Math.floor(gy * sh / gh), y1 = Math.max(y0 + 1, Math.floor((gy + 1) * sh / gh));
+        x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2); x1 = Math.min(sw, x1 + 2); y1 = Math.min(sh, y1 + 2);
+        for (v = 0; v < 256; v++) hist[v] = 0;
+        var n = 0;
+        for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) { hist[lum((y * sw + x) * 4)]++; n++; }
+        var want = Math.max(1, Math.floor(n * 8 / 100)), acc = 0, t = 255;
+        for (v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= want) { t = v; break; } }
+        var sr = 0, sg = 0, sb = 0, m = 0;
+        for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) {
+          c = (y * sw + x) * 4;
+          if (lum(c) >= t - 6) { sr += sp[c]; sg += sp[c + 1]; sb += sp[c + 2]; m++; }
+        }
+        var gi = gy * gw + gx;
+        bg[0][gi] = m > 0 ? sr / m : 255; bg[1][gi] = m > 0 ? sg / m : 255; bg[2][gi] = m > 0 ? sb / m : 255;
+      }
+    }
+    var N = gw * gh, i, ls = new Float32Array(N), so = [];
+    for (i = 0; i < N; i++) { ls[i] = (bg[0][i] * 77 + bg[1][i] * 150 + bg[2][i] * 29) / 256; so.push(ls[i]); }
+    so.sort(function (a, b2) { return a - b2; });
+    var med = so[Math.floor(N / 2)];
+    for (i = 0; i < N; i++) {
+      if (ls[i] < med * 0.55) { var f = med * 0.55 / Math.max(1, ls[i]); bg[0][i] *= f; bg[1][i] *= f; bg[2][i] *= f; }
+    }
+    var pass, ch;
+    for (pass = 0; pass < 2; pass++) {
+      for (ch = 0; ch < 3; ch++) {
+        var a = bg[ch], o = new Float32Array(N);
+        for (gy = 0; gy < gh; gy++) for (gx = 0; gx < gw; gx++) {
+          var sum = 0, cn = 0, dx, dy;
+          for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) {
+            var xx = gx + dx, yy = gy + dy;
+            if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue;
+            sum += a[yy * gw + xx]; cn++;
+          }
+          o[gy * gw + gx] = sum / cn;
+        }
+        bg[ch] = o;
+      }
+    }
+    var gray = filter !== 'auto';
+    var h2 = new Int32Array(256), hn = 0;
+    for (y = 0; y < sh; y += 2) for (x = 0; x < sw; x += 2) {
+      c = (y * sw + x) * 4;
+      var gxf = Math.min(gw - 1, Math.max(0, (x + 0.5) * gw / sw - 0.5));
+      var gyf = Math.min(gh - 1, Math.max(0, (y + 0.5) * gh / sh - 0.5));
+      var gi2 = Math.round(gyf) * gw + Math.round(gxf);
+      l = (sp[c] * 77 + sp[c + 1] * 150 + sp[c + 2] * 29) / 256;
+      var bl = (bg[0][gi2] * 77 + bg[1][gi2] * 150 + bg[2][gi2] * 29) / 256;
+      v = Math.floor(Math.min(255, Math.max(0, l * 248 / Math.max(1, bl))));
+      h2[v]++; hn++;
+    }
+    var bp = 0; acc = 0;
+    for (v = 0; v < 256; v++) { acc += h2[v]; if (acc >= hn * 0.015) { bp = v; break; } }
+    bp = Math.min(bp, 110);
+    var lut = new Uint8Array(256);
+    for (v = 0; v < 256; v++) {
+      var tt = (v - bp) / Math.max(1, 238 - bp), ov;
+      if (tt < 0) tt = 0; if (tt > 1) tt = 1;
+      if (filter === 'receipt') ov = Math.pow(tt, 2.0);
+      else if (filter === 'bw') ov = 1 / (1 + Math.exp(-(tt - 0.72) * 12));
+      else ov = Math.pow(tt, 1.25);
+      lut[v] = Math.round(ov * 255);
+    }
+    var rr = new Float32Array(w), rg = new Float32Array(w), rb = new Float32Array(w);
+    var gx0a = new Int32Array(w), gx1a = new Int32Array(w), fxa = new Float32Array(w);
+    for (x = 0; x < w; x++) {
+      var gxf2 = Math.min(gw - 1, Math.max(0, (x + 0.5) * gw / w - 0.5));
+      gx0a[x] = Math.floor(gxf2); gx1a[x] = Math.min(gw - 1, gx0a[x] + 1); fxa[x] = gxf2 - gx0a[x];
+    }
+    var B0 = bg[0], B1 = bg[1], B2 = bg[2];
+    for (y = 0; y < h; y++) {
+      var gyf2 = Math.min(gh - 1, Math.max(0, (y + 0.5) * gh / h - 0.5));
+      var gy0 = Math.floor(gyf2), gy1 = Math.min(gh - 1, gy0 + 1), fy = gyf2 - gy0;
+      for (x = 0; x < w; x++) {
+        var fx = fxa[x], a0 = gy0 * gw + gx0a[x], a1 = gy0 * gw + gx1a[x], a2 = gy1 * gw + gx0a[x], a3 = gy1 * gw + gx1a[x];
+        var w00 = (1 - fx) * (1 - fy), w01 = fx * (1 - fy), w10 = (1 - fx) * fy, w11 = fx * fy;
+        rr[x] = B0[a0] * w00 + B0[a1] * w01 + B0[a2] * w10 + B0[a3] * w11;
+        rg[x] = B1[a0] * w00 + B1[a1] * w01 + B1[a2] * w10 + B1[a3] * w11;
+        rb[x] = B2[a0] * w00 + B2[a1] * w01 + B2[a2] * w10 + B2[a3] * w11;
+      }
+      var off = y * w * 4;
+      for (x = 0; x < w; x++) {
+        c = off + x * 4;
+        var R = px[c], G = px[c + 1], Bc = px[c + 2];
+        if (gray) {
+          l = (R * 77 + G * 150 + Bc * 29) / 256;
+          var L = (rr[x] * 77 + rg[x] * 150 + rb[x] * 29) / 256;
+          v = lut[Math.floor(Math.min(255, Math.max(0, l * 248 / Math.max(1, L))))];
+          px[c] = v; px[c + 1] = v; px[c + 2] = v;
+        } else {
+          px[c] = lut[Math.floor(Math.min(255, Math.max(0, R * 248 / Math.max(1, rr[x]))))];
+          px[c + 1] = lut[Math.floor(Math.min(255, Math.max(0, G * 248 / Math.max(1, rg[x]))))];
+          px[c + 2] = lut[Math.floor(Math.min(255, Math.max(0, Bc * 248 / Math.max(1, rb[x]))))];
+        }
+        px[c + 3] = 255;
+      }
+    }
+  }
+  function dataToCanvas(o) {
+    var c = canvas(o.width, o.height), g = c.getContext('2d'), id = g.createImageData(o.width, o.height);
+    id.data.set(o.data);
+    g.putImageData(id, 0, 0);
+    return c;
+  }
+
+  // ---------------- ورقة البيانات (نفس Img.renderTag) ----------------
+  var TAG_FONT = 0.05, ASC = 0.9277, DESC = 0.2441; // مقاسات خط أندرويد (Roboto) علشان الورقة تطلع بنفس الطول
+  var tctx = null;
+  function setFont(g, fs) { g.font = 'bold ' + fs + 'px sans-serif'; }
+  function measure(t, fs) {
+    if (!tctx) tctx = canvas(4, 4).getContext('2d');
+    setFont(tctx, fs);
+    return tctx.measureText(t).width;
+  }
+  function firstRtl(t) {
+    var i, c;
+    for (i = 0; i < t.length; i++) {
+      c = t.charCodeAt(i);
+      if ((c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFEFC)) return true;
+      if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 0xC0 && c <= 0x24F)) return false;
+    }
+    return false;
+  }
+  function text(g, t, x, y, fs) {
+    setFont(g, fs);
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    try { g.direction = firstRtl(t) ? 'rtl' : 'ltr'; } catch (e) { /* ignore */ }
+    if (g.direction === 'rtl') { g.textAlign = 'right'; g.fillText(t, x + measure(t, fs), y); }
+    else g.fillText(t, x, y);
+  }
+  function rrect(g, x0, y0, x1, y1, r) {
+    r = Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2);
+    g.beginPath();
+    g.moveTo(x0 + r, y0); g.lineTo(x1 - r, y0); g.arcTo(x1, y0, x1, y0 + r, r);
+    g.lineTo(x1, y1 - r); g.arcTo(x1, y1, x1 - r, y1, r);
+    g.lineTo(x0 + r, y1); g.arcTo(x0, y1, x0, y1 - r, r);
+    g.lineTo(x0, y0 + r); g.arcTo(x0, y0, x0 + r, y0, r);
+    g.closePath();
+  }
+  function tagDims(w, name, unit, date, batch, pageLabel) {
+    var fs = w * TAG_FONT, l1 = name + '  |  ' + unit, l2 = date, lh = (ASC + DESC) * fs;
+    var w1 = measure(l1, fs), w2 = measure(l2, fs), w3 = 0, lh3 = 0;
+    if (pageLabel !== null && pageLabel !== undefined) { w3 = measure(pageLabel, fs * 1.5); lh3 = (ASC + DESC) * fs * 1.5; }
+    var pad = fs * (batch ? 0.6 : 0.3), gap = fs * (batch ? 0.25 : 0.12);
+    var textW = Math.max(w1, w2), numW = (pageLabel === null || pageLabel === undefined) ? 0 : w3 + pad * 2;
+    var cw = batch ? Math.min(Math.max(textW + pad * 2 + numW, 0), w * 0.96) : w * 0.96;
+    var ch = lh * 2 + gap + pad * 2;
+    return { fs: fs, l1: l1, l2: l2, lh: lh, w1: w1, w2: w2, w3: w3, lh3: lh3, pad: pad, gap: gap, numW: numW, cw: cw, ch: ch,
+      iw: Math.max(1, Math.ceil(cw)), ih: Math.max(1, Math.ceil(ch)) };
+  }
+  function renderTag(w, name, unit, date, batch, pageLabel) {
+    var m = tagDims(w, name, unit, date, batch, pageLabel), c = canvas(m.iw, m.ih), g = c.getContext('2d');
+    var sw = w * (batch ? 0.006 : 0.004), inset = batch ? sw / 2 : 0;
+    rrect(g, inset, inset, m.cw - inset, m.ch - inset, m.fs * 0.5);
+    g.fillStyle = '#fff'; g.fill();
+    g.lineWidth = sw; g.strokeStyle = '#000'; g.stroke();
+    g.fillStyle = '#000';
+    var tx0 = m.numW;
+    text(g, m.l1, tx0 + (m.cw - tx0 - m.w1) / 2, m.pad + ASC * m.fs, m.fs);
+    text(g, m.l2, tx0 + (m.cw - tx0 - m.w2) / 2, m.pad + m.lh + m.gap + ASC * m.fs, m.fs);
+    if (pageLabel !== null && pageLabel !== undefined) {
+      text(g, pageLabel, (m.numW - m.w3) / 2, (m.ch - m.lh3) / 2 + ASC * m.fs * 1.5, m.fs * 1.5);
+      g.beginPath(); g.lineWidth = Math.max(1, sw * 0.6); g.strokeStyle = '#000';
+      g.moveTo(m.numW, m.ch * 0.18); g.lineTo(m.numW, m.ch * 0.82); g.stroke();
+    }
+    return c;
+  }
+  function tagAtWidth(tw, name, unit, date, batch, pageLabel) {
+    var rw = tagDims(1000, name, unit, date, batch, pageLabel).iw;
+    return renderTag(1000 * tw / Math.max(1, rw), name, unit, date, batch, pageLabel);
+  }
+  var tagCache = {};
+  function tagUrl(qs) {
+    if (tagCache[qs]) return tagCache[qs];
+    var p = {}, a = qs.split('&'), i;
+    for (i = 0; i < a.length; i++) { var kv = a[i].split('='); try { p[kv[0]] = decodeURIComponent(kv.slice(1).join('=')); } catch (e) { p[kv[0]] = ''; } }
+    var w = parseFloat(p.w) || 200;
+    var c = tagAtWidth(Math.max(40, Math.min(1600, w)), p.n || '', p.u || '', p.d || '', true, null), u = '';
+    try { u = c.toDataURL('image/png'); } catch (e) { u = ''; }
+    tagCache[qs] = u;
+    return u;
+  }
+
+  // ---------------- الروابط اللي الصفحة بتستعملها ----------------
+  var prevKey = '';
+  W.A2RU = function (p) {
+    if (p.indexOf('w/') === 0) return memUrl(p.substring(2));
+    if (p.indexOf('photo_s') === 0) return memUrl('_small');
+    if (p.indexOf('prev') === 0) return prevKey ? memUrl(prevKey) : '';
+    if (p.indexOf('tag?') === 0) return tagUrl(p.substring(4));
+    return '';
+  };
+
+  // ---------------- الكاميرا والمعرض ----------------
+  function pick(cam, multi) {
+    var inp = D.createElement('input'), done = false, chk = null;
+    inp.type = 'file'; inp.accept = 'image/*';
+    if (cam) inp.setAttribute('capture', 'environment');
+    if (multi) inp.multiple = true;
+    inp.style.cssText = 'position:fixed;left:-999px;top:0;width:1px;height:1px;opacity:0';
+    D.body.appendChild(inp);
+    function fin() { if (inp.parentNode) inp.parentNode.removeChild(inp); W.removeEventListener('focus', onFocus); }
+    function cancel() { if (done) return; done = true; fin(); call('onPhotoCancel', null); }
+    function onFocus() { if (chk) clearTimeout(chk); chk = setTimeout(function () { if (!done && !(inp.files && inp.files.length)) cancel(); }, 4000); }
+    inp.onchange = function () {
+      if (done) return;
+      var fs = inp.files, list = [], i;
+      done = true; fin();
+      for (i = 0; fs && i < fs.length; i++) list.push(fs[i]);
+      if (!list.length) { call('onPhotoCancel', null); return; }
+      if (cam) {
+        job(function (next) {
+          prepare(list[0], function (wh) {
+            if (!wh) call('onPhotoFail', { ok: false, err: 'decode', left: 0 });
+            else call('onPhoto', { ok: true, left: 0, w: wh[0], h: wh[1], sw: wh[2], sh: wh[3], t: now() });
+            next();
+          });
+        });
+        return;
+      }
+      // المعرض: كله يتحفظ في الطابور الأول وبعدين واحدة واحدة (زي الـJava)
+      var ts = now(), k;
+      for (i = 0; i < qkeys.length; i++) delFile(qkeys[i]);
+      qkeys = [];
+      var left = list.length;
+      for (i = 0; i < list.length; i++) {
+        k = 'q/q' + ts + '_' + (1000 + i);
+        qkeys.push(k);
+        putFile(k, list[i], function () { left--; if (left === 0) { /* اتحفظوا */ } });
+      }
+      qkeys.sort();
+      W.A2RW.queueNext();
+    };
+    try { inp.addEventListener('cancel', cancel); } catch (e) { /* ignore */ }
+    W.addEventListener('focus', onFocus);
+    try { inp.click(); } catch (e) { cancel(); }
+  }
+  function nextQueued(next) {
+    if (!qkeys.length) { call('onPhotoCancel', null); next(); return; }
+    var k = qkeys.shift(), m = mem[k], left = qkeys.length;
+    if (!m) { call('onPhotoFail', { ok: false, err: 'gone', left: left }); next(); return; }
+    prepare(m.b, function (wh) {
+      delFile(k);
+      if (!wh) call('onPhotoFail', { ok: false, err: 'decode', left: left });
+      else call('onPhoto', { ok: true, left: left, w: wh[0], h: wh[1], sw: wh[2], sh: wh[3], t: now() });
+      next();
+    });
+  }
+
+  function safeOut(n) { return String(n || '').replace(/[\\\/:*?"<>|]/g, ' ').replace(/^\s+|\s+$/g, ''); }
+  function addOut(path, blob, name) {
+    out[path] = { b: blob, n: name };
+    outOrder.push(path);
+    while (outOrder.length > 6) delete out[outOrder.shift()];
+  }
+
+  // ---------------- PDF (نفس Pdf.java: الصورة JPEG زي ما هي + شريط الورقة فوقها) ----------------
+  function jpegSize(ab) {
+    var v = new DataView(ab), off = 2, len = v.byteLength;
+    while (off + 9 < len) {
+      if (v.getUint8(off) !== 0xFF) { off++; continue; }
+      var mk = v.getUint8(off + 1);
+      if (mk === 0xD8 || mk === 0x01 || (mk >= 0xD0 && mk <= 0xD7)) { off += 2; continue; }
+      var sl = v.getUint16(off + 2);
+      if (mk >= 0xC0 && mk <= 0xCF && mk !== 0xC4 && mk !== 0xC8 && mk !== 0xCC) return [v.getUint16(off + 7), v.getUint16(off + 5)];
+      off += 2 + sl;
+    }
+    return [0, 0];
+  }
+  function latin1(s) { var a = new Uint8Array(s.length), i; for (i = 0; i < s.length; i++) a[i] = s.charCodeAt(i) & 255; return a; }
+  function f2(v) { return v.toFixed(2); }
+  function pad10(n) { var s = String(n); while (s.length < 10) s = '0' + s; return s; }
+  function buildPdf(names, name, unit, date, cb) {
+    var n = names.length, parts = [], pos = 0, offs = [0], total = 2 + 4 * n, i;
+    for (i = 0; i <= total; i++) offs.push(0);
+    function s(t) { var b = latin1(t); parts.push(b); pos += b.length; }
+    function b(u8) { parts.push(u8); pos += u8.length; }
+    s('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n');
+    offs[1] = pos;
+    s('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    var kids = '';
+    for (i = 0; i < n; i++) kids += (6 + 4 * i) + ' 0 R ';
+    offs[2] = pos;
+    s('2 0 obj\n<< /Type /Pages /Kids [' + kids + '] /Count ' + n + ' >>\nendobj\n');
+    var pageW = 595, padP = pageW * 0.02;
+    var k = 0;
+    function page() {
+      if (k >= n) { finish(); return; }
+      var m = mem[names[k]];
+      if (!m) { cb(null); return; }
+      readAB(m.b, function (ab) {
+        if (!ab) { cb(null); return; }
+        var sz = jpegSize(ab);
+        if (sz[0] <= 0 || sz[1] <= 0) { cb(null); return; }
+        var im = 3 + 4 * k, tg = 4 + 4 * k, ct = 5 + 4 * k, pg = 6 + 4 * k;
+        offs[im] = pos;
+        s(im + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + sz[0] + ' /Height ' + sz[1] +
+          ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + ab.byteLength + ' >>\nstream\n');
+        b(new Uint8Array(ab));
+        s('\nendstream\nendobj\n');
+        var t = tagAtWidth(1400 * 0.96, name, unit, date, false, (k + 1) + ' / ' + n);
+        var flat = canvas(t.width, t.height), fg = flat.getContext('2d');
+        fg.fillStyle = '#fff'; fg.fillRect(0, 0, t.width, t.height); fg.drawImage(t, 0, 0);
+        toJpeg(flat, 95, function (tb) {
+          if (!tb) { cb(null); return; }
+          readAB(tb, function (tab) {
+            if (!tab) { cb(null); return; }
+            var tw = t.width, th = t.height;
+            offs[tg] = pos;
+            s(tg + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + tw + ' /Height ' + th +
+              ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + tab.byteLength + ' >>\nstream\n');
+            b(new Uint8Array(tab));
+            s('\nendstream\nendobj\n');
+            var imgH = pageW * sz[1] / sz[0], tW = pageW * 0.96, tH = tW * th / tw, band = tH + padP * 2, pageH = band + imgH + 1;
+            var cs = 'q ' + f2(pageW) + ' 0 0 ' + f2(imgH) + ' 0 0 cm /Im0 Do Q\n' +
+              'q ' + f2(tW) + ' 0 0 ' + f2(tH) + ' ' + f2((pageW - tW) / 2) + ' ' + f2(imgH + 1 + padP) + ' cm /Tg0 Do Q';
+            offs[ct] = pos;
+            s(ct + ' 0 obj\n<< /Length ' + cs.length + ' >>\nstream\n' + cs + '\nendstream\nendobj\n');
+            offs[pg] = pos;
+            s(pg + ' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + f2(pageW) + ' ' + f2(pageH) +
+              '] /Resources << /XObject << /Im0 ' + im + ' 0 R /Tg0 ' + tg + ' 0 R >> >> /Contents ' + ct + ' 0 R >>\nendobj\n');
+            k++;
+            later(page, 0);
+          });
+        });
+      });
+    }
+    function finish() {
+      var xr = pos, x = 'xref\n0 ' + (total + 1) + '\n0000000000 65535 f \n', j;
+      for (j = 1; j <= total; j++) x += pad10(offs[j]) + ' 00000 n \n';
+      x += 'trailer\n<< /Size ' + (total + 1) + ' /Root 1 0 R >>\nstartxref\n' + xr + '\n%%EOF\n';
+      s(x);
+      cb(mkBlob(parts, 'application/pdf'));
+    }
+    page();
+  }
+
+  // ---------------- الإرسال ----------------
+  function uiAsk(msg, yes, no, cb) { if (W.A2RUI && W.A2RUI.ask) W.A2RUI.ask(msg, yes, no, cb); else cb(W.confirm(msg.replace(/<[^>]+>/g, ' '))); }
+  function uiToast(t) { if (W.A2RUI && W.A2RUI.toast) W.A2RUI.toast(t); }
+  function execCopy(t) {
+    try {
+      var ta = D.createElement('textarea');
+      ta.value = t; ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;width:1px;height:1px';
+      D.body.appendChild(ta); ta.select();
+      try { ta.setSelectionRange(0, t.length); } catch (e) { /* ignore */ }
+      D.execCommand('copy');
+      D.body.removeChild(ta);
+    } catch (e) { /* ignore */ }
+  }
+  function copyText(t) {
+    t = String(t || '');
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t)['catch'](function () { execCopy(t); }); return; }
+    } catch (e) { /* fall */ }
+    execCopy(t);
+  }
+  function mkFile(o, mime) {
+    try { return new File([o.b], o.n, { type: mime }); } catch (e) { var b = mkBlob([o.b], mime); try { b.name = o.n; } catch (e2) { /* ignore */ } return b; }
+  }
+  function download(o) {
+    var a = D.createElement('a'), u = URLx.createObjectURL(o.b);
+    a.href = u; a.download = o.n; a.style.display = 'none';
+    D.body.appendChild(a); a.click();
+    later(function () { D.body.removeChild(a); URLx.revokeObjectURL(u); }, 60000);
+  }
+  function canShareFiles(files) {
+    try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: files })); } catch (e) { return false; }
+  }
+  function send(pathsJson, caption, mime) {
+    var ps = [], os = [], files = [], i;
+    try { ps = JSON.parse(pathsJson); } catch (e) { ps = []; }
+    for (i = 0; i < ps.length; i++) if (out[ps[i]]) { os.push(out[ps[i]]); files.push(mkFile(out[ps[i]], mime)); }
+    if (!os.length) { uiToast('تعذر الارسال'); return; }
+    var data = { files: files };
+    if (caption) data.text = caption;
+    function share(fromTap) {
+      if (fromTap && caption) copyText(caption);
+      navigator.share(data).then(function () { /* تم */ }, function (e) {
+        var nm = e && e.name;
+        if (nm === 'AbortError') return;
+        if (nm === 'NotAllowedError' && !fromTap) { askShare(); return; }
+        if (nm === 'DataError' || nm === 'TypeError') { data = { files: files }; if (fromTap) { navigator.share(data)['catch'](function () { fallback(); }); return; } }
+        fallback();
+      });
+    }
+    function askShare() {
+      uiAsk('الملف جاهز. دوس «ابعت» واختار واتساب', 'ابعت', 'رجوع', function (y) { if (y) share(true); });
+    }
+    function fallback() {
+      uiAsk('المتصفح ده مش بيبعت الملفات لواتساب مباشرة.<br>هننزّل ' + (os.length > 1 ? 'الملفات' : 'الملف') + ' على الموبايل (التنزيلات)' +
+        (caption ? ' والبيانات اتنسخت' : '') + '، وبعدين ابعتها من واتساب كمرفق.', 'نزّل وافتح واتساب', 'رجوع', function (y) {
+        if (!y) return;
+        if (caption) copyText(caption);
+        for (var j = 0; j < os.length; j++) (function (o, d) { later(function () { download(o); }, d); })(os[j], j * 700);
+        later(function () {
+          var u = 'https://wa.me/' + (caption ? '?text=' + encodeURIComponent(caption) : '');
+          try { W.open(u, '_blank'); } catch (e) { location.href = u; }
+        }, os.length * 700 + 400);
+      });
+    }
+    if (canShareFiles(files)) {
+      var act = navigator.userActivation;
+      if (act && !act.isActive) askShare(); else share(false);
+    } else fallback();
+  }
+
+  // ---------------- القراية (Tesseract في المتصفح — بيتحمل وقت الحاجة بس) ----------------
+  var ocrState = 0, ocrWait = [];
+  function ocrLoad(cb) {
+    if (ocrState === 2) { cb(true); return; }
+    if (ocrState === 3) { cb(false); return; }
+    ocrWait.push(cb);
+    if (ocrState === 1) return;
+    ocrState = 1;
+    var sc = D.createElement('script');
+    sc.src = 'ocr/ocr.js?v=1';
+    sc.onload = function () { ocrState = W.A2ROCR ? 2 : 3; flush(); };
+    sc.onerror = function () { ocrState = 3; flush(); };
+    D.getElementsByTagName('head')[0].appendChild(sc);
+    function flush() { var l = ocrWait; ocrWait = []; for (var i = 0; i < l.length; i++) l[i](ocrState === 2); }
+  }
+  var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
+
+  // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
+  var WEB_VER = 'web 1';
+  // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
+  function verLabel() {
+    var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
+    for (i = 0; i < l.length; i++) if (l[i].innerHTML.indexOf(tag) >= 0) l[i].innerHTML = l[i].innerHTML.split(tag).join(WEB_VER);
+  }
+  var exitAsked = false;
+  var A = {
+    ready: function (cb) { verLabel(); loadAll(function () { cb(); afterBoot(); }); },
+    openCamera: function () { pick(true, false); },
+    openGallery: function () { pick(false, false); },
+    openGalleryMulti: function () { pick(false, true); },
+    queueCount: function () { return qkeys.length; },
+    queueNext: function () { job(nextQueued); },
+    queueClear: function () { for (var i = 0; i < qkeys.length; i++) delFile(qkeys[i]); qkeys = []; },
+    process: function (json) {
+      job(function (next) {
+        var a, o = {};
+        try { a = JSON.parse(json); } catch (e) { call('onProcessed', { ok: false, err: 'json' }); next(); return; }
+        var prev = a.preview !== false, filter = a.filter || 'auto', q = a.quad, ms = maxSide();
+        var srcK = prev ? '_small' : '_photo';
+        if (!mem[srcK]) { call('onProcessed', { ok: false, err: 'decode' }); next(); return; }
+        imgData(mem[srcK].b, prev ? SMALL_SIDE : ms, function (src) {
+          if (!src) { call('onProcessed', { ok: false, err: 'decode' }); next(); return; }
+          try {
+            var r = warp(src, q, prev ? 900 : ms);
+            src = null;
+            enhance(r, filter);
+            var c = dataToCanvas(r);
+            r = null;
+            toJpeg(c, prev ? 85 : jpegQ(), function (jb) {
+              if (!jb) { call('onProcessed', { ok: false, err: 'save' }); next(); return; }
+              if (prev) {
+                var old = prevKey;
+                prevKey = '_prev' + now();
+                memSet(prevKey, jb);
+                if (old) memDel(old);
+                call('onProcessed', { ok: true, preview: true, w: c.width, h: c.height, t: now() });
+                next();
+                return;
+              }
+              var kind = String(a.kind || 'img').replace(/[^a-z]/g, ''), name = kind + '_' + now() + '.jpg', tn = name.replace('.jpg', '_t.jpg');
+              var k = Math.min(1, 260 / Math.max(c.width, c.height));
+              var tc = drawScaled(c, c.width, c.height, Math.max(1, Math.round(c.width * k)), Math.max(1, Math.round(c.height * k)));
+              toJpeg(tc, 75, function (tb) {
+                var left = tb ? 2 : 1;
+                function saved(ok) {
+                  if (!ok) o.warn = 'store';
+                  if (--left > 0) return;
+                  call('onProcessed', { ok: true, preview: false, file: name, thumb: tn, w: c.width, h: c.height, t: now() });
+                  next();
+                }
+                putFile(name, jb, saved);
+                if (tb) putFile(tn, tb, saved);
+              });
+            });
+          } catch (e) { call('onProcessed', { ok: false, err: String(e) }); next(); }
+        });
+      });
+    },
+    tagAspect: function (name, unit, date) {
+      try { var m = tagDims(1000, name, unit, date, true, null); return String(m.ih / m.iw); } catch (e) { return '0.2'; }
+    },
+    composeBatch: function (json) {
+      job(function (next) {
+        var a;
+        try { a = JSON.parse(json); } catch (e) { call('onComposed', { ok: false }); next(); return; }
+        var m = mem[a.file];
+        if (!m) { call('onComposed', { ok: false, err: 'missing' }); next(); return; }
+        loadImg(m.b, function (im, u) {
+          if (!im) { call('onComposed', { ok: false, err: 'decode' }); next(); return; }
+          try {
+            var Wd = im.naturalWidth, Hd = im.naturalHeight, c = canvas(Wd, Hd), g = c.getContext('2d');
+            g.drawImage(im, 0, 0);
+            freeImg(u);
+            if (a.on !== false) {
+              var t = tagAtWidth(Wd * a.s, a.name, a.unit, a.date, true, null);
+              g.drawImage(t, a.cx * Wd - t.width / 2, a.cy * Wd - t.height / 2);
+            }
+            toJpeg(c, 95, function (jb) {
+              if (!jb) { call('onComposed', { ok: false, err: 'save' }); next(); return; }
+              var dir = 'batch/' + now() + '/', on = safeOut(a.outName) || 'batch.jpg', o = { ok: true, path: dir + on };
+              addOut(o.path, jb, on);
+              if (a.sys && mem[a.sys]) {
+                var sn = safeOut(a.sysName) || 'system.jpg';
+                o.sysPath = dir + sn;
+                addOut(o.sysPath, mem[a.sys].b, sn);
+              }
+              call('onComposed', o);
+              next();
+            });
+          } catch (e) { freeImg(u); call('onComposed', { ok: false, err: String(e) }); next(); }
+        });
+      });
+    },
+    buildPdf: function (json) {
+      job(function (next) {
+        var a;
+        try { a = JSON.parse(json); } catch (e) { call('onPdf', { ok: false }); next(); return; }
+        var i;
+        for (i = 0; i < a.files.length; i++) if (!mem[a.files[i]]) { call('onPdf', { ok: false, err: 'missing ' + (i + 1) }); next(); return; }
+        try {
+          buildPdf(a.files, a.name, a.unit, a.date, function (pb) {
+            if (!pb) { call('onPdf', { ok: false, err: 'pdf' }); next(); return; }
+            var on = safeOut(a.outName) || 'receipts.pdf', p = 'pdfs/' + now() + '/' + on;
+            addOut(p, pb, on);
+            call('onPdf', { ok: true, path: p, size: pb.size });
+            next();
+          });
+        } catch (e) { call('onPdf', { ok: false, err: String(e) }); next(); }
+      });
+    },
+    send: function (p, c, m) { send(p, c, m); },
+    del: function (name) { if (!name) return; delFile(name); delFile(String(name).replace('.jpg', '_t.jpg')); },
+    exists: function (name) { return !!mem[name]; },
+    copyText: function (t) { copyText(t); },
+    toast: function (t) { uiToast(t); },
+    exit: function () { exitAsked = true; },
+    sdk: function () { return 0; },
+    buzz: function () { try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) { /* ignore */ } },
+    isLight: function () { return light(); },
+    setLight: function (v) { try { W.localStorage.setItem(LKEY, v ? '1' : '0'); } catch (e) { /* ignore */ } }
+  };
+  var ocrSeq = 0;
+  if (wasm) {
+    A.ocrBatch = function (json) {
+      var a;
+      try { a = JSON.parse(json); } catch (e) { return; }
+      var sid = a.sid || '', name = String(a.file || '').split('/').pop(), my = ++ocrSeq;
+      if (W.A2ROCR) W.A2ROCR.cancel();
+      ocrLoad(function (ok) {
+        if (my !== ocrSeq) return;
+        if (!ok || !mem[name]) { call('onOcr', { sid: sid, file: name, ms: 0, ok: false, err: ok ? 'missing' : 'disabled' }); return; }
+        W.A2ROCR.read(mem[name].b, function (r, err, ms) {
+          if (err === 'cancelled' || my !== ocrSeq) return;
+          var o = { sid: sid, file: name, ms: ms };
+          if (!r) { o.ok = false; o.err = err || ''; }
+          else {
+            o.ok = true;
+            if (r.count !== null) o.count = r.count;
+            if (r.total !== null) o.total = r.total;
+            o.parts = r.parts; o.missing = r.missing; o.detail = r.detail || ''; o.hasText = r.hasText; o.summary = r.summary;
+            o.reprint = r.reprint; o.batchClosed = r.batchClosed;
+            if (r.date !== null) o.date = r.date;
+          }
+          call('onOcr', o);
+        });
+      });
+    };
+  }
+  W.A2RW = A;
+
+  // ---------------- زرار الرجوع في المتصفح = زرار الرجوع في أندرويد ----------------
+  function afterBoot() {
+    // لو الصفحة اتقفلت والكاميرا مفتوحة: الموقع مبيرجعلوش الصورة → نرجع للجلسة
+    try {
+      var st = JSON.parse(W.localStorage.getItem('a2rcam.v1') || 'null');
+      if (st && st.flow && st.flow.stage === 'await') later(function () { if (W.onPhotoCancel) W.onPhotoCancel(); }, 300);
+    } catch (e) { /* ignore */ }
+    try {
+      if (W.history && history.pushState) {
+        history.replaceState({ a2r: 0 }, '');
+        history.pushState({ a2r: 1 }, '');
+        W.addEventListener('popstate', function () {
+          exitAsked = false;
+          if (W.onBackKey) W.onBackKey();
+          if (exitAsked) { exitAsked = false; uiToast('دوس رجوع تاني للخروج'); later(function () { history.pushState({ a2r: 1 }, ''); }, 2500); return; }
+          history.pushState({ a2r: 1 }, '');
+        });
+      }
+    } catch (e) { /* ignore */ }
+    D.addEventListener('visibilitychange', function () { if (!D.hidden && W.onResumeApp) W.onResumeApp(); });
+    pwa();
+  }
+
+  // ---------------- PWA: أيقونة على الشاشة + يفتح من غير نت + تنبيه التحديث ----------------
+  function pwa() {
+    try {
+      var hd = D.getElementsByTagName('head')[0], l;
+      l = D.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.json'; hd.appendChild(l);
+      l = D.createElement('link'); l.rel = 'apple-touch-icon'; l.href = 'apple-touch-icon.png'; hd.appendChild(l);
+      l = D.createElement('meta'); l.name = 'theme-color'; l.content = '#0D47A1'; hd.appendChild(l);
+    } catch (e) { /* ignore */ }
+    if (!('serviceWorker' in navigator) || location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
+    try {
+      navigator.serviceWorker.register('sw.js')['catch'](function () { /* ignore */ });
+      navigator.serviceWorker.addEventListener('message', function (e) {
+        if (e.data && e.data.type === 'A2R_UPDATE') showUpdate();
+      });
+      navigator.serviceWorker.ready.then(function (r) {
+        setTimeout(function () { if (r.active) r.active.postMessage({ type: 'A2R_HELLO' }); }, 1500);
+      });
+    } catch (e) { /* ignore */ }
+  }
+  function showUpdate() {
+    if (D.getElementById('wupd')) return;
+    var d = D.createElement('div');
+    d.id = 'wupd';
+    d.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:#0D47A1;color:#fff;border-radius:14px;padding:10px 12px;font:bold 15px sans-serif;direction:rtl;box-shadow:0 2px 10px rgba(0,0,0,.3);display:table;width:auto';
+    d.innerHTML = '<span style="display:table-cell;vertical-align:middle">في تحديث جديد للموقع</span>' +
+      '<span style="display:table-cell;vertical-align:middle;text-align:left;width:1%;white-space:nowrap"><button id="wupdB" style="border:0;border-radius:10px;background:#4FC3F7;color:#04284f;font:bold 15px sans-serif;height:40px;padding:0 14px">حدّث دلوقتي</button></span>';
+    D.body.appendChild(d);
+    D.getElementById('wupdB').onclick = function () { location.reload(); };
+  }
+})();
+</script>
+<script>
 (function () {
   if (!Math.hypot) Math.hypot = function () { var s = 0; for (var i = 0; i < arguments.length; i++) { var v = +arguments[i]; s += v * v; } return Math.sqrt(s); };
   if (!Math.sign) Math.sign = function (x) { x = +x; return x > 0 ? 1 : (x < 0 ? -1 : x); };
@@ -1447,7 +2443,8 @@ input{-webkit-user-select:text;user-select:text}
 /* A2R CAM — التطبيق (ES5 بس عشان يشتغل على أندرويد 4.1+) */
 (function () {
   'use strict';
-  var A = window.Android || null;
+  var A = window.Android || window.A2RW || null;
+  var RU = window.A2RU || function (p) { return 'https://a2r.local/' + p; };
   var KEY = 'a2rcam.v1';
   var FILTERS = [['auto', 'تلقائي'], ['receipt', 'إيصال'], ['bw', 'أبيض وأسود'], ['orig', 'أصلي']];
   var S = null;           // الحالة كلها (بتتحفظ في التليفون)
@@ -1544,6 +2541,7 @@ input{-webkit-user-select:text;user-select:text}
     $('dlgNo').parentNode.style.display = no ? '' : 'none';
     dlgCb = cb; $('dlg').style.display = 'block';
   }
+  window.A2RUI = { ask: ask, toast: toast, busy: busy };
   function dlgClose(v) { $('dlg').style.display = 'none'; var c = dlgCb; dlgCb = null; if (c) c(v); }
   $('dlgYes').onclick = function () { dlgClose(true); };
   $('dlgNo').onclick = function () { dlgClose(false); };
@@ -1576,10 +2574,10 @@ input{-webkit-user-select:text;user-select:text}
       if (s.kind === 'batch') {
         f = s.fields || {};
         ti = 'الباتش - ' + esc(unitFile(s.unit) + ' ' + s.dm) + (f.t ? ' - ' + esc(f.t) : '');
-        th = s.batch ? '<div class="th2" style="background-image:url(https://a2r.local/w/' + s.batch.t + ')"></div>' : '<div class="th2 pdf">' + ic('receipt', '#1976D2') + '</div>';
+        th = s.batch ? '<div class="th2" style="background-image:url(' + RU('w/' + s.batch.t) + ')"></div>' : '<div class="th2 pdf">' + ic('receipt', '#1976D2') + '</div>';
       } else {
         ti = 'إيصالات الدفع (' + (s.files ? s.files.length : 0) + ' صورة)';
-        th = (s.files && s.files.length) ? '<div class="th2" style="background-image:url(https://a2r.local/w/' + s.files[0].t + ')"></div>' : '<div class="th2 pdf">' + ic('pdf', '#d32f2f') + '</div>';
+        th = (s.files && s.files.length) ? '<div class="th2" style="background-image:url(' + RU('w/' + s.files[0].t) + ')"></div>' : '<div class="th2 pdf">' + ic('pdf', '#d32f2f') + '</div>';
       }
       sub = s.sent ? ('اتبعت ✓ ' + when(s.sentAt || s.created) + ' - اضغط للتعديل') : ('لسه متبعتش - ' + when(s.created) + ' - اضغط للتعديل');
       h += '<div class="fc2" onclick="openSession(\'' + s.id + '\')">' + th +
@@ -1753,7 +2751,7 @@ input{-webkit-user-select:text;user-select:text}
       else { setHint('cHint', 'اسحب النقط الأربعة على أطراف الورقة', ''); drawCrop(); }
     };
     im.onerror = function () { toast('الصورة مش موجودة، صوّر تاني'); shoot(); };
-    im.src = 'https://a2r.local/photo_s?t=' + (f.t || now());
+    im.src = RU('photo_s?t=' + (f.t || now()));
   }
   function setHint(id, t, cls) { var e = $(id); e.textContent = t; e.className = cls || ''; e.style.display = t ? '' : 'none'; }
   function layoutStage(stage, foot) {
@@ -1916,7 +2914,7 @@ input{-webkit-user-select:text;user-select:text}
         im.style.width = w + 'px'; im.style.height = h + 'px';
         im.style.left = Math.round((sw - w) / 2) + 'px'; im.style.top = Math.round((sh - h) / 2) + 'px';
       };
-      im.src = 'https://a2r.local/prev?t=' + r.t;
+      im.src = RU('prev?t=' + r.t);
       return;
     }
     busy();
@@ -2004,7 +3002,7 @@ input{-webkit-user-select:text;user-select:text}
     layoutStage('bstage', 'bfoot');
     var im = $('bimg');
     im.onload = layoutBatch;
-    im.src = 'https://a2r.local/w/' + s.batch.f;
+    im.src = RU('w/' + s.batch.f);
     // القراية اتقطعت (التطبيق اتقفل وهي شغالة) → نقرا تاني
     if (s.ocr && s.ocr.st === 'run' && !(V.ocrJob && V.ocrJob.sid === s.id && V.ocrJob.f === s.batch.f)) ocrStart(s);
   }
@@ -2103,7 +3101,7 @@ input{-webkit-user-select:text;user-select:text}
     var want = Math.min(1600, Math.round(tw * Math.min(2, window.devicePixelRatio || 1) / 50) * 50 + 50);
     if (want !== V.tagW) {
       V.tagW = want;
-      t.src = 'https://a2r.local/tag?w=' + want + '&n=' + encodeURIComponent(s.name) + '&u=' + encodeURIComponent(s.unit) + '&d=' + encodeURIComponent(s.date);
+      t.src = RU('tag?w=' + want + '&n=' + encodeURIComponent(s.name) + '&u=' + encodeURIComponent(s.unit) + '&d=' + encodeURIComponent(s.date));
     }
   }
   function tDown(e) {
@@ -2175,7 +3173,7 @@ input{-webkit-user-select:text;user-select:text}
       im.style.left = Math.round((sw - w) / 2) + 'px'; im.style.top = Math.round((sh - h) / 2) + 'px';
     };
     im.onerror = function () { toast('صورة السيستم مش موجودة — صوّرها تاني'); };
-    im.src = 'https://a2r.local/w/' + s.sys.f;
+    im.src = RU('w/' + s.sys.f);
   }
   function sysRetake() { chooseSource(false, 'sys'); }
   function sysDelete() {
@@ -2255,7 +3253,7 @@ input{-webkit-user-select:text;user-select:text}
     S.screen = 'receipts'; S.pickTg = ''; save();
     var h = '', i;
     for (i = 0; i < s.files.length; i++) {
-      h += '<div class="th"><div class="ti" style="background-image:url(https://a2r.local/w/' + s.files[i].t + ')"></div><div class="x" onclick="delRec(' + i + ')">&#10005;</div><div class="n">' + (i + 1) + '</div></div>';
+      h += '<div class="th"><div class="ti" style="background-image:url(' + RU('w/' + s.files[i].t) + ')"></div><div class="x" onclick="delRec(' + i + ')">&#10005;</div><div class="n">' + (i + 1) + '</div></div>';
     }
     h += '<div class="th plus" onclick="chooseSource(true)">+</div>';
     $('recList').innerHTML = h;
@@ -2460,9 +3458,8 @@ input{-webkit-user-select:text;user-select:text}
   window.onPhoto = function (r) { if (V.awaitT) { clearTimeout(V.awaitT); V.awaitT = null; } _onPhoto(r); };
   window.onPhotoCancel = function () { if (V.awaitT) { clearTimeout(V.awaitT); V.awaitT = null; } _onCancel(); };
 
-  load();
-  initUi();
-  resume();
+  function boot() { load(); initUi(); resume(); }
+  if (!window.Android && window.A2RW && window.A2RW.ready) window.A2RW.ready(boot); else boot();
 })();
 </script>
 </body>
