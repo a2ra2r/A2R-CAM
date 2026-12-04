@@ -139,7 +139,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <style name="AppTheme" parent="@android:style/Theme.Holo.Light.NoActionBar">
-                  <item name="android:windowBackground">@android:color/white</item>
+                  <item name="android:windowBackground">@drawable/launch_bg</item>
               </style>
           </resources>
           EOF_5
@@ -147,7 +147,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-                  <item name="android:windowBackground">@android:color/white</item>
+                  <item name="android:windowBackground">@drawable/launch_bg</item>
                   <item name="android:statusBarColor">#0D47A1</item>
                   <item name="android:colorPrimaryDark">#0D47A1</item>
               </style>
@@ -272,6 +272,7 @@ jobs:
               protected void onCreate(Bundle b) {
                   super.onCreate(b);
                   web = new WebView(this);
+                  web.setBackgroundColor(0xFF0A2350); // نفس لون شاشة البداية (مفيش وميض أبيض)
                   setContentView(web);
                   WebSettings s = web.getSettings();
                   s.setJavaScriptEnabled(true);
@@ -385,6 +386,56 @@ jobs:
                   });
               }
 
+              /** صور المعرض اللي لسه مستنية (لما تختار كذا صورة مرة واحدة). بتتحفظ في ملفات التطبيق فبتفضل لو أندرويد قفل التطبيق. */
+              private File queueDir() {
+                  File d = new File(getFilesDir(), "queue");
+                  d.mkdirs();
+                  return d;
+              }
+
+              private File[] queued() {
+                  File[] l = queueDir().listFiles();
+                  if (l == null) return new File[0];
+                  java.util.Arrays.sort(l);
+                  return l;
+              }
+
+              private void copyUri(Uri u, File dst) throws Exception {
+                  InputStream in = getContentResolver().openInputStream(u);
+                  if (in == null) throw new Exception("no stream");
+                  OutputStream out = new FileOutputStream(dst);
+                  try {
+                      byte[] buf = new byte[65536];
+                      int r;
+                      while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                  } finally {
+                      try { out.close(); } catch (Throwable t) { /* ignore */ }
+                      try { in.close(); } catch (Throwable t) { /* ignore */ }
+                  }
+              }
+
+              /** يجهز أول صورة مستنية في الطابور ويبعتها للصفحة (onPhoto) — بيشتغل على الـworker. */
+              private void nextQueued() {
+                  JSONObject o = new JSONObject();
+                  File[] l = queued();
+                  if (l.length == 0) { call("onPhotoCancel", null); return; }
+                  File f = l[0];
+                  try {
+                      o.put("left", l.length - 1);
+                      int[] wh = (f.length() > 0) ? Img.prepare(f, photoFile(), smallFile(), maxSide(), SMALL_SIDE) : null;
+                      f.delete();
+                      if (wh == null) throw new Exception("decode");
+                      o.put("ok", true);
+                      o.put("w", wh[0]); o.put("h", wh[1]); o.put("sw", wh[2]); o.put("sh", wh[3]);
+                      o.put("t", System.currentTimeMillis());
+                      call("onPhoto", o);
+                  } catch (Throwable t) {
+                      f.delete();
+                      try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                      call("onPhotoFail", o);
+                  }
+              }
+
               @Override
               protected void onActivityResult(int req, final int res, final Intent data) {
                   super.onActivityResult(req, res, data);
@@ -397,24 +448,45 @@ jobs:
                   worker.execute(new Runnable() {
                       @Override
                       public void run() {
+                          if (gal) {
+                              // صورة واحدة أو كذا صورة: كلها بتتنسخ الأول للطابور وبعدين بتتجهز واحدة واحدة
+                              ArrayList<Uri> us = new ArrayList<Uri>();
+                              try {
+                                  if (data != null) {
+                                      ClipData cd = data.getClipData();
+                                      if (cd != null) {
+                                          for (int i = 0; i < cd.getItemCount(); i++) {
+                                              Uri u = cd.getItemAt(i).getUri();
+                                              if (u != null) us.add(u);
+                                          }
+                                      }
+                                      if (us.isEmpty() && data.getData() != null) us.add(data.getData());
+                                  }
+                              } catch (Throwable t) { /* ignore */ }
+                              for (File old : queued()) old.delete();
+                              long ts = System.currentTimeMillis();
+                              int n = 0;
+                              for (int i = 0; i < us.size(); i++) {
+                                  File dst = new File(queueDir(), "q" + ts + "_" + (1000 + i) + ".img");
+                                  try { copyUri(us.get(i), dst); n++; } catch (Throwable t) { dst.delete(); }
+                              }
+                              if (n == 0) {
+                                  JSONObject o = new JSONObject();
+                                  try { o.put("ok", false); o.put("err", "gallery"); } catch (Exception e) { /* ignore */ }
+                                  call("onPhotoFail", o);
+                                  return;
+                              }
+                              nextQueued();
+                              return;
+                          }
                           JSONObject o = new JSONObject();
                           try {
                               File src = captureFile();
-                              if (gal) {
-                                  Uri u = data == null ? null : data.getData();
-                                  if (u == null) throw new Exception("no data");
-                                  InputStream in = getContentResolver().openInputStream(u);
-                                  OutputStream out = new FileOutputStream(src);
-                                  byte[] buf = new byte[65536];
-                                  int r;
-                                  while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
-                                  out.close();
-                                  in.close();
-                              }
                               if (!src.exists() || src.length() == 0) throw new Exception("empty");
                               int[] wh = Img.prepare(src, photoFile(), smallFile(), maxSide(), SMALL_SIDE);
                               if (wh == null) throw new Exception("decode");
                               o.put("ok", true);
+                              o.put("left", 0);
                               o.put("w", wh[0]); o.put("h", wh[1]); o.put("sw", wh[2]); o.put("sh", wh[3]);
                               o.put("t", System.currentTimeMillis());
                               call("onPhoto", o);
@@ -495,7 +567,13 @@ jobs:
                   }
 
                   @JavascriptInterface
-                  public void openGallery() {
+                  public void openGallery() { gallery(false); }
+
+                  /** المعرض مع اختيار أكتر من صورة (أندرويد 4.3+؛ الأقدم بيختار صورة واحدة). */
+                  @JavascriptInterface
+                  public void openGalleryMulti() { gallery(true); }
+
+                  private void gallery(final boolean multi) {
                       ui.post(new Runnable() {
                           @Override
                           public void run() {
@@ -503,12 +581,39 @@ jobs:
                                   Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                                   i.setType("image/*");
                                   i.addCategory(Intent.CATEGORY_OPENABLE);
+                                  if (multi && Build.VERSION.SDK_INT >= 18) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                                  if (getPackageManager().queryIntentActivities(i, 0).isEmpty()) {
+                                      // موبايلات قديمة من غير منتقي ملفات: المعرض مباشرة
+                                      i = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                                      i.setType("image/*");
+                                  }
                                   startActivityForResult(Intent.createChooser(i, "اختار صورة"), REQ_GAL);
                               } catch (Throwable e) {
-                                  Toast.makeText(MainActivity.this, "تعذر فتح الصور", Toast.LENGTH_LONG).show();
+                                  Toast.makeText(MainActivity.this, "تعذر فتح المعرض", Toast.LENGTH_LONG).show();
                                   call("onPhotoCancel", null);
                               }
                           }
+                      });
+                  }
+
+                  /** عدد صور المعرض اللي لسه مستنية. */
+                  @JavascriptInterface
+                  public int queueCount() { return queued().length; }
+
+                  /** جهّز الصورة الجاية من الطابور (النتيجة بتيجي في onPhoto). */
+                  @JavascriptInterface
+                  public void queueNext() {
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() { nextQueued(); }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void queueClear() {
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() { for (File f : queued()) f.delete(); }
                       });
                   }
 
@@ -1569,6 +1674,142 @@ jobs:
           kwlhgFZoVdAg9oB8FSme14gnux+7ZUvpO8vXmKxAnS7cOXsC0NsiLL/TYP2dXm+pbVh5fyIjjQuFwYVKMRvlXImQFlrNEdKoQCsd
           WoIxqPmFFMGWXNvQykFaL0rJdu2xKa68TU1P3p4ejHeGm/5/AB6hR/icrXwAAAAASUVORK5CYII=
           EOF_ICON
+          base64 -d > app/src/main/res/drawable-nodpi/splash_logo.png <<'EOF_SPLASH'
+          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
+          AAAAAElFTkSuQmCC
+          EOF_SPLASH
+          cat > app/src/main/res/drawable-nodpi/launch_bg.xml <<'EOF_LBG'
+          <?xml version="1.0" encoding="utf-8"?>
+          <!-- شاشة الفتح زي A2R: خلفية كحلي + الشعار في النص -->
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item android:drawable="@color/a2r_splash_bg"/>
+              <item>
+                  <bitmap android:gravity="center" android:src="@drawable/splash_logo"/>
+              </item>
+          </layer-list>
+          EOF_LBG
+          cat > app/src/main/res/values/colors.xml <<'EOF_COL'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="a2r_splash_bg">#0A2350</color>
+          </resources>
+          EOF_COL
           sed "s/__VER__/v0.$GITHUB_RUN_NUMBER/" ../index.html > app/src/main/assets/index.html
           sed -i "s/versionCode 1/versionCode $GITHUB_RUN_NUMBER/;s/versionName \"0.1\"/versionName \"0.$GITHUB_RUN_NUMBER\"/" app/build.gradle
 
