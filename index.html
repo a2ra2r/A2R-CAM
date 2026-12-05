@@ -1561,7 +1561,7 @@ input{-webkit-user-select:text;user-select:text}
     if (ocrState === 1) return;
     ocrState = 1;
     var sc = D.createElement('script');
-    sc.src = 'ocr/ocr.js?v=2';
+    sc.src = 'ocr/ocr.js?v=3';
     sc.onload = function () { ocrState = W.A2ROCR ? 2 : 3; flush(); };
     sc.onerror = function () { ocrState = 3; flush(); };
     D.getElementsByTagName('head')[0].appendChild(sc);
@@ -1570,7 +1570,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 2.4';
+  var WEB_VER = 'web 2.4.1';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -1881,7 +1881,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'f7a21c904d68';
+  var A2R_BUILD = 'a2f0c3a49dcf';
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
