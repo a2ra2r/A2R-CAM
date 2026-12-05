@@ -194,20 +194,27 @@ var BatchParser = (function () {
   function rowValues(r, decs, counts) {
     var rn = messyNumbers(r), i, ms = decFind(rn), v;
     for (i = 0; i < ms.length; i++) { v = num(ms[i].g[0]); if (v !== null) inc(decs, Math.round(v * 100)); }
-    var pm, any = false, tok;
+    var pm, any = false, tok, parenVals = [];
     PAREN.lastIndex = 0;
     while ((pm = PAREN.exec(rn)) !== null) {
       tok = pm[1].trim();
       if (!WHOLE_COUNT.test(tok)) continue;
       any = true;
-      inc(counts, tok.replace(/[Oo]/g, '0').replace(/[Il]/g, '1'));
+      tok = tok.replace(/[Oo]/g, '0').replace(/[Il]/g, '1');
+      parenVals.push(tok);
+      inc(counts, tok);
     }
-    if (!any && isSaleOrTotal(r) && !isNetAmount(r)) {
+    // v7.4: Tesseract ساعات بيقرا نفس العدد مرتين بقيمتين مختلفتين — «Sale 057 ... (087)»:
+    // العدد اللي من غير أقواس بيتسجل كمان (لو مختلف عن اللي بين الأقواس)، فالتصويت ومجموع الكروت يقدروا يحسموه.
+    if (isSaleOrTotal(r) && !isNetAmount(r)) {
       var d2 = decFind(rn);
       if (d2.length) {
         var before = rn.substring(0, d2[0].s).replace(/[^0-9 ]/g, ' ');
         var got = mfind(N24, before, isDigit);
-        if (got.length === 1) inc(counts, got[0].g[0]);
+        if (got.length === 1) {
+          var bv = got[0].g[0];
+          if (!any || parenVals.indexOf(bv) < 0 && parenVals.indexOf(String(pInt(bv))) < 0) inc(counts, bv);
+        }
       }
     }
   }
@@ -437,8 +444,99 @@ var BatchParser = (function () {
     return res;
   }
 
+  // ---------------- v7.4: أكتر من ورقة باتش جنب بعض في نفس الصورة ----------------
+  // A2R (ML Kit) بيفصل الأوراق بالفراغ الأفقي بين سطور النص. Tesseract بيلزق سطور الورقتين في سطر واحد،
+  // فهنا بنفصل بالكلمات (الكلمة عمرها ما بتعدّي من ورقة للتانية)، وبعدين كل ورقة بتتقرا لوحدها بدقة كاملة.
+  function Word(text, l, t, r, b, conf) { this.text = text; this.l = F(l); this.t = F(t); this.r = F(r); this.b = F(b); this.conf = F(conf); }
+  var AMOUNT_W = /\d[\d,]*[.,]\d{2}/;
+  function goodWord(wd, h) {
+    if (wd.conf < 50) return false;
+    var a = 0, i, c;
+    for (i = 0; i < wd.text.length; i++) { c = wd.text.charAt(i); if (isDigit(c) || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) a++; }
+    return a >= 2 && (wd.b - wd.t) <= h * 0.08;
+  }
+  /** أعمدة الأوراق: [[x0, x1], ...] بالبكسل — فاضية لو مفيش ورقتين واضحين على الأقل. */
+  function columns(words, w, h) {
+    var cov = [], i, x, gw = [], wd;
+    for (x = 0; x < w; x++) cov.push(0);
+    for (i = 0; i < words.length; i++) {
+      wd = words[i];
+      if (!goodWord(wd, h)) continue;
+      gw.push(wd);
+      var a = Math.max(0, Math.floor(wd.l)), b = Math.min(w - 1, Math.ceil(wd.r));
+      for (x = a; x <= b; x++) cov[x]++;
+    }
+    var minGap = Math.max(6, Math.round(w * 0.012)), runs = [], s = -1, lastEnd = -1;
+    for (x = 0; x <= w; x++) {
+      var on = x < w && cov[x] > 0;
+      if (on && s < 0) {
+        if (runs.length && x - lastEnd - 1 < minGap) { s = runs.pop()[0]; } else s = x;
+      } else if (!on && s >= 0) { runs.push([s, x - 1]); lastEnd = x - 1; s = -1; }
+    }
+    var slips = [];
+    for (i = 0; i < runs.length; i++) {
+      var rs = runs[i], ws = [], txt = '', amounts = 0, totals = 0, j;
+      for (j = 0; j < gw.length; j++) {
+        var cx = (gw[j].l + gw[j].r) / 2;
+        if (cx >= rs[0] && cx <= rs[1]) ws.push(gw[j]);
+      }
+      if (ws.length < 6 || rs[1] - rs[0] < w * 0.12) continue;
+      for (j = 0; j < ws.length; j++) {
+        txt += ws[j].text + ' ';
+        if (AMOUNT_W.test(messyNumbers(ws[j].text))) amounts++;
+        if (fuzzy(letters(ws[j].text), 'TOTAL', 1) && letters(ws[j].text).length <= 7) totals++;
+      }
+      var L = letters(txt);
+      var slipLike = amounts >= 1 && (fuzzy(L, 'GRAND', 1) || fuzzy(L, 'TERMINAL', 1) || fuzzy(L, 'BATCHCLOSED', 2) || totals >= 2);
+      if (slipLike) slips.push([rs[0], rs[1]]);
+    }
+    if (slips.length < 2) return [];
+    // الحدود في نص الفراغ بين كل ورقتين
+    var out = [];
+    for (i = 0; i < slips.length; i++) {
+      var x0 = i === 0 ? 0 : Math.round((slips[i - 1][1] + slips[i][0]) / 2);
+      var x1 = i === slips.length - 1 ? w : Math.round((slips[i][1] + slips[i + 1][0]) / 2);
+      out.push([x0, x1]);
+    }
+    return out;
+  }
+  function dd2(n) { return (n < 10 ? '0' : '') + n; }
+  /** كل التواريخ المقروءة في الصفوف (dd/MM/yyyy) — صالحة بس. */
+  function dateReads(rows) {
+    var out = [], i, k, ms, y, mo, d;
+    for (i = 0; i < rows.length; i++) {
+      var r = messyNumbers(rows[i]);
+      ms = mfind(DATE_ISO, r, isDigit);
+      for (k = 0; k < ms.length; k++) { y = toInt(ms[k].g[1]); mo = toInt(ms[k].g[2]); d = toInt(ms[k].g[3]); if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) out.push(dd2(d) + '/' + dd2(mo) + '/' + y); }
+      if (ms.length) continue;
+      ms = mfind(DATE_DMY, r, isDigit);
+      for (k = 0; k < ms.length; k++) { d = toInt(ms[k].g[1]); mo = toInt(ms[k].g[2]); y = toInt(ms[k].g[3]); if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) out.push(dd2(d) + '/' + dd2(mo) + '/' + y); }
+    }
+    return out;
+  }
+  /** التاريخ اللي اتقرا مرتين على الأقل (من القرايتين أو من سطرين) — غير كده null. */
+  function sureDate(reads) {
+    var m = new OMap(), i;
+    for (i = 0; i < reads.length; i++) inc(m, reads[i]);
+    var best = mode(m);
+    return best !== null && freq(m, best) >= 2 ? best : null;
+  }
+  /** رقم الباتش (BATCH NO: 000395) و رقم الماكينة (TERMINAL ID: 50335987). */
+  function fieldAfter(rows, word, k, re) {
+    for (var i = 0; i < rows.length; i++) {
+      var L = letters(rows[i].replace(/[0-9]/g, ''));
+      if (!fuzzy(L, word, k)) continue;
+      var m = re.exec(messyNumbers(rows[i]));
+      if (m) return m[1];
+    }
+    return null;
+  }
+  function batchNo(rows) { return fieldAfter(rows, 'BATCHNO', 1, /(?:^|[^\d])(\d{3,6})(?!\d)/); }
+  function tidOf(rows) { return fieldAfter(rows, 'TERMINALID', 2, /(?:^|[^\d])(\d{8})(?!\d)/); }
+
   return { Line: Line, Result: Result, read: read, combine: combine, single: single, parseRows: parseRows, meta: meta,
-    messyNumbers: messyNumbers, letters: letters, fuzzy: fuzzy, rowsOf: rowsOf };
+    messyNumbers: messyNumbers, letters: letters, fuzzy: fuzzy, rowsOf: rowsOf, sum: sum,
+    Word: Word, columns: columns, dateReads: dateReads, sureDate: sureDate, batchNo: batchNo, tidOf: tidOf };
 })();
 if (typeof module !== 'undefined') module.exports = BatchParser;
 // قراية الباتش في نسخة الموقع — نفس Ocr.java: قرايتين (أبيض وأسود PSM 4، وبعدين رمادي PSM 6 لو مش متأكد)
@@ -483,11 +581,13 @@ if (typeof module !== 'undefined') module.exports = BatchParser;
     });
   }
   /** صورة رمادي بعرض حوالي 1000 (زي Ocr.loadGray). */
-  function loadGray(b) {
+  // v7.4: x0f/x1f (اختياري) = جزء من عرض الصورة (عمود ورقة واحدة) بيتقص من الصورة الأصلية بدقتها الكاملة
+  function loadGray(b, x0f, x1f) {
     return loadImg(b).then(function (r) {
-      var im = r.im, w0 = im.naturalWidth, h0 = im.naturalHeight;
+      var im = r.im, W0 = im.naturalWidth, h0 = im.naturalHeight, sx0 = 0, w0 = W0;
+      if (x0f !== undefined) { sx0 = Math.max(0, Math.floor(W0 * x0f)); w0 = Math.max(1, Math.min(W0, Math.ceil(W0 * x1f)) - sx0); }
       var c = document.createElement('canvas'); c.width = w0; c.height = h0;
-      var g = c.getContext('2d'); g.drawImage(im, 0, 0);
+      var g = c.getContext('2d'); g.drawImage(im, -sx0, 0);
       URL.revokeObjectURL(r.u);
       var d = g.getImageData(0, 0, w0, h0).data, g0 = new Uint8Array(w0 * h0), i;
       for (i = 0; i < w0 * h0; i++) g0[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
@@ -547,13 +647,18 @@ if (typeof module !== 'undefined') module.exports = BatchParser;
     return wk.setParameters({ tessedit_pageseg_mode: String(psm) }).then(function () {
       return wk.recognize(toCanvas(px, w, h), {}, { text: true, blocks: true });
     }).then(function (res) {
-      var out = [], bl = (res && res.data && res.data.blocks) || [], i, j, k;
+      var out = [], bl = (res && res.data && res.data.blocks) || [], i, j, k, q;
+      out.words = [];
       for (i = 0; i < bl.length; i++) {
         var ps = bl[i].paragraphs || [];
         for (j = 0; j < ps.length; j++) {
           var ls = ps[j].lines || [];
           for (k = 0; k < ls.length; k++) {
-            var t = String(ls[k].text || '').replace(/\n/g, ' ').trim(), b = ls[k].bbox;
+            var t = String(ls[k].text || '').replace(/\n/g, ' ').trim(), b = ls[k].bbox, ws = ls[k].words || [];
+            for (q = 0; q < ws.length; q++) {
+              var wt = String(ws[q].text || '').trim(), wb = ws[q].bbox;
+              if (wt && wb) out.words.push(new BP.Word(wt, wb.x0, wb.y0, wb.x1, wb.y1, ws[q].confidence || 0));
+            }
             if (!t || !b) continue;
             out.push(new BP.Line(t, b.x0, b.y0, b.x1, b.y1));
           }
@@ -569,40 +674,140 @@ if (typeof module !== 'undefined') module.exports = BatchParser;
     });
   }
 
+  /** سطر التاريخ لوحده بتكبير ×2 (PSM 7) — تأكيد لما التاريخ يتقرا مرة واحدة بس. */
+  function dateLine(wk, g, lines) {
+    var i, ln = null;
+    for (i = 0; i < lines.length; i++) if (BP.dateReads([lines[i].text]).length) { ln = lines[i]; break; }
+    if (!ln) return Promise.resolve([]);
+    var ph = Math.max(4, Math.round((ln.b - ln.t) * 0.5));
+    var x0 = Math.max(0, Math.floor(ln.l - ph)), y0 = Math.max(0, Math.floor(ln.t - ph));
+    var x1 = Math.min(g.w, Math.ceil(ln.r + ph)), y1 = Math.min(g.h, Math.ceil(ln.b + ph));
+    var cw = x1 - x0, ch = y1 - y0;
+    if (cw < 8 || ch < 4) return Promise.resolve([]);
+    var k = 2, w = cw * k, h = ch * k, px = new Uint8Array(w * h), x, y;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) px[y * w + x] = g.px[(y0 + Math.floor(y / k)) * g.w + x0 + Math.floor(x / k)];
+    return recognize(wk, px, w, h, 7).then(function (ls) {
+      var t = [], j; for (j = 0; j < ls.length; j++) t.push(ls[j].text);
+      return BP.dateReads(t);
+    }, function () { return []; });
+  }
+  /** قراية ورقة (أو الصورة كلها): قرايتين زي Ocr.java + تأكيد التاريخ + رقم الباتش. */
+  function readGray(wk, g, until, my, findCols) {
+    var o = { a: null, b: null, words: [], rows: [], cols: [] }, la = null;
+    var bw = threshold(g.px, g.w, g.h);
+    var left = function () { return until - Date.now(); };
+    return withTimeout(recognize(wk, bw, g.w, g.h, 4), Math.max(1, left())).then(function (lines) {
+      la = lines; o.words = lines.words || [];
+      o.a = BP.read(lines);
+      o.rows = BP.rowsOf(lines);
+      if (findCols) {
+        o.cols = BP.columns(o.words, g.w, g.h);
+        if (o.cols.length >= 2) return; // كل ورقة هتتقرا لوحدها
+      }
+      var sure = o.a.count !== null && o.a.cStr >= 2 && o.a.total !== null && o.a.tStr >= 2;
+      if (!sure && my === seq && left() > 0) {
+        return withTimeout(recognize(wk, g.px, g.w, g.h, 6), left()).then(function (l2) { o.b = BP.read(l2); o.rows = o.rows.concat(BP.rowsOf(l2)); }, function (e) {
+          if (String(e.message) === 'timeout') { killWorker(); o.dead = true; }
+        });
+      }
+    }).then(function () {
+      if (o.cols.length >= 2) return;
+      var reads = BP.dateReads(o.rows);
+      o.date = BP.sureDate(reads);
+      if (o.date === null && reads.length && !o.dead && my === seq && left() > 0) {
+        return withTimeout(dateLine(wk, g, la), left()).then(function (r2) {
+          o.date = BP.sureDate(reads.concat(r2));
+        }, function () { /* التاريخ يفضل مش متأكد */ });
+      }
+    }).then(function () {
+      if (o.cols.length >= 2) return o;
+      var a = o.a, b = o.b;
+      var r = b === null ? BP.single(a) : BP.combine(a, b);
+      var m = a.hasText ? a : (b !== null && b.hasText ? b : a);
+      r.hasText = m.hasText; r.summary = m.summary || (b !== null && b.summary);
+      r.reprint = m.reprint || (b !== null && b.reprint);
+      r.batchClosed = a.batchClosed || (b !== null && b.batchClosed);
+      // v7.4: التاريخ بيتكتب بس لو اتقرا مرتين (قراية واحدة غلط زي 05 ← 08 متطلعش تنبيه)
+      r.date = o.date;
+      r.batchNo = BP.batchNo(o.rows); r.tid = BP.tidOf(o.rows);
+      o.r = r;
+      return o;
+    });
+  }
+  /** v7.4: كل ورقة لوحدها، والجمع زي A2R (sumBatchSheets): لازم كل الأوراق تتقرا وإلا الخانات تفضل فاضية. */
+  function readSlips(wk, blob, gw, cols, until, my) {
+    var res = [], k = 0;
+    function next() {
+      if (k >= cols.length) return Promise.resolve(res);
+      var c = cols[k++];
+      return loadGray(blob, c[0] / gw, c[1] / gw).then(function (g) {
+        if (my !== seq) throw new Error('cancelled');
+        return readGray(wk, g, until, my);
+      }).then(function (o) { res.push(o.r); return next(); });
+    }
+    return next();
+  }
+  function multiResult(rs) {
+    var ok = [], i, x, r, miss = [], dates = [], nos = [], dup = false;
+    for (i = 0; i < rs.length; i++) {
+      x = rs[i];
+      if (x.count === null || x.total === null) miss.push(i + 1); else ok.push(x);
+      dates.push(x.date); nos.push(x.batchNo || null);
+    }
+    if (miss.length) { r = new BP.Result(null, null); r.missing = miss.length; r.missList = miss; }
+    else r = BP.sum(ok);
+    for (i = 0; i < rs.length; i++) for (var j = i + 1; j < rs.length; j++) {
+      var a = rs[i], b = rs[j];
+      if (a.batchNo && a.batchNo === b.batchNo) {
+        if (!a.tid || !b.tid || a.tid === b.tid) dup = true;
+        else { var dd = 0, q; for (q = 0; q < a.tid.length && q < b.tid.length; q++) if (a.tid.charAt(q) !== b.tid.charAt(q)) dd++; if (dd <= 1) dup = true; }
+      }
+    }
+    r.slips = rs.length; r.dates = dates; r.batchNos = nos; r.dup = dup;
+    r.hasText = false; r.summary = false; r.reprint = false; r.batchClosed = false;
+    for (i = 0; i < rs.length; i++) {
+      x = rs[i];
+      r.hasText = r.hasText || x.hasText; r.summary = r.summary || x.summary; r.reprint = r.reprint || x.reprint; r.batchClosed = r.batchClosed || x.batchClosed;
+    }
+    // التاريخ العام: لو كل الأوراق المتأكدة نفس التاريخ
+    var d = null, same = true;
+    for (i = 0; i < dates.length; i++) if (dates[i] !== null) { if (d === null) d = dates[i]; else if (d !== dates[i]) same = false; }
+    r.date = same ? d : null;
+    return r;
+  }
+
   function read(blob, cb) {
-    var my = ++seq, t0 = Date.now(), a = null, b = null, err = null, g = null, tStart = 0;
+    var my = ++seq, t0 = Date.now(), out = null, err = null, g = null, until = 0, wk0 = null;
     if (disabled) { cb(null, 'disabled', 0); return; }
     loadGray(blob).then(function (gr) {
       g = gr;
       return getWorker()['catch'](function (e) { disabled = true; throw new Error('lib: ' + e); });
     }).then(function (wk) {
       if (my !== seq) throw new Error('cancelled');
-      tStart = Date.now();
-      var bw = threshold(g.px, g.w, g.h);
-      return withTimeout(recognize(wk, bw, g.w, g.h, 4), TIMEOUT_MS).then(function (lines) {
-        a = BP.read(lines);
-        var sure = a.count !== null && a.cStr >= 2 && a.total !== null && a.tStr >= 2;
-        var left = TIMEOUT_MS - (Date.now() - tStart);
-        if (!sure && my === seq && left > 0) {
-          return withTimeout(recognize(wk, g.px, g.w, g.h, 6), left).then(function (l2) { b = BP.read(l2); }, function (e) {
-            if (String(e.message) === 'timeout') killWorker();
-          });
-        }
-      });
+      wk0 = wk;
+      until = Date.now() + TIMEOUT_MS;
+      return readGray(wk, g, until, my, true);
+    }).then(function (o) {
+      out = o.r || null;
+      var cols = o.cols;
+      if (cols.length >= 2 && my === seq) {
+        // ورقتين أو أكتر جنب بعض: القراية الكاملة مش نافعة (Tesseract بيلزق السطور) → كل ورقة لوحدها
+        return readSlips(wk0, blob, g.w, cols, until, my).then(function (rs) { out = multiResult(rs); }, function (e) {
+          var m = String(e && e.message || e);
+          if (m === 'cancelled') throw e;
+          var r = new BP.Result(null, null); r.slips = cols.length; r.missing = cols.length; r.hasText = o.a.hasText; r.batchClosed = o.a.batchClosed;
+          out = r;
+          if (m === 'timeout') killWorker();
+        });
+      }
     })['catch'](function (e) {
       err = String(e && e.message || e);
       if (err === 'timeout') killWorker();
     }).then(function () {
       var ms = Date.now() - t0;
       if (my !== seq || err === 'cancelled') { cb(null, 'cancelled', ms); return; }
-      if (a === null) { cb(null, err || 'empty', ms); return; }
-      var r = b === null ? BP.single(a) : BP.combine(a, b);
-      var m = a.hasText ? a : (b !== null && b.hasText ? b : a);
-      r.hasText = m.hasText; r.summary = m.summary || (b !== null && b.summary);
-      r.reprint = m.reprint || (b !== null && b.reprint);
-      r.batchClosed = a.batchClosed || (b !== null && b.batchClosed);
-      r.date = m.date !== null ? m.date : (b !== null ? b.date : null);
-      cb(r, err, ms);
+      if (out === null) { cb(null, err || 'empty', ms); return; }
+      cb(out, err, ms);
     });
   }
   W.A2ROCR = { read: read, cancel: function () { seq++; } };
