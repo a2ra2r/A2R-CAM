@@ -1356,15 +1356,52 @@ jobs:
               }
 
               /** v7.4: كل ورقة لوحدها، والجمع زي A2R (sumBatchSheets). */
-              private static List<BatchParser.Result> readSlips(TessBaseAPI api, File file, int gw, List<float[]> cols, long until, int my) throws Exception {
+              private static List<BatchParser.Result> readSlips(TessBaseAPI api, File file, int gw, List<float[]> cols, long until, int my, List<BatchParser.Word> words) throws Exception {
                   List<BatchParser.Result> res = new ArrayList<BatchParser.Result>();
                   for (float[] c : cols) {
                       if (my != seq) throw new Exception("cancelled");
                       Gray g = loadGrayRegion(file, c[0] / gw, c[1] / gw);
                       if (g == null) throw new Exception("decode");
-                      res.add(readGray(api, g, until, my, false).r);
+                      GH o = readGray(api, g, until, my, false);
+                      BatchParser.Result r = o.r;
+                      if (r.count == null || r.total == null) {
+                          BatchParser.Result v = retrySlip(api, g, o, wordsRead(words, c), until, my);
+                          Log.i(TAG, "retry slip c=" + v.count + " t=" + v.total);
+                          if (v.count != null && v.total != null) { r.count = v.count; r.total = v.total; r.cStr = v.cStr; r.tStr = v.tStr; }
+                      }
+                      res.add(r);
                   }
                   return res;
+              }
+
+              /** v7.4.1: كلمات القراية الأولى (الصورة كلها) اللي جوه عمود الورقة → قراية زيادة ببلاش. */
+              private static BatchParser.Result wordsRead(List<BatchParser.Word> words, float[] c) {
+                  List<BatchParser.Line> ls = new ArrayList<BatchParser.Line>();
+                  if (words != null) for (BatchParser.Word wd : words) {
+                      float cx = (wd.l + wd.r) / 2;
+                      if (cx >= c[0] && cx < c[1]) ls.add(new BatchParser.Line(wd.text, wd.l, wd.t, wd.r, wd.b));
+                  }
+                  return ls.size() >= 6 ? BatchParser.read(ls) : null;
+              }
+
+              /** v7.4.1: لو الورقة متقريتش بالقرايتين: قرايتين كمان بطريقة تانية + كلمات القراية الأولى، وتصويت. */
+              private static BatchParser.Result retrySlip(TessBaseAPI api, Gray g, GH o, BatchParser.Result extra, long until, int my) {
+                  List<BatchParser.Result> reads = new ArrayList<BatchParser.Result>();
+                  reads.add(o.a); reads.add(o.b); reads.add(extra);
+                  BatchParser.Result v = BatchParser.vote(reads);
+                  if (v.count != null && v.total != null) return v;
+                  int[] psms = {TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK, TessBaseAPI.PageSegMode.PSM_SINGLE_COLUMN};
+                  byte[] bw = threshold(g.px, g.w, g.h);
+                  for (int i = 0; i < 2; i++) {
+                      if (my != seq || o.dead || System.currentTimeMillis() >= until) break;
+                      try {
+                          Rec rr = recognize(api, i == 0 ? bw : g.px, g.w, g.h, psms[i]);
+                          reads.add(BatchParser.read(rr.lines));
+                      } catch (Throwable t) { o.dead = true; break; }
+                      v = BatchParser.vote(reads);
+                      if (v.count != null && v.total != null) return v;
+                  }
+                  return BatchParser.vote(reads);
               }
 
               static void read(final Context ctx, final File file, final Done cb) {
@@ -1407,7 +1444,7 @@ jobs:
                               if (o.cols.size() >= 2 && my == seq) {
                                   // ورقتين أو أكتر جنب بعض: القراية الكاملة مش نافعة (Tesseract بيلزق السطور) → كل ورقة لوحدها
                                   try {
-                                      out = BatchParser.multi(readSlips(api, file, g.w, o.cols, until, my));
+                                      out = BatchParser.multi(readSlips(api, file, g.w, o.cols, until, my, o.words));
                                       Log.i(TAG, "multi slips=" + out.slips + " c=" + out.count + " t=" + out.total);
                                   } catch (Exception e) {
                                       if ("cancelled".equals(e.getMessage())) throw e;
@@ -1888,6 +1925,31 @@ jobs:
               /** لو اتعملت قراية واحدة بس (التانية فشلت / الوقت خلص): ناخد المتأكد بس. */
               public static Result single(Result a) { return combine(a, null); }
 
+              /** v7.4.1: تصويت بين أكتر من قراية لنفس الورقة: قيمة مؤكدة (قوة 2) من غير تعارض، أو نفس القيمة في قرايتين على الأقل. */
+              public static Result vote(List<Result> rs) {
+                  Result r = new Result(null, null);
+                  String[] c = voteOne(rs, true), t = voteOne(rs, false);
+                  r.count = c[0]; r.cStr = c[0] == null ? -1 : Integer.parseInt(c[1]);
+                  r.total = t[0]; r.tStr = t[0] == null ? -1 : Integer.parseInt(t[1]);
+                  return r;
+              }
+              private static String[] voteOne(List<Result> rs, boolean cnt) {
+                  String strong = null; boolean clash = false;
+                  Map<String, Integer> m = new LinkedHashMap<String, Integer>();
+                  for (Result x : rs) {
+                      if (x == null) continue;
+                      String v = cnt ? x.count : x.total; int st = cnt ? x.cStr : x.tStr;
+                      if (v == null) continue;
+                      if (st >= 2) { if (strong == null) strong = v; else if (!strong.equals(v)) clash = true; }
+                      inc(m, v);
+                  }
+                  if (clash) return new String[]{null, "-1"};
+                  if (strong != null) return new String[]{strong, "2"};
+                  String best = mode(m);
+                  if (best == null || freq(m, best) < 2) return new String[]{null, "-1"};
+                  return new String[]{best, "1"};
+              }
+
               /** ورقة/شاشة السيستم بتاعة A2R (Operations Console / SYSTEM TOTAL) — مش ورقة باتش. */
               static boolean isSystemSlip(List<String> rows) {
                   for (String r : rows) {
@@ -1976,7 +2038,9 @@ jobs:
                       char c = wd.text.charAt(i);
                       if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) a++;
                   }
-                  return a >= 2 && (wd.b - wd.t) <= h * 0.08f;
+                  // v7.4.1: كلمة عرضها أكبر بكتير من عدد حروفها = زبالة معدية الفراغ بين ورقتين
+                  float wh = wd.b - wd.t;
+                  return a >= 2 && wh <= h * 0.08f && (wd.r - wd.l) <= Math.max(wh, 8f) * (wd.text.length() + 1) * 1.1f;
               }
               /** أعمدة الأوراق: [[x0, x1], ...] بالبكسل — فاضية لو مفيش ورقتين واضحين على الأقل. */
               public static List<float[]> columns(List<Word> words, int w, int h) {
@@ -1990,9 +2054,11 @@ jobs:
                   }
                   int minGap = Math.max(6, Math.round(w * 0.012f));
                   List<float[]> runs = new ArrayList<float[]>();
-                  int s = -1, lastEnd = -1;
+                  int s = -1, lastEnd = -1, mc = 0;
+                  for (int x = 0; x < w; x++) mc = Math.max(mc, cov[x]);
+                  int lim = mc >= 15 ? 1 : 0; // v7.4.1: كلمة واحدة غلط في الفراغ متلزقش الورقتين
                   for (int x = 0; x <= w; x++) {
-                      boolean on = x < w && cov[x] > 0;
+                      boolean on = x < w && cov[x] > lim;
                       if (on && s < 0) {
                           if (!runs.isEmpty() && x - lastEnd - 1 < minGap) s = (int) runs.remove(runs.size() - 1)[0];
                           else s = x;
