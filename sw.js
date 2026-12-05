@@ -21,7 +21,7 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('message', function (e) {
   if (!e.data) return;
   if (e.data.type === 'SKIP_WAITING') { self.skipWaiting(); return; }
-  if (e.data.type === 'A2R_HELLO' && pending && e.source) e.source.postMessage({ type: 'A2R_UPDATE' });
+  if (e.data.type === 'A2R_HELLO' && pending && e.source) { pending = false; e.source.postMessage({ type: 'A2R_UPDATE' }); } // v7.1: مرة واحدة بس (كان بيفضل يبعت بعد كل تحديث → البانر يرجع)
 });
 function notify() {
   return self.clients.matchAll({ type: 'window' }).then(function (cs) { cs.forEach(function (c) { c.postMessage({ type: 'A2R_UPDATE' }); }); });

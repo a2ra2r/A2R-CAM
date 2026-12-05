@@ -1431,7 +1431,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 2';
+  var WEB_VER = 'web 2.1';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -1648,7 +1648,7 @@ input{-webkit-user-select:text;user-select:text}
     try {
       var sw = navigator.serviceWorker, hadCtl = !!sw.controller, reg = null, reloading = false;
       sw.addEventListener('message', function (e) {
-        if (e.data && e.data.type === 'A2R_UPDATE') showUpdate();
+        if (e.data && e.data.type === 'A2R_UPDATE') checkBuild(); // v7.1: البانر يظهر بس لو النسخة اللي على النت فعلاً غير اللي مفتوحة
       });
       // v7: بعد «حدّث دلوقتي» الـSW الجديد بيمسك الصفحة → نعيد التحميل (مرة واحدة)
       sw.addEventListener('controllerchange', function () {
@@ -1658,12 +1658,12 @@ input{-webkit-user-select:text;user-select:text}
       function watch(r) {
         if (!r) return;
         reg = r;
-        if (r.waiting && sw.controller) showUpdate();
+        if (r.waiting && sw.controller) checkBuild();
         r.addEventListener('updatefound', function () {
           var n = r.installing, isUpd = !!sw.controller; // أول تثبيت (مفيش controller) مش تحديث
           if (!n || !isUpd) return;
           n.addEventListener('statechange', function () {
-            if (n.state === 'installed' || n.state === 'activated') showUpdate();
+            if (n.state === 'installed' || n.state === 'activated') checkBuild();
           });
         });
       }
@@ -1689,7 +1689,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '933b1007e777';
+  var A2R_BUILD = '71b2c5e0d4a1';
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
