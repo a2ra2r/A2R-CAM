@@ -104,6 +104,13 @@ input{-webkit-user-select:text;user-select:text}
 .ocri .sp{display:inline-block;width:10px;height:10px;border:2px solid #4FC3F7;border-top-color:#0D47A1;border-radius:50%;margin-left:6px;vertical-align:-2px;-webkit-animation:spn 1s linear infinite;animation:spn 1s linear infinite}
 @-webkit-keyframes spn{to{-webkit-transform:rotate(360deg)}}
 @keyframes spn{to{transform:rotate(360deg)}}
+.bparts{display:none;white-space:nowrap;overflow-x:auto;overflow-y:hidden;padding:4px 6px 2px;-webkit-overflow-scrolling:touch}
+.bpc{display:inline-block;vertical-align:top;width:118px;height:92px;margin:0 3px;border:1.5px solid #1976D2;border-radius:12px;background:#fff;padding:4px;text-align:center;white-space:normal;overflow:hidden;position:relative}
+.bpc .bt{width:100%;height:44px;background:#EAF6FF center top/cover no-repeat;border-radius:6px}
+.bpc .bn{font-size:11.5px;font-weight:bold;color:#0D47A1;line-height:16px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bpc .bv{font-size:11px;color:#2E7D32;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bpc .bv.no{color:#d32f2f}.bpc .bv.wt{color:#1565C0}
+.bpc.addc{border-style:dashed;border-color:#4FC3F7;color:#0D47A1;font-weight:bold;font-size:14px;line-height:20px;padding-top:24px}
 .ocrn{display:none;color:#1565C0;font-size:12px;padding:2px 10px}
 .alerts{display:none;background:#FFEBEE;border:1.5px solid #FF5252;border-radius:10px;margin:4px 8px;padding:6px 10px;color:#B71C1C;font-size:12.5px;line-height:1.5}
 .alerts .al b{color:#FF1744}
@@ -316,6 +323,7 @@ input{-webkit-user-select:text;user-select:text}
   <div class="stage" id="bstage"><img id="bimg" alt=""><img id="tagimg" alt=""><div class="hint" id="bHintW"><span id="bHint">اسحب ورقة البيانات لمكانها</span></div></div>
   <div class="foot" id="bfoot">
     <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">ورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
+    <div class="bparts" id="bparts"></div>
     <div class="warn" id="bwarn"></div>
     <div class="ocri" id="ocrI"><span class="sp"></span>بيقرا الأرقام...</div>
     <div class="alerts" id="balert"></div>
@@ -326,7 +334,7 @@ input{-webkit-user-select:text;user-select:text}
       <div><div class="lab">المجمّعة</div><input id="fCol" class="fld" type="tel" oninput="saveFields()"></div>
       <div><div class="lab">الإجمالي</div><input id="fTot" class="fld" type="text" oninput="saveFields()"></div>
     </div>
-    <div class="trow"><div><button class="btn alt" onclick="retakeBatch()">إعادة التصوير</button></div><div><button class="btn grn" onclick="sendBatch()">إرسال واتساب</button></div></div>
+    <div class="trow"><div><button class="btn alt" onclick="retakeBatch()">إعادة التصوير</button></div><div><button class="btn out" id="addB" onclick="addBatch()">&#65291; ضيف باتش</button></div><div><button class="btn grn" onclick="sendBatch()">إرسال واتساب</button></div></div>
   </div>
 </div>
 
@@ -525,6 +533,34 @@ input{-webkit-user-select:text;user-select:text}
     if (w0 * k * h0 * k > MAX_PIX) k = Math.sqrt(MAX_PIX / (w0 * h0));
     while (t < 5 && k * Math.max(w0, h0) > LIGHT_SIDE && !canvasOk(Math.max(1, Math.round(w0 * k)), Math.max(1, Math.round(h0 * k)))) { k *= 0.75; t++; }
     return k;
+  }
+  // v7.5: ترتيب صور الباتشات في الصورة المجمعة — نفس Img.mergeLayoutSize (Java) سطر بسطر
+  function mergeLayout(ws, hs, band, maxPix, mside, top) {
+    var n = ws.length, H = hs[0], i, r;
+    for (i = 1; i < n; i++) H = Math.min(H, hs[i]);
+    var per = n <= 3 ? n : Math.min(3, Math.floor((n + 1) / 2)), rows = Math.floor((n + per - 1) / per);
+    var gap = Math.max(8, Math.round(H * 0.025)), sw = [], Wd = 0, rw;
+    for (r = 0; r < rows; r++) {
+      rw = gap;
+      for (i = r * per; i < Math.min(n, (r + 1) * per); i++) { sw[i] = ws[i] * H / hs[i]; rw += sw[i] + gap; }
+      Wd = Math.max(Wd, rw);
+    }
+    var bd = band > 0 ? Math.ceil(band * Wd) + gap : 0, Ht = rows * H + gap * (rows + 1) + bd;
+    var k = Math.min(1, Math.sqrt(maxPix / (Wd * Ht)), mside / Math.max(Wd, Ht));
+    var Hs = Math.max(1, Math.round(H * k)), g = Math.max(4, Math.round(gap * k)), wi = [], Wt = 0;
+    for (r = 0; r < rows; r++) {
+      rw = g;
+      for (i = r * per; i < Math.min(n, (r + 1) * per); i++) { wi[i] = Math.max(1, Math.round(sw[i] * k)); rw += wi[i] + g; }
+      Wt = Math.max(Wt, rw);
+    }
+    var b2 = band > 0 ? Math.ceil(band * Wt) + g : 0, Hh = rows * Hs + g * (rows + 1) + b2, out = [];
+    for (r = 0; r < rows; r++) {
+      rw = g;
+      for (i = r * per; i < Math.min(n, (r + 1) * per); i++) rw += wi[i] + g;
+      var x = Math.floor((Wt - rw) / 2) + g, y = (top ? b2 : 0) + g + r * (Hs + g);
+      for (i = r * per; i < Math.min(n, (r + 1) * per); i++) { out[i] = [x, y, wi[i], Hs]; x += wi[i] + g; }
+    }
+    return { w: Wt, h: Hh, r: out };
   }
   function jpegQ() { return light() ? 85 : 92; }
   function now() { return new Date().getTime(); }
@@ -1561,7 +1597,7 @@ input{-webkit-user-select:text;user-select:text}
     if (ocrState === 1) return;
     ocrState = 1;
     var sc = D.createElement('script');
-    sc.src = 'ocr/ocr.js?v=3';
+    sc.src = 'ocr/ocr.js?v=4';
     sc.onload = function () { ocrState = W.A2ROCR ? 2 : 3; flush(); };
     sc.onerror = function () { ocrState = 3; flush(); };
     D.getElementsByTagName('head')[0].appendChild(sc);
@@ -1570,7 +1606,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 2.4.1';
+  var WEB_VER = 'web 2.5';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -1703,6 +1739,56 @@ input{-webkit-user-select:text;user-select:text}
             });
           } catch (e) { freeImg(u); call('onComposed', { ok: false, err: String(e) }); next(); }
         });
+      });
+    },
+    // v7.5 «ضيف باتش»: صور الباتشات جنب بعض في صورة واحدة (نفس حساب Img.mergeLayoutSize في الـJava بالظبط)
+    mergeBatch: function (json) {
+      job(function (next) {
+        var a;
+        try { a = JSON.parse(json); } catch (e) { call('onMerged', { ok: false }); next(); return; }
+        var fs = a.files || [], n = fs.length, ims = [], us = [], i = 0;
+        function fail(err) { for (var j = 0; j < us.length; j++) freeImg(us[j]); call('onMerged', { ok: false, err: err, seq: a.seq || 0 }); next(); }
+        function one() {
+          if (i >= n) { draw(); return; }
+          var m = mem[fs[i]];
+          if (!m) { fail('missing ' + (i + 1)); return; }
+          loadImg(m.b, function (im, u) {
+            if (!im || !im.naturalWidth) { fail('decode ' + (i + 1)); return; }
+            ims.push(im); us.push(u); i++; later(one, 0);
+          });
+        }
+        function draw() {
+          // الوضع العادي = المقاس الأصلي (بحد الأمان MAX_PIX/ORIG_SIDE)، الخفيف = 1600
+          var ws = [], hs = [], j, L, tries = 0, maxPix = MAX_PIX, ms = maxSide();
+          for (j = 0; j < n; j++) { ws.push(ims[j].naturalWidth); hs.push(ims[j].naturalHeight); }
+          L = mergeLayout(ws, hs, +a.band || 0, maxPix, ms, !!a.top);
+          while (tries < 5 && Math.max(L.w, L.h) > LIGHT_SIDE && !canvasOk(L.w, L.h)) { maxPix /= 2; L = mergeLayout(ws, hs, +a.band || 0, maxPix, ms, !!a.top); tries++; }
+          try {
+            var c = canvas(L.w, L.h), g = c.getContext('2d');
+            g.fillStyle = '#fff'; g.fillRect(0, 0, L.w, L.h);
+            for (j = 0; j < n; j++) {
+              var sc = drawScaled(ims[j], ws[j], hs[j], L.r[j][2], L.r[j][3]);
+              g.drawImage(sc, L.r[j][0], L.r[j][1]);
+              sc.width = 1; sc.height = 1;
+            }
+            for (j = 0; j < us.length; j++) freeImg(us[j]);
+            us = []; ims = [];
+            toJpeg(c, jpegQ(), function (jb) {
+              if (!jb) { fail('save'); return; }
+              var name = 'batchm_' + now() + '.jpg', tn = name.replace('.jpg', '_t.jpg');
+              var k = Math.min(1, 260 / Math.max(L.w, L.h));
+              var tc = drawScaled(c, L.w, L.h, Math.max(1, Math.round(L.w * k)), Math.max(1, Math.round(L.h * k)));
+              toJpeg(tc, 75, function (tb) {
+                var left = tb ? 2 : 1, o = { ok: true, file: name, thumb: tn, w: L.w, h: L.h, seq: a.seq || 0 };
+                function saved(ok) { if (!ok) o.warn = 'store'; if (--left > 0) return; c.width = 1; c.height = 1; call('onMerged', o); next(); }
+                putFile(name, jb, saved);
+                if (tb) putFile(tn, tb, saved);
+              });
+            });
+          } catch (e) { fail(String(e)); }
+        }
+        if (!n) { fail('empty'); return; }
+        one();
       });
     },
     buildPdf: function (json) {
@@ -1881,7 +1967,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'a2f0c3a49dcf';
+  var A2R_BUILD = 'b154cfc6223b';
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -3300,7 +3386,7 @@ function camFillStats(rgba, w, h, q) {
   function itUn(it) { return !!it && (stUn(it.f) || stUn(it.t) || stUn(it.o)); }
   function sessUn(s) {
     if (!s || !ST()) return false;
-    if (s.kind === 'batch') return itUn(s.batch) || itUn(s.sys);
+    if (s.kind === 'batch') { if (s.parts) for (var pi = 0; pi < s.parts.length; pi++) if (itUn(s.parts[pi])) return true; return itUn(s.batch) || itUn(s.sys); }
     var i; for (i = 0; s.files && i < s.files.length; i++) if (itUn(s.files[i])) return true;
     return false;
   }
@@ -3366,7 +3452,7 @@ function camFillStats(rgba, w, h, q) {
     var n = 0, i, j, s;
     for (i = 0; i < S.sessions.length; i++) {
       s = S.sessions[i];
-      if (s.kind === 'batch') { if (itUn(s.batch)) n++; if (itUn(s.sys)) n++; }
+      if (s.kind === 'batch') { if (itUn(s.batch)) n++; if (itUn(s.sys)) n++; if (s.parts) for (var ki = 0; ki < s.parts.length; ki++) if (itUn(s.parts[ki])) n++; }
       else for (j = 0; s.files && j < s.files.length; j++) if (itUn(s.files[j])) n++;
     }
     return n;
@@ -3441,6 +3527,7 @@ function camFillStats(rgba, w, h, q) {
     var i;
     if (!A) return;
     if (s.batch) A.del(s.batch.f);
+    if (s.parts) for (i = 0; i < s.parts.length; i++) A.del(s.parts[i].f); // v7.5
     if (s.sys) A.del(s.sys.f);
     if (s.files) for (i = 0; i < s.files.length; i++) A.del(s.files[i].f);
   }
@@ -3521,7 +3608,8 @@ function camFillStats(rgba, w, h, q) {
   // tg = 'sys' لصورة السيستم (اختيارية) — غير كده الورقة نفسها (الباتش/الإيصال)
   function chooseSource(multi, tg) {
     V.sheetMulti = !!multi && tg !== 'sys';
-    S.pickTg = tg === 'sys' ? 'sys' : ''; save();
+    S.pickTg = (tg === 'sys' || tg === 'add' || tg === 'part') ? tg : '';
+    S.pickEd = tg === 'part' && S.flow && S.flow.edit >= 0 ? S.flow.edit : -1; save(); // v7.5
     var s = cur(), pv = $('shPrev');
     if (S.pickTg === 'sys') { pv.style.display = ''; pv.className = 'o' + (s && s.sys ? '' : ' off'); }
     else pv.style.display = 'none';
@@ -3534,17 +3622,21 @@ function camFillStats(rgba, w, h, q) {
   }
   function sheetCancel() {
     sheetHide(); var s = cur();
-    if (S.pickTg === 'sys' && (V.screen === 'batch' || V.screen === 'sysView')) { S.pickTg = ''; save(); return; }
+    if ((S.pickTg === 'sys' || S.pickTg === 'add' || S.pickTg === 'part') && (V.screen === 'batch' || V.screen === 'sysView')) { S.pickTg = ''; save(); return; }
     if (V.screen !== 'crop' && V.screen !== 'result') backToSession(); else if (!s) goHome();
   }
   function shoot() {
-    S.flow = { stage: 'await', sid: S.cur, tg: S.pickTg || '' }; save();
+    S.flow = { stage: 'await', sid: S.cur, tg: S.pickTg || '' };
+    if (S.pickTg === 'part') S.flow.edit = S.pickEd; // v7.5
+    save();
     if (A) { busy('افتح الكاميرا وصوّر الورقة...'); A.openCamera(); }
     else toast('الكاميرا شغالة من التطبيق بس');
   }
   function pickGallery(multi) {
     var s = cur();
-    S.flow = { stage: 'await', sid: S.cur, tg: S.pickTg || '' }; save();
+    S.flow = { stage: 'await', sid: S.cur, tg: S.pickTg || '' };
+    if (S.pickTg === 'part') S.flow.edit = S.pickEd; // v7.5
+    save();
     if (A) {
       busy('اختار الصورة...');
       if (multi === true && s && s.kind === 'receipt' && A.openGalleryMulti) A.openGalleryMulti(); else A.openGallery();
@@ -3835,7 +3927,7 @@ function camFillStats(rgba, w, h, q) {
   function quadArr(q) { var o = [], i; for (i = 0; i < 4; i++) { o.push(q[i].x); o.push(q[i].y); } return o; }
   function retake() {
     if (qLeft() > 0) { A.queueClear(); }
-    chooseSource(false, S.flow && S.flow.tg);
+    chooseSource(false, S.flow && S.flow.tg); // v7.5: 'add'/'part' بيفضلوا زي ما هم
   }
 
   // ---------------- شكل الورقة (فلتر) ----------------
@@ -3958,8 +4050,19 @@ function camFillStats(rgba, w, h, q) {
     }
     s.fresh = false;
     if (s.kind === 'batch') {
-      if (s.batch && s.batch.f) archAdd(s, s.batch, 'batch', 'rep');
-      s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: true };
+      // v7.5: بيانات القص/الفلتر بتتحفظ مع صورة الباتش عشان «تعديل»
+      var bi = { f: r.file, t: r.thumb, w: r.w, h: r.h, o: r.orig || '', q: S.flow && S.flow.quad ? quadArr(S.flow.quad) : null, fl: curFilter(), u: r.used || '',
+        r: (S.flow && S.flow.rot) || 0, a: (S.flow && S.flow.a) || 0, c: (S.flow && S.flow.c) || 0, b: (S.flow && S.flow.b) || 0, s: (S.flow && S.flow.s) || 0 };
+      if (tgt === 'add' && s.batch) { S.flow = null; partAdd(s, bi); return; }
+      if (tgt === 'part' && s.parts) {
+        var pe = S.flow && S.flow.edit >= 0 && S.flow.edit < s.parts.length ? S.flow.edit : -1, reE = !!(S.flow && S.flow.src);
+        S.flow = null;
+        if (pe >= 0) { partPut(s, pe, bi, reE); return; }
+        partAdd(s, bi); return;
+      }
+      if (s.parts) partsDrop(s);
+      else if (s.batch && s.batch.f) archAdd(s, s.batch, 'batch', 'rep');
+      s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: true, o: bi.o, q: bi.q, fl: bi.fl, u: bi.u, r: bi.r, a: bi.a, c: bi.c, b: bi.b, s: bi.s };
       s.sent = false;
       ocrReset(s);
       S.flow = null; save();
@@ -3995,7 +4098,7 @@ function camFillStats(rgba, w, h, q) {
     busy('بيحفظ الورقة بالجودة الكاملة...');
     var k = kindOf(), f = S.flow, src = f && f.src && /_o\.jpg$/.test(f.src) ? f.src : '';
     if (A) A.process(JSON.stringify(adjArgs({ preview: false, kind: k === 'sys' ? 'sys' : (k === 'batch' ? 'batch' : 'rec'), filter: curFilter(), quad: quadArr(f.quad),
-      rot: f.rot || 0, keep: k === 'receipt', src: src }, f)));
+      rot: f.rot || 0, keep: k === 'receipt' || k === 'batch', src: src }, f))); // v7.5: أصل الباتش بيتحفظ عشان «تعديل»
   }
 
   // ---------------- الباتش ----------------
@@ -4040,6 +4143,8 @@ function camFillStats(rgba, w, h, q) {
     else if (sentToday('batch')) w.push('تنبيه: اتبعت باتش النهارده قبل كده (مش بيمنع الإرسال)');
     // v7.3
     if (itUn(s.batch)) w.push('<b style="color:#d32f2f">صورة الباتش مش محفوظة — المساحة اتملت. امسح شغل قديم وهتتحفظ لوحدها</b>');
+    if (s.parts) { var ui; for (ui = 0; ui < s.parts.length; ui++) if (itUn(s.parts[ui])) { w.push('<b style="color:#d32f2f">صورة باتش رقم ' + (ui + 1) + ' مش محفوظة — المساحة اتملت</b>'); break; } }
+    if (s.parts && s.batch.stale) w.push('<b style="color:#d32f2f">الصورة المجمعة مااتعملتش — دوس إرسال وهتتعمل تاني</b>');
     if (itUn(s.sys)) w.push('<b style="color:#d32f2f">صورة السيستم مش محفوظة — المساحة اتملت</b>');
     $('bwarn').innerHTML = w.join('<br>'); $('bwarn').style.display = w.length ? 'block' : 'none';
   }
@@ -4062,12 +4167,15 @@ function camFillStats(rgba, w, h, q) {
     sysIcon(s);
     $('tgDef').textContent = S.tagDef === 'top' ? 'فوق' : 'تحت';
     $('tgOn').className = s.batch.on ? 'on' : '';
+    renderParts(s, true); // v7.5: شريط الباتشات قبل حساب المقاسات
     layoutStage('bstage', 'bfoot');
     var im = $('bimg');
     im.onload = layoutBatch;
     im.src = RU('w/' + s.batch.f);
+    if (s.parts && s.batch.stale && !V.mJob) mergeParts(s, '', true); // التطبيق اتقفل قبل ما الصورة المجمعة تخلص
     // القراية اتقطعت (التطبيق اتقفل وهي شغالة) → نقرا تاني
-    if (s.ocr && s.ocr.st === 'run' && !(V.ocrJob && V.ocrJob.sid === s.id && V.ocrJob.f === s.batch.f)) ocrStart(s);
+    if (s.parts) { if (s.ocr && s.ocr.st === 'run' && !(V.ocrJob && V.ocrJob.sid === s.id)) ocrParts(s); }
+    else if (s.ocr && s.ocr.st === 'run' && !(V.ocrJob && V.ocrJob.sid === s.id && V.ocrJob.f === s.batch.f)) ocrStart(s);
   }
   // ---------------- قراية الأرقام من صورة الباتش (Tesseract في الـJava) ----------------
   var OCR_WAIT = 90000; // لو النتيجة متجتش في الوقت ده الخانات تفضل زي ما هي
@@ -4077,6 +4185,7 @@ function camFillStats(rgba, w, h, q) {
     if (a.c && f.c === a.c) f.c = '';
     if (a.t && f.t === a.t) f.t = '';
     s.auto = {}; s.warns = []; s.ocrNote = ''; s.ocr = null;
+    if (V.screen === 'batch' && cur() === s) { $('fCnt').value = f.c || ''; $('fTot').value = f.t || ''; } // v7.5: الخانات على الشاشة كمان (عشان saveFields متكتبهاش تاني)
   }
   function ocrStart(s) {
     if (!A || !A.ocrBatch || !s || !s.batch) return;
@@ -4100,6 +4209,7 @@ function camFillStats(rgba, w, h, q) {
     if (r.reprint) w.push('الورقة مكتوب عليها REPRINT (إعادة طباعة) وليست إغلاق باتش أصلي!');
     if (!r.batchClosed && !r.summary) w.push('لم يتم العثور على جملة "BATCH CLOSED SUCCESSFULLY" — اتأكد إن الورقة إغلاق باتش صحيح');
     if (r.dup) w.push('نفس الباتش متصور مرتين في الصورة — اتأكد إن دي مش نفس الورقة');
+    if (r.extraW) w = w.concat(r.extraW); // v7.5
     if (dmyOk(r.date) && dmyOk(s.date) && r.date !== s.date) w.push('تاريخ الباتش في الصورة (' + r.date + ') مختلف عن تاريخ النهارده (' + s.date + ')');
     // v7.4: لو الأوراق تواريخها مختلفة عن بعض، التنبيه لكل ورقة لوحدها (التاريخ العام بيبقى فاضي ساعتها)
     if (!r.date && r.dates) {
@@ -4118,8 +4228,19 @@ function camFillStats(rgba, w, h, q) {
     if (!r) return;
     var s = sess(r.sid);
     if (V.ocrJob && V.ocrJob.sid === r.sid && V.ocrJob.f === r.file) { V.ocrJob = null; if (V.ocrT) { clearTimeout(V.ocrT); V.ocrT = null; } }
+    // v7.5: كذا صورة باتش — كل صورة بتتقري لوحدها (بنفس القراية بالظبط) وبعدين بتتجمع
+    if (s && s.parts) {
+      var pp = partByF(s, r.file);
+      if (!pp || !pp.ocr || pp.ocr.st !== 'run') return;
+      pp.ocr = r.ok ? { st: 'done', r: ocrKeep(r) } : { st: 'fail' };
+      save(); ocrParts(s); return;
+    }
     if (!s || !s.batch || s.batch.f !== r.file || !s.ocr || s.ocr.st !== 'run') return; // صورة قديمة / اتأخرت
     if (!r.ok) { s.ocr = { st: 'fail' }; save(); if (V.screen === 'batch' && cur() === s) ocrRender(s, true); return; }
+    s.ocrR = ocrKeep(r); // v7.5: لو اتضاف باتش تاني بعدين مش محتاج يتقري تاني
+    applyOcr(s, r);
+  };
+  function applyOcr(s, r) {
     if (V.screen === 'batch' && cur() === s) saveFields(); // اللي مكتوب في الخانات دلوقتي
     var f = s.fields || (s.fields = { c: '', p: '', l: '', t: '' }), a = s.auto || (s.auto = {});
     // بتتكتب بس لو الخانة فاضية أو كانت متكتبة أوتوماتيك قبل كده — اللي اتكتب بالإيد مبيتغيرش
@@ -4143,8 +4264,9 @@ function camFillStats(rgba, w, h, q) {
       if (f.c) fldErr('fCnt', false);
       if (f.t) fldErr('fTot', false);
       ocrRender(s, true);
+      renderParts(s);
     }
-  };
+  }
   function ocrRender(s, relayout) {
     var st = s.ocr && s.ocr.st, w = s.warns || [], i, h = '';
     $('ocrI').style.display = st === 'run' ? 'block' : 'none';
@@ -4240,7 +4362,293 @@ function camFillStats(rgba, w, h, q) {
     if (s.fields.t) fldErr('fTot', false);
     save();
   }
+  // ---------------- v7.5 «ضيف باتش»: كذا ورقة باتش، كل واحدة متصورة لوحدها ----------------
+  // s.parts = صور الباتشات (كل واحدة بقصها وفلترها وأصلها وقرايتها). s.batch = الصورة المجمعة اللي بتتبعت.
+  // s.parts بيتعمل بس لما يتضاف باتش تاني — بباتش واحد الشاشة زي ما هي بالظبط.
+  function partItem(b) {
+    return { f: b.f, t: b.t, w: b.w, h: b.h, o: b.o || '', q: b.q || null, fl: b.fl || '', u: b.u || '', r: b.r || 0, a: b.a || 0, c: b.c || 0, b: b.b || 0, s: b.s || 0 };
+  }
+  function partByF(s, f) { var i; for (i = 0; s.parts && i < s.parts.length; i++) if (s.parts[i].f === f) return s.parts[i]; return null; }
+  function ocrKeep(r) {
+    var o = {}, k;
+    for (k in r) if (r.hasOwnProperty(k) && k !== 'sid' && k !== 'file') o[k] = r[k];
+    return o;
+  }
+  function addBatch() {
+    var s = cur(); if (!s || !s.batch) return;
+    if (!A || !A.mergeBatch) { toast('«ضيف باتش» محتاج آخر نسخة من التطبيق'); return; }
+    if (s.parts && s.parts.length >= 9) { toast('أقصى حاجة 9 باتشات في الصورة'); return; }
+    saveFields();
+    chooseSource(false, 'add');
+  }
+  function partAdd(s, bi) {
+    if (!s.parts) {
+      var p0 = partItem(s.batch);
+      p0.ocr = s.ocrR ? { st: 'done', r: s.ocrR } : { st: 'run' };
+      s.parts = [p0];
+    }
+    bi = partItem(bi); bi.ocr = { st: 'run' };
+    s.parts.push(bi);
+    partsChanged(s, 'اتضاف باتش رقم ' + s.parts.length + ' ✓');
+  }
+  function partPut(s, i, bi, reEdit) {
+    var old = s.parts[i];
+    bi = partItem(bi); bi.ocr = { st: 'run' };
+    s.parts[i] = bi;
+    // تعديل من الأصل: القديمة بتتمسح (الأصل اتنسخ للجديدة). تصوير/صورة بدلها: القديمة بتروح الأرشيف
+    if (old && old.f) { if (reEdit) { if (A) A.del(old.f); } else archAdd(s, old, 'batch', 'rep'); }
+    partsChanged(s, 'باتش رقم ' + (i + 1) + ' اتعدّل ✓');
+  }
+  // أي تغيير في الباتشات: الأرقام اللي اتكتبت أوتوماتيك تتشال، القراية تكمّل للي ناقص، والصورة المجمعة تتعمل تاني
+  function partsChanged(s, msg) {
+    s.sent = false;
+    ocrReset(s);
+    s.ocr = { st: 'run' };
+    save();
+    mergeParts(s, msg);
+    ocrParts(s);
+  }
+  // باتش واحد بس فاضل → الشاشة ترجع زي الأول بالظبط
+  function partsToOne(s) {
+    var p = s.parts[0], on = s.batch ? s.batch.on : true;
+    if (s.batch && s.batch.m0 && s.batch.f !== p.f && A) A.del(s.batch.f);
+    s.batch = partItem(p); s.batch.on = on; s.batch.pos = defTagPos(s.batch, tagAspect(s));
+    s.ocrR = p.ocr && p.ocr.st === 'done' ? p.ocr.r : null;
+    s.parts = null; s.pMan = false;
+    s.sent = false;
+    ocrReset(s);
+    save();
+    if (s.ocrR) applyOcr(s, s.ocrR);
+    showBatch();
+    if (!s.ocrR) ocrStart(s);
+  }
+  // «إعادة التصوير» / صورة جديدة من غير «ضيف»: الباتشات كلها بتروح الأرشيف
+  function partsDrop(s) {
+    var i;
+    for (i = 0; i < s.parts.length; i++) archAdd(s, s.parts[i], 'batch', 'rep');
+    if (s.batch && s.batch.m0 && A) A.del(s.batch.f);
+    s.parts = null; s.pMan = false; s.ocrR = null;
+  }
+  function partsRecalc(s) { s.ocr = { st: 'run' }; save(); if (V.ocrJob) { if (V.screen === 'batch' && cur() === s) ocrRender(s, false); return; } ocrParts(s); }
+  // quiet = من غير شاشة «بيجهز» (الترتيب الأوتوماتيك / بعد ما التطبيق اتقفل) — ومبيطلعش المستخدم من الشاشة اللي هو فيها
+  function mergeParts(s, msg, quiet) {
+    if (!s.parts) return;
+    if (!A || !A.mergeBatch) { toast('«ضيف باتش» محتاج آخر نسخة من التطبيق'); return; }
+    var fs = [], i;
+    for (i = 0; i < s.parts.length; i++) fs.push(s.parts[i].f);
+    V.mSeq = (V.mSeq || 0) + 1;
+    V.mJob = { sid: s.id, seq: V.mSeq, msg: msg || '', quiet: !!quiet };
+    s.batch.stale = true; save();
+    if (!quiet) busy('بيحط الباتشات جنب بعض في صورة واحدة...');
+    // مكان فاضي أبيض لورقة البيانات (تحت أو فوق) عشان متغطيش على الباتشات
+    try { A.mergeBatch(JSON.stringify({ files: fs, band: tagAspect(s), top: S.tagDef === 'top', seq: V.mSeq })); }
+    catch (e) { busy(); V.mJob = null; toast('معرفتش أعمل الصورة المجمعة — جرّب تاني'); if (!quiet) showBatch(); }
+  }
+  window.onMerged = function (r) {
+    var j = V.mJob;
+    if (!r || !j || r.seq !== j.seq) { if (r && r.ok && A) A.del(r.file); return; } // نتيجة قديمة
+    V.mJob = null;
+    if (!j.quiet) busy();
+    var s = sess(j.sid);
+    if (!s || !s.parts) { if (r.ok && A) A.del(r.file); return; }
+    if (!r.ok) {
+      s.batch.stale = true; save();
+      toast('الذاكرة مكفتش للصورة المجمعة — جرّب تاني أو شغّل «خفيفة» من الإعدادات');
+      if (cur() === s && (!j.quiet || V.screen === 'batch')) showBatch();
+      return;
+    }
+    var old = s.batch;
+    if (old && old.m0 && old.f !== r.file && A) A.del(old.f);
+    s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: old ? old.on !== false : true, m0: 1 };
+    s.batch.pos = defTagPos(s.batch, tagAspect(s));
+    save();
+    if (cur() === s && (!j.quiet || V.screen === 'batch')) showBatch();
+    if (j.msg && (!j.quiet || V.screen === 'batch')) toast(j.msg);
+  };
+  // القراية: صورة صورة بالترتيب (نفس قراية الصورة الواحدة بالظبط — لو الصورة فيها كذا ورقة بتتقسم وتتجمع زي ما هي)
+  function ocrParts(s) {
+    if (!s || !s.parts) return;
+    if (V.ocrJob) return; // في قراية شغالة — لما تخلص بتكمّل هنا
+    var i, p = null;
+    for (i = 0; i < s.parts.length; i++) if (s.parts[i].ocr && s.parts[i].ocr.st === 'run') { p = s.parts[i]; break; }
+    if (!p) { partsCombine(s); return; }
+    if (!A || !A.ocrBatch) { p.ocr = { st: 'fail' }; partsCombine(s); return; }
+    if (!s.ocr || s.ocr.st !== 'run') { s.ocr = { st: 'run' }; save(); }
+    V.ocrJob = { sid: s.id, f: p.f };
+    if (V.ocrT) clearTimeout(V.ocrT);
+    V.ocrT = setTimeout(function () {
+      var x = sess(V.ocrJob && V.ocrJob.sid), pf = V.ocrJob && V.ocrJob.f;
+      V.ocrJob = null; V.ocrT = null;
+      var pp = x && partByF(x, pf);
+      if (pp && pp.ocr && pp.ocr.st === 'run') { pp.ocr = { st: 'fail' }; save(); }
+      if (x && x.parts) ocrParts(x);
+    }, OCR_WAIT);
+    try { A.ocrBatch(JSON.stringify({ sid: s.id, file: p.f })); }
+    catch (e) { p.ocr = { st: 'fail' }; V.ocrJob = null; save(); later0(function () { ocrParts(s); }); return; }
+    if (V.screen === 'batch' && cur() === s) { ocrRender(s, false); renderParts(s); }
+  }
+  function tidDiff(a, b) {
+    if (!a || !b) return 0;
+    var d = Math.abs(a.length - b.length), q;
+    for (q = 0; q < a.length && q < b.length; q++) if (a.charAt(q) !== b.charAt(q)) d++;
+    return d;
+  }
+  function cents2(v) { var m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(v || '')); if (!m) return null; return parseInt(m[1], 10) * 100 + (m[2] ? parseInt((m[2] + '0').substring(0, 2), 10) : 0); }
+  function fix2c(c) { var a = Math.floor(c / 100), b = c % 100; return a + '.' + (b < 10 ? '0' : '') + b; }
+  // ورق الصورة الواحدة: [{c, t}] أو null لو مش متأكدة (نفس تفاصيل الجمع اللي في القراية)
+  function partSlips(r) {
+    if (!r || !r.count || !r.total || (r.missing || 0) > 0) return null;
+    if ((r.parts || 1) > 1) {
+      var m = /^العدد (.+) - الإجمالي (.+)$/.exec(r.detail || '');
+      if (m) {
+        var cs = m[1].split(' + '), ts = m[2].split(' + '), o = [], i;
+        if (cs.length === ts.length && cs.length === r.parts) { for (i = 0; i < cs.length; i++) o.push({ c: cs[i], t: ts[i] }); return o; }
+      }
+    }
+    return [{ c: r.count, t: r.total }];
+  }
+  function partN(r) { return r ? Math.max(1, r.slips || 0, (r.parts || 1) + ((r.slips || 0) > 1 ? 0 : (r.missing || 0))) : 1; }
+  // كل الصور اتقرت → الجمع (كله أو مفيش: لو ورقة واحدة مش واضحة الخانات بتفضل فاضية)
+  function partsCombine(s) {
+    var P = s.parts, i, j, k, r, n, off = 0, cs = [], ts = [], miss = [], dates = [], nos = [], tids = [], ext = [];
+    var R = { ok: true, hasText: false, summary: false, reprint: false, batchClosed: true, dup: false };
+    // الترتيب أوتوماتيك برقم الباتش (لو المستخدم محرّكش بإيده)
+    if (!s.pMan) {
+      var keyOf = function (p) { var x = p.ocr && p.ocr.r, l = x && (x.batchNos || [x.batchNo]), b = null; for (k = 0; l && k < l.length; k++) if (l[k] && (b === null || parseInt(l[k], 10) < b)) b = parseInt(l[k], 10); return b; };
+      var ks = [], allK = true;
+      for (i = 0; i < P.length; i++) { ks.push(keyOf(P[i])); if (ks[i] === null || isNaN(ks[i])) allK = false; }
+      if (allK) {
+        var idx = []; for (i = 0; i < P.length; i++) idx.push(i);
+        idx.sort(function (a, b) { return ks[a] - ks[b] || a - b; });
+        var moved = false; for (i = 0; i < idx.length; i++) if (idx[i] !== i) moved = true;
+        if (moved) {
+          var np = []; for (i = 0; i < idx.length; i++) np.push(P[idx[i]]);
+          s.parts = P = np; save();
+          mergeParts(s, 'الباتشات اترتبت برقم الباتش', true);
+        }
+      }
+    }
+    for (i = 0; i < P.length; i++) {
+      r = P[i].ocr && P[i].ocr.st === 'done' ? P[i].ocr.r : null;
+      n = partN(r);
+      var sl = partSlips(r);
+      if (!sl) { for (j = 0; j < n; j++) if (!(r && r.slips > 1 && r.missList && r.missList.length) || r.missList.indexOf(j + 1) >= 0) miss.push(off + j + 1); }
+      else for (j = 0; j < sl.length; j++) { cs.push(sl[j].c); ts.push(sl[j].t); }
+      if (r) {
+        R.hasText = R.hasText || !!r.hasText; R.summary = R.summary || !!r.summary; R.reprint = R.reprint || !!r.reprint;
+        if (r.hasText && !r.batchClosed && !r.summary) ext.push('باتش رقم ' + (i + 1) + ': لم يتم العثور على جملة "BATCH CLOSED SUCCESSFULLY" — اتأكد إنها إغلاق باتش صحيح');
+        if (r.dup) R.dup = true;
+        for (j = 0; j < n; j++) {
+          dates.push(r.dates && r.slips > 1 ? (r.dates[j] || null) : (r.date || null));
+          nos.push(r.batchNos && r.slips > 1 ? (r.batchNos[j] || null) : (r.batchNo || null));
+          tids.push(r.slips > 1 ? null : (r.tid || null));
+        }
+      } else for (j = 0; j < n; j++) { dates.push(null); nos.push(null); tids.push(null); }
+      off += n;
+    }
+    // نفس الباتش مرتين (نفس رقم الباتش ومن نفس الماكينة أو الماكينة مش مقرية)
+    for (i = 0; i < nos.length; i++) for (j = i + 1; j < nos.length; j++) if (nos[i] && nos[i] === nos[j] && tidDiff(tids[i], tids[j]) <= 1) R.dup = true;
+    // ماكينات مختلفة
+    var tl = [];
+    for (i = 0; i < tids.length; i++) if (tids[i]) { var nw = true; for (j = 0; j < tl.length; j++) if (tidDiff(tl[j], tids[i]) <= 1) nw = false; if (nw) tl.push(tids[i]); }
+    if (tl.length > 1) ext.push('الباتشات من ماكينات مختلفة (' + tl.join(' و ') + ') — اتأكد إنهم بتوع نفس الماكينة');
+    var d = null, same = true, dl = [];
+    for (i = 0; i < dates.length; i++) if (dates[i]) { if (d === null) d = dates[i]; else if (d !== dates[i]) same = false; if (dl.indexOf(dates[i]) < 0) dl.push(dates[i]); }
+    if (dl.length > 1) ext.push('الباتشات تواريخها مختلفة (' + dl.join(' و ') + ')');
+    R.slips = off; R.dates = dates; R.batchNos = nos; R.date = same ? d : null; R.extraW = ext;
+    if (miss.length) { R.count = null; R.total = null; R.missing = miss.length; R.missList = miss; R.parts = cs.length; }
+    else {
+      var c = 0, t = 0, bad = false;
+      for (i = 0; i < cs.length; i++) { var ci = parseInt(cs[i], 10), ti = cents2(ts[i]); if (isNaN(ci) || ti === null) bad = true; else { c += ci; t += ti; } }
+      if (bad) { R.count = null; R.total = null; R.missing = 1; R.missList = []; for (i = 0; i < off; i++) R.missList.push(i + 1); R.missing = off; }
+      else {
+        R.count = String(c); R.total = fix2c(t); R.parts = cs.length; R.missing = 0;
+        R.detail = cs.length > 1 ? 'العدد ' + cs.join(' + ') + ' - الإجمالي ' + ts.join(' + ') : '';
+      }
+    }
+    s.ocr = { st: 'run' };
+    applyOcr(s, R);
+  }
+  // شريط الباتشات تحت الصورة (بيظهر بس لو في باتشين أو أكتر)
+  function renderParts(s, noLay) {
+    var el = $('bparts'); if (!el) return;
+    var lay = !noLay && V.screen === 'batch' && s && s.batch && s.batch.pos;
+    if (!s || !s.parts || s.parts.length < 2) {
+      if (el.style.display === 'block') { el.style.display = 'none'; el.innerHTML = ''; if (lay) { layoutStage('bstage', 'bfoot'); layoutBatch(); } }
+      return;
+    }
+    var h = '', i, p, r, no, v, cl;
+    for (i = 0; i < s.parts.length; i++) {
+      p = s.parts[i]; r = p.ocr && p.ocr.r;
+      no = r ? (r.slips > 1 && r.batchNos ? r.batchNos.join('+').replace(/null/g, '؟') : (r.batchNo || '')) : '';
+      if (p.ocr && p.ocr.st === 'run') { v = 'بيقرا...'; cl = 'bv wt'; }
+      else if (partSlips(r)) { v = digits(r.count) + ' • ' + digits(r.total) + ' ✓'; cl = 'bv'; }
+      else { v = 'مش واضحة — راجعها'; cl = 'bv no'; }
+      h += '<div class="bpc" onclick="partMenu(' + i + ')"><div class="bt" style="background-image:url(' + RU('w/' + p.t) + ')"></div>' +
+        '<div class="bn">باتش ' + (i + 1) + (no ? ' • ' + esc(no) : '') + '</div><div class="' + cl + '">' + esc(v) + '</div></div>';
+    }
+    h += '<div class="bpc addc" onclick="addBatch()">&#65291;<br>باتش تاني</div>';
+    el.innerHTML = h;
+    if (el.style.display !== 'block') { el.style.display = 'block'; if (lay) { layoutStage('bstage', 'bfoot'); layoutBatch(); } }
+    else if (el.scrollWidth > el.clientWidth && V.pScroll !== s.parts.length) { V.pScroll = s.parts.length; el.scrollLeft = -el.scrollWidth; } // RTL: آخر باتش يبان
+  }
+  function partMenu(i) {
+    var s = cur(); if (!s || !s.parts || !s.parts[i]) return;
+    V.pp = i;
+    var n = s.parts.length, h = '<div class="hd"></div><div class="tt">باتش رقم ' + (i + 1) + ' من ' + n + '</div>';
+    h += '<div class="o" onclick="ptDo(\'cam\')">صوّر تاني</div>';
+    h += '<div class="o" onclick="ptDo(\'gal\')">بدّل من المعرض</div>';
+    h += '<div class="o" onclick="ptDo(\'edit\')">تعديل (قص وفلتر)</div>';
+    if (i > 0) h += '<div class="o" onclick="ptDo(\'up\')">حرّكه قبل (يبقى باتش ' + i + ')</div>';
+    if (i < n - 1) h += '<div class="o" onclick="ptDo(\'down\')">حرّكه بعد (يبقى باتش ' + (i + 2) + ')</div>';
+    h += '<div class="o red" onclick="ptDo(\'del\')">شيل</div>';
+    $('psheetP').innerHTML = h;
+    $('psheet').style.display = 'block';
+  }
+  function ptDo(w) {
+    var s = cur(), i = V.pp, p, t;
+    pgClose();
+    if (!s || !s.parts || !(p = s.parts[i])) return;
+    saveFields();
+    if (w === 'up' || w === 'down') {
+      var j = w === 'up' ? i - 1 : i + 1;
+      t = s.parts[i]; s.parts[i] = s.parts[j]; s.parts[j] = t;
+      s.pMan = true; s.sent = false;
+      ocrReset(s); save();
+      mergeParts(s, 'اتنقل لباتش رقم ' + (j + 1));
+      partsRecalc(s);
+      return;
+    }
+    if (w === 'del') {
+      ask('تشيل باتش رقم ' + (i + 1) + '؟<br><small>الصورة بتتحفظ في الأرشيف</small>', 'شيله', 'لا', function (y) {
+        if (!y) return;
+        var x = cur(); if (!x || !x.parts || x.parts[i] !== p) return;
+        archAdd(x, p, 'batch', 'del');
+        x.parts.splice(i, 1);
+        if (x.parts.length < 2) { partsToOne(x); toast('باتش واحد فاضل'); return; }
+        x.sent = false; ocrReset(x); save();
+        mergeParts(x, 'الباتش اتشال');
+        partsRecalc(x);
+      });
+      return;
+    }
+    if (w === 'edit') {
+      if (!A || !A.reopen) { toast('التعديل محتاج آخر نسخة من التطبيق'); return; }
+      var hasO = !!(p.o && (!A.exists || A.exists(p.o)));
+      if (!hasO) { toast('الصورة دي مفيهاش أصل — صوّرها تاني'); return; }
+      S.flow = { stage: 'await', sid: S.cur, tg: 'part', edit: i, q: p.q, o: true, rot: p.r || 0, fl: p.fl || S.filter.batch, direct: false,
+        a: p.a || 0, c: p.c || 0, b: p.b || 0, s: p.s || 0 };
+      save();
+      busy('بيفتح الباتش...');
+      A.reopen(p.o);
+      return;
+    }
+    S.pickTg = 'part'; S.pickEd = i; save();
+    if (w === 'cam') shoot(); else pickGallery(false);
+  }
   function retakeBatch() {
+    var s = cur();
+    if (s && s.parts) { ask('تصوّر الباتش من الأول؟<br><small>صور الباتشات كلها (' + s.parts.length + ') هتروح الأرشيف لما تأكد الصورة الجديدة. علشان تبدّل باتش واحد دوس عليه تحت الصورة</small>', 'صوّر تاني', 'لا', function (y) { if (y) chooseSource(false); }); return; }
     ask('تصوّر الباتش من الأول؟<br><small>الصورة الحالية هتتشال لما تأكد الصورة الجديدة</small>', 'صوّر تاني', 'لا', function (y) { if (y) chooseSource(false); });
   }
   // ---------------- صورة السيستم (اختيارية) ----------------
@@ -4284,6 +4692,7 @@ function camFillStats(rgba, w, h, q) {
   function sendBatch() {
     var s = cur(); if (!s || !s.batch) return;
     saveFields();
+    if (s.parts && s.batch.stale) { mergeParts(s, 'الصورة المجمعة اتعملت ✓ دوس إرسال تاني'); return; } // v7.5
     var f = { c: digits(s.fields.c), p: digits(s.fields.p), l: digits(s.fields.l), t: digits(s.fields.t) };
     // الإجباري بس: عدد المعاملات والإجمالي
     if (!f.c || !f.t) {
@@ -5068,7 +5477,7 @@ function camFillStats(rgba, w, h, q) {
     chooseSource: chooseSource, sheetPick: sheetPick, sheetCancel: sheetCancel, openMenu: openMenu, closeMenu: closeMenu, changeAccount: changeAccount, setupBack: setupBack,
     openSettings: openSettings, openLog: openLogFrom, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ,
     setTrim: setTrim, adjToggle: adjToggle, adjZero: adjZero, adjReset: adjReset, adjTxt: adjTxt, openArch: openArch, archView: archView, archRestore: archRestore,
-    archDel: archDel, archClear: archClear, archGo: archGo };
+    archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;
   for (k in G) if (G.hasOwnProperty(k)) window[k] = G[k];
