@@ -784,6 +784,46 @@ jobs:
                       });
                   }
 
+                  /** v7.5 «ضيف باتش»: يحط صور الباتشات جنب بعض في صورة واحدة. النتيجة في onMerged. */
+                  @JavascriptInterface
+                  public void mergeBatch(final String json) {
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() {
+                              JSONObject o = new JSONObject();
+                              try {
+                                  JSONObject a = new JSONObject(json);
+                                  JSONArray fs = a.getJSONArray("files");
+                                  File[] imgs = new File[fs.length()];
+                                  for (int i = 0; i < imgs.length; i++) {
+                                      String nm = fs.getString(i);
+                                      if (!safeName(nm)) throw new Exception("name");
+                                      imgs[i] = new File(workDir(), nm);
+                                      if (!imgs[i].exists()) throw new Exception("missing " + (i + 1));
+                                  }
+                                  String name = "batchm_" + System.currentTimeMillis() + ".jpg";
+                                  File out = new File(workDir(), name), th = new File(workDir(), name.replace(".jpg", "_t.jpg"));
+                                  // الذاكرة: الصورة المجمعة متعديش ~40% من ذاكرة التطبيق (الموبايلات الضعيفة) ولا 16.7 ميجا بكسل
+                                  double mem = Runtime.getRuntime().maxMemory() * 0.4 / 4.0;
+                                  double maxPix = Math.min(16777216.0, mem);
+                                  // أقصى ضلع: الخفيفة 1600 زي باقي الصور، العادية 4096 (3 باتشات جنب بعض من غير ما الكتابة تصغر قوي)
+                                  double side = light() ? LIGHT_SIDE : 4096;
+                                  int[] wh = Img.mergeBatch(imgs, out, th, a.optDouble("band", 0), a.optBoolean("top", false), maxPix, side, jpegQ());
+                                  if (wh == null) throw new Exception("merge");
+                                  o.put("ok", true);
+                                  o.put("file", name);
+                                  o.put("thumb", th.getName());
+                                  o.put("w", wh[0]);
+                                  o.put("h", wh[1]);
+                                  o.put("seq", a.optInt("seq", 0));
+                              } catch (Throwable t) {
+                                  try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                              }
+                              call("onMerged", o);
+                          }
+                      });
+                  }
+
                   @JavascriptInterface
                   public void buildPdf(final String json) {
                       worker.execute(new Runnable() {
@@ -1795,7 +1835,10 @@ jobs:
                   for (Map.Entry<String, Integer> e : gc.entrySet()) {
                       int v = Integer.parseInt(e.getKey()); Integer o = gv.get(v); gv.put(v, (o == null ? 0 : o) + e.getValue());
                   }
-                  if (cntOk && res.tStr == 2) { res.count = String.valueOf(cardCnt); res.cStr = 2; }
+                  // v7.4.1: لو العدد اللي تحت GRAND TOTALS اتقرا مرتين ومختلف عن مجموع أعداد الكروت (زي 051 اتقرت 081) → القراية التانية تحسم
+                  boolean gClash = cntOk && gm != null && gm.intValue() != cardCnt && !gv.containsKey(cardCnt);
+                  if (gClash) { res.count = String.valueOf(gm); res.cStr = 1; }
+                  else if (cntOk && res.tStr == 2) { res.count = String.valueOf(cardCnt); res.cStr = 2; }
                   else if (cntOk && gv.containsKey(cardCnt)) { res.count = String.valueOf(cardCnt); res.cStr = 2; }
                   else if (gm != null) { res.count = String.valueOf(gm); res.cStr = freq(gv, gm) >= 2 ? 1 : 0; }
                   return res;
@@ -2711,6 +2754,91 @@ jobs:
                   float a = ref.getHeight() / (float) ref.getWidth();
                   ref.recycle();
                   return a;
+              }
+
+              /**
+               * v7.5 «ضيف باتش»: كذا صورة باتش جنب بعض في صورة واحدة — نفس الطول، فاصل أبيض، أكتر من 3 → صف تاني.
+               * band = مكان ورقة البيانات (نسبة من العرض) تحت أو فوق. نفس الحساب بالظبط في الموقع (web shim mergeLayout).
+               * returns {w, h} أو null.
+               */
+              static int[] mergeLayoutSize(int[] ws, int[] hs, double band, double maxPix, double maxSide, int[] outX, int[] outY, int[] outW, int[] outH, boolean top) {
+                  int n = ws.length;
+                  if (n < 1) return null;
+                  double H = hs[0];
+                  for (int i = 1; i < n; i++) H = Math.min(H, hs[i]);
+                  int per = n <= 3 ? n : Math.min(3, (n + 1) / 2);
+                  int rows = (n + per - 1) / per;
+                  double gap = Math.max(8, Math.round(H * 0.025));
+                  double[] sw = new double[n];
+                  double W = 0;
+                  for (int r = 0; r < rows; r++) {
+                      double rw = gap;
+                      for (int i = r * per; i < Math.min(n, (r + 1) * per); i++) { sw[i] = ws[i] * H / hs[i]; rw += sw[i] + gap; }
+                      W = Math.max(W, rw);
+                  }
+                  double bd = band > 0 ? Math.ceil(band * W) + gap : 0;
+                  double Ht = rows * H + gap * (rows + 1) + bd;
+                  double k = Math.min(1.0, Math.min(Math.sqrt(maxPix / (W * Ht)), maxSide / Math.max(W, Ht)));
+                  int Hs = Math.max(1, (int) Math.round(H * k)), g = Math.max(4, (int) Math.round(gap * k));
+                  int[] wi = new int[n];
+                  int Wt = 0;
+                  for (int r = 0; r < rows; r++) {
+                      int rw = g;
+                      for (int i = r * per; i < Math.min(n, (r + 1) * per); i++) { wi[i] = Math.max(1, (int) Math.round(sw[i] * k)); rw += wi[i] + g; }
+                      Wt = Math.max(Wt, rw);
+                  }
+                  int b2 = band > 0 ? (int) Math.ceil(band * Wt) + g : 0;
+                  int Hh = rows * Hs + g * (rows + 1) + b2;
+                  for (int r = 0; r < rows; r++) {
+                      int rw = g;
+                      for (int i = r * per; i < Math.min(n, (r + 1) * per); i++) rw += wi[i] + g;
+                      int x = (Wt - rw) / 2 + g, y = (top ? b2 : 0) + g + r * (Hs + g);
+                      for (int i = r * per; i < Math.min(n, (r + 1) * per); i++) {
+                          outX[i] = x; outY[i] = y; outW[i] = wi[i]; outH[i] = Hs;
+                          x += wi[i] + g;
+                      }
+                  }
+                  return new int[]{Wt, Hh};
+              }
+
+              static int[] mergeBatch(File[] src, File out, File thumb, double band, boolean top, double maxPix, double maxSide, int q) {
+                  int n = src.length;
+                  int[] ws = new int[n], hs = new int[n];
+                  for (int i = 0; i < n; i++) {
+                      int[] z = size(src[i]);
+                      if (z[0] <= 0 || z[1] <= 0) return null;
+                      ws[i] = z[0]; hs[i] = z[1];
+                  }
+                  for (int tries = 0; tries < 4; tries++) {
+                      int[] X = new int[n], Y = new int[n], WW = new int[n], HH = new int[n];
+                      int[] wh = mergeLayoutSize(ws, hs, band, maxPix, maxSide, X, Y, WW, HH, top);
+                      if (wh == null) return null;
+                      Bitmap c = null;
+                      try {
+                          c = Bitmap.createBitmap(wh[0], wh[1], Bitmap.Config.ARGB_8888);
+                          Canvas cv = new Canvas(c);
+                          cv.drawColor(Color.WHITE);
+                          Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+                          for (int i = 0; i < n; i++) {
+                              Bitmap b = decode(src[i], Math.max(WW[i], HH[i]) + 2, false);
+                              if (b == null) { c.recycle(); return null; }
+                              cv.drawBitmap(b, null, new RectF(X[i], Y[i], X[i] + WW[i], Y[i] + HH[i]), p);
+                              b.recycle();
+                          }
+                          if (!saveJpeg(c, out, q)) { c.recycle(); return null; }
+                          float k = Math.min(1f, 260f / Math.max(wh[0], wh[1]));
+                          Bitmap t = Bitmap.createScaledBitmap(c, Math.max(1, Math.round(wh[0] * k)), Math.max(1, Math.round(wh[1] * k)), true);
+                          saveJpeg(t, thumb, 75);
+                          if (t != c) t.recycle();
+                          c.recycle();
+                          return wh;
+                      } catch (OutOfMemoryError e) {
+                          if (c != null) c.recycle();
+                          System.gc();
+                          maxPix = maxPix / 2;
+                      }
+                  }
+                  return null;
               }
 
               /** الباتش + الورقة فوق الصورة في مكانها (cx, cy, s نسب من عرض الصورة زي TagPos في A2R). */
