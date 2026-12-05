@@ -198,7 +198,7 @@ jobs:
           import android.webkit.WebViewClient;
           import android.widget.Toast;
 
-          import org.json.JSONArray;
+          import JSONArray;
           import org.json.JSONObject;
 
           import java.io.ByteArrayInputStream;
@@ -216,8 +216,7 @@ jobs:
           public class MainActivity extends Activity {
               private static final int REQ_CAM = 11;
               private static final int REQ_GAL = 12;
-              private static final int MAX_SIDE = 2400;   // (قبل v7.2) — دلوقتي بيستعمل بس لو الذاكرة مكفتش
-              private static final int ORIG_SIDE = 8192;  // v7.2: الصورة بمقاسها الأصلي (الحد ده للأمان بس)
+              private static final int MAX_SIDE = 2400;   // أقصى ضلع لصورة الكاميرا بعد التجهيز
               private static final int LIGHT_SIDE = 1600; // جودة «خفيفة» للموبايلات الضعيفة
               private static final int SMALL_SIDE = 1000; // نسخة المعاينة والتحديد التلقائي
               private static final String HOST = "a2r.local";
@@ -248,7 +247,7 @@ jobs:
 
               /** «خفيفة» من الإعدادات: صور أصغر عشان الموبايلات الضعيفة (بيتحفظ في التليفون فبيفضل بعد ما الكاميرا تقفل التطبيق). */
               private boolean light() { return getSharedPreferences("cam", MODE_PRIVATE).getBoolean("light", false); }
-              private int maxSide() { return light() ? LIGHT_SIDE : ORIG_SIDE; }
+              private int maxSide() { return light() ? LIGHT_SIDE : MAX_SIDE; }
               private int jpegQ() { return light() ? 85 : 92; }
 
               private File photoFile() { return new File(getCacheDir(), "photo.jpg"); }
@@ -391,11 +390,7 @@ jobs:
                           float w = Float.parseFloat(u.getQueryParameter("w"));
                           float ts = 1f;
                           try { String sq = u.getQueryParameter("s"); if (sq != null) ts = Math.max(1f, Math.min(3f, Float.parseFloat(sq))); } catch (Exception e) { ts = 1f; }
-                          String pgl = u.getQueryParameter("pg"); // v7.2: ورقة صفحة الـPDF (نفس اللي في الملف)
-                          Bitmap t = pgl != null
-                                  ? Img.tagAtWidth(Math.max(40f, Math.min(1600f, w)), nz(u.getQueryParameter("n")),
-                                  nz(u.getQueryParameter("u")), nz(u.getQueryParameter("d")), false, pgl)
-                                  : Img.tagAtWidth(Math.max(40f, Math.min(1600f, w)), nz(u.getQueryParameter("n")),
+                          Bitmap t = Img.tagAtWidth(Math.max(40f, Math.min(1600f, w)), nz(u.getQueryParameter("n")),
                                   nz(u.getQueryParameter("u")), nz(u.getQueryParameter("d")), true, null, ts);
                           ByteArrayOutputStream bo = new ByteArrayOutputStream();
                           t.compress(Bitmap.CompressFormat.PNG, 100, bo);
@@ -682,27 +677,19 @@ jobs:
                                   float[] q = quadOf(a.getJSONArray("quad"));
                                   int ms = maxSide();
                                   int maxSide = prev ? 900 : ms;
+                                  src = Img.decode(prev ? smallFile() : photoFile(), prev ? SMALL_SIDE : ms, false);
                                   if (reSrc.length() > 0 && !safeName(reSrc)) throw new Exception("name");
-                                  // v7.2: المقاس الأصلي — ولو الذاكرة مكفتش (OutOfMemory) نعيد بنص المقاس (لحد 3 مرات)
-                                  String used = null;
-                                  int side = maxSide;
-                                  for (int att = 0; ; att++) {
-                                      try {
-                                          src = Img.decode(prev && att == 0 ? smallFile() : photoFile(), prev && att == 0 ? SMALL_SIDE : side, false);
-                                          if (src == null) throw new Exception("decode");
-                                          out = Img.warp(src, q, side, angle);
-                                          src.recycle(); src = null;
-                                          out = Img.rot90(out, rot);
-                                          used = Img.enhance(out, filter, a.optDouble("c", 0), a.optDouble("b", 0), a.optDouble("s", 0));
-                                          break;
-                                      } catch (OutOfMemoryError e) {
-                                          if (src != null) { src.recycle(); src = null; }
-                                          if (out != null) { out.recycle(); out = null; }
-                                          System.gc();
-                                          if (att >= 2) throw e;
-                                          side = Math.max(600, Math.min(side, prev ? 900 : MAX_SIDE * 2) / 2);
-                                      }
+                                  if (src == null) throw new Exception("decode");
+                                  try {
+                                      out = Img.warp(src, q, maxSide, angle);
+                                  } catch (OutOfMemoryError e) {
+                                      src.recycle(); src = null; System.gc();
+                                      src = Img.decode(photoFile(), ms / 2, false);
+                                      out = Img.warp(src, q, ms / 2, angle);
                                   }
+                                  src.recycle(); src = null;
+                                  out = Img.rot90(out, rot);
+                                  String used = Img.enhance(out, filter, a.optDouble("c", 0), a.optDouble("b", 0), a.optDouble("s", 0));
                                   o.put("used", used);
                                   if (a.optBoolean("trim", false) && Flt.isClean(used)) out = Img.trim(out);
                                   File f;
@@ -817,65 +804,16 @@ jobs:
                                   File dir = new File(saveDir(), "pdfs/" + System.currentTimeMillis());
                                   dir.mkdirs();
                                   File out = new File(dir, outName);
-                                  // v7.2: «نسخة أصغر» اختياري بس (الأصل هو الافتراضي ومبيتغيرش)
-                                  boolean compact = a.optBoolean("compact", false);
-                                  File[] use = imgs;
-                                  File tmpDir = null;
-                                  if (compact) {
-                                      tmpDir = new File(getCacheDir(), "cpdf_" + System.currentTimeMillis());
-                                      tmpDir.mkdirs();
-                                      use = new File[imgs.length];
-                                      for (int i = 0; i < imgs.length; i++) use[i] = Img.compactCopy(imgs[i], new File(tmpDir, "c" + i + ".jpg"));
-                                  }
-                                  boolean okPdf = Pdf.build(use, out, a.getString("name"), a.getString("unit"), a.getString("date"));
-                                  if (tmpDir != null) { File[] l = tmpDir.listFiles(); if (l != null) for (File x : l) x.delete(); tmpDir.delete(); }
-                                  if (!okPdf) throw new Exception("pdf");
+                                  if (!Pdf.build(imgs, out, a.getString("name"), a.getString("unit"), a.getString("date")))
+                                      throw new Exception("pdf");
                                   scan(out);
                                   o.put("ok", true);
                                   o.put("path", out.getAbsolutePath());
                                   o.put("size", out.length());
-                                  o.put("compact", compact);
                               } catch (Throwable t) {
                                   try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
                               }
                               call("onPdf", o);
-                          }
-                      });
-                  }
-
-                  /** v7.2: «مشاركة صور» — كل إيصال صورة JPG بنفس شكل صفحة الـPDF (الورقة + رقم الصفحة فوق). */
-                  @JavascriptInterface
-                  public void composeReceipts(final String json) {
-                      worker.execute(new Runnable() {
-                          @Override
-                          public void run() {
-                              JSONObject o = new JSONObject();
-                              try {
-                                  JSONObject a = new JSONObject(json);
-                                  JSONArray fs = a.getJSONArray("files");
-                                  int n = fs.length();
-                                  String base = a.optString("base", "receipts").replaceAll("[\\\\/:*?\"<>|]", " ").trim();
-                                  if (base.length() == 0) base = "receipts";
-                                  File dir = new File(saveDir(), "imgs/" + System.currentTimeMillis());
-                                  dir.mkdirs();
-                                  JSONArray ps = new JSONArray();
-                                  for (int i = 0; i < n; i++) {
-                                      String nm = fs.getString(i);
-                                      if (!safeName(nm)) throw new Exception("name");
-                                      File src = new File(workDir(), nm);
-                                      if (!src.exists()) throw new Exception("missing " + (i + 1));
-                                      File out = new File(dir, base + "_" + (i + 1) + ".jpg");
-                                      if (!Img.receiptPage(src, out, a.getString("name"), a.getString("unit"), a.getString("date"), (i + 1) + " / " + n, jpegQ()))
-                                          throw new Exception("img " + (i + 1));
-                                      scan(out);
-                                      ps.put(out.getAbsolutePath());
-                                  }
-                                  o.put("ok", true);
-                                  o.put("paths", ps);
-                              } catch (Throwable t) {
-                                  try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
-                              }
-                              call("onReceiptImgs", o);
                           }
                       });
                   }
@@ -1047,6 +985,26 @@ jobs:
                                       o.put("reprint", r.reprint);
                                       o.put("batchClosed", r.batchClosed);
                                       if (r.date != null) o.put("date", r.date);
+                                      // v7.4: أكتر من ورقة في صورة واحدة
+                                      o.put("slips", r.slips);
+                                      if (r.batchNo != null) o.put("batchNo", r.batchNo);
+                                      if (r.tid != null) o.put("tid", r.tid);
+                                      o.put("dup", r.dup);
+                                      if (r.dates != null) {
+                                          JSONArray da = new JSONArray();
+                                          for (String d : r.dates) da.put(d == null ? JSONObject.NULL : d);
+                                          o.put("dates", da);
+                                      }
+                                      if (r.batchNos != null) {
+                                          JSONArray bn = new JSONArray();
+                                          for (String b : r.batchNos) bn.put(b == null ? JSONObject.NULL : b);
+                                          o.put("batchNos", bn);
+                                      }
+                                      if (r.missList != null) {
+                                          JSONArray ml = new JSONArray();
+                                          for (Integer m : r.missList) ml.put(m);
+                                          o.put("missList", ml);
+                                      }
                                   }
                               } catch (Exception e) { /* ignore */ }
                               android.util.Log.i("A2R-OCR", "result " + o);
@@ -1157,7 +1115,7 @@ jobs:
               /** صورة الورقة رمادي (بايت لكل بكسل)، عرض الورقة حوالي 1000 بكسل. */
               static final class Gray { byte[] px; int w, h; }
 
-              private static Gray loadGray(File f) {
+              private static Bitmap decodeSampled(File f) {
                   BitmapFactory.Options o = new BitmapFactory.Options();
                   o.inJustDecodeBounds = true;
                   BitmapFactory.decodeFile(f.getAbsolutePath(), o);
@@ -1174,7 +1132,28 @@ jobs:
                           b = BitmapFactory.decodeFile(f.getAbsolutePath(), o2);
                       } catch (OutOfMemoryError e) { System.gc(); sample *= 2; }
                   }
+                  return b;
+              }
+
+              private static Gray loadGray(File f) {
+                  Bitmap b = decodeSampled(f);
                   if (b == null) return null;
+                  return grayOf(b);
+              }
+
+              /** v7.4: عمود ورقة واحدة (x0f/x1f من عرض الصورة) بيتقص من الصورة الأصلية بدقتها الكاملة. */
+              private static Gray loadGrayRegion(File f, float x0f, float x1f) {
+                  Bitmap b = decodeSampled(f);
+                  if (b == null) return null;
+                  int sx = Math.max(0, (int) Math.floor(b.getWidth() * x0f));
+                  int cw = Math.max(1, Math.min(b.getWidth(), (int) Math.ceil(b.getWidth() * x1f)) - sx);
+                  Bitmap c = null;
+                  try { c = Bitmap.createBitmap(b, sx, 0, cw, b.getHeight()); } catch (Throwable t) { b.recycle(); return null; }
+                  b.recycle();
+                  return grayOf(c);
+              }
+
+              private static Gray grayOf(Bitmap b) {
                   int w0 = b.getWidth(), h0 = b.getHeight();
                   byte[] g0 = new byte[w0 * h0];
                   int[] row = new int[w0];
@@ -1244,11 +1223,17 @@ jobs:
                   return out;
               }
 
-              private static List<BatchParser.Line> recognize(TessBaseAPI api, byte[] px, int w, int h, int psm) {
+              /** نتيجة قراية واحدة: السطور + الكلمات (الكلمات للفصل بين الأوراق جنب بعض). */
+              static final class Rec {
+                  List<BatchParser.Line> lines = new ArrayList<BatchParser.Line>();
+                  List<BatchParser.Word> words = new ArrayList<BatchParser.Word>();
+              }
+
+              private static Rec recognize(TessBaseAPI api, byte[] px, int w, int h, int psm) {
                   api.setPageSegMode(psm);
                   api.setImage(px, w, h, 1, w);
                   api.getUTF8Text(); // بيشغّل القراية
-                  List<BatchParser.Line> out = new ArrayList<BatchParser.Line>();
+                  Rec out = new Rec();
                   ResultIterator it = api.getResultIterator();
                   if (it == null) return out;
                   try {
@@ -1259,10 +1244,30 @@ jobs:
                           if (t == null || rc == null) continue;
                           t = t.replace('\n', ' ').trim();
                           if (t.length() == 0) continue;
-                          out.add(new BatchParser.Line(t, rc.left, rc.top, rc.right, rc.bottom));
+                          out.lines.add(new BatchParser.Line(t, rc.left, rc.top, rc.right, rc.bottom));
                       } while (it.next(TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE));
                   } finally {
                       it.delete();
+                  }
+                  // الكلمات (بثقتها) — Tesseract بيلزق سطور الورقتين في سطر واحد، بس الكلمة عمرها ما بتعدّي من ورقة للتانية
+                  ResultIterator wit = api.getResultIterator();
+                  if (wit != null) {
+                      try {
+                          wit.begin();
+                          do {
+                              String t = wit.getUTF8Text(TessBaseAPI.PageIteratorLevel.RIL_WORD);
+                              Rect rc = wit.getBoundingRect(TessBaseAPI.PageIteratorLevel.RIL_WORD);
+                              if (t == null || rc == null) continue;
+                              t = t.trim();
+                              if (t.length() == 0) continue;
+                              float cf = 0;
+                              try { cf = wit.confidence(TessBaseAPI.PageIteratorLevel.RIL_WORD); } catch (Throwable ignored) {}
+                              out.words.add(new BatchParser.Word(t, rc.left, rc.top, rc.right, rc.bottom, cf));
+                          } while (wit.next(TessBaseAPI.PageIteratorLevel.RIL_WORD));
+                      } catch (Throwable ignored) {
+                      } finally {
+                          wit.delete();
+                      }
                   }
                   return out;
               }
@@ -1274,9 +1279,98 @@ jobs:
                   if (a != null) try { a.stop(); } catch (Throwable t) { /* ignore */ }
               }
 
+              /** قراية ورقة (أو الصورة كلها): قرايتين زي زمان + تأكيد التاريخ + رقم الباتش. */
+              static final class GH {
+                  BatchParser.Result a, b, r;
+                  List<BatchParser.Word> words = new ArrayList<BatchParser.Word>();
+                  List<String> rows = new ArrayList<String>();
+                  List<float[]> cols = new ArrayList<float[]>();
+                  String date;
+                  boolean dead = false;
+              }
+
+              private static GH readGray(TessBaseAPI api, Gray g, long until, int my, boolean findCols) {
+                  GH o = new GH();
+                  byte[] bw = threshold(g.px, g.w, g.h);
+                  Rec la = recognize(api, bw, g.w, g.h, TessBaseAPI.PageSegMode.PSM_SINGLE_COLUMN);
+                  o.words = la.words;
+                  o.a = BatchParser.read(la.lines);
+                  o.rows = BatchParser.rowsOf(la.lines);
+                  if (findCols) {
+                      o.cols = BatchParser.columns(la.words, g.w, g.h);
+                      if (o.cols.size() >= 2) return o; // كل ورقة هتتقرا لوحدها
+                  }
+                  boolean sure = o.a.count != null && o.a.cStr >= 2 && o.a.total != null && o.a.tStr >= 2;
+                  if (!sure && my == seq && System.currentTimeMillis() < until) {
+                      try {
+                          Rec l2 = recognize(api, g.px, g.w, g.h, TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
+                          o.b = BatchParser.read(l2.lines);
+                          o.rows.addAll(BatchParser.rowsOf(l2.lines));
+                          Log.i(TAG, "pass2 c=" + o.b.count + "/" + o.b.cStr + " t=" + o.b.total + "/" + o.b.tStr);
+                      } catch (Throwable t) {
+                          o.dead = true; // القراية التانية فشلت (غالبًا خلص الوقت) — الأولى كفاية
+                      }
+                  }
+                  if (o.cols.size() >= 2) return o;
+                  List<String> reads = BatchParser.dateReads(o.rows);
+                  o.date = BatchParser.sureDate(reads);
+                  if (o.date == null && !reads.isEmpty() && !o.dead && my == seq && System.currentTimeMillis() < until) {
+                      try {
+                          List<String> r2 = dateLine(api, g, la.lines);
+                          List<String> all = new ArrayList<String>(reads);
+                          all.addAll(r2);
+                          o.date = BatchParser.sureDate(all);
+                      } catch (Throwable ignored) { /* التاريخ يفضل مش متأكد */ }
+                  }
+                  BatchParser.Result a = o.a, b = o.b;
+                  BatchParser.Result r = b == null ? BatchParser.single(a) : BatchParser.combine(a, b);
+                  BatchParser.Result m = a.hasText ? a : (b != null && b.hasText ? b : a);
+                  r.hasText = m.hasText; r.summary = m.summary || (b != null && b.summary);
+                  r.reprint = m.reprint || (b != null && b.reprint);
+                  r.batchClosed = a.batchClosed || (b != null && b.batchClosed);
+                  // v7.4: التاريخ بيتكتب بس لو اتقرا مرتين (قراية واحدة غلط زي 05 ← 08 متطلعش تنبيه)
+                  r.date = o.date;
+                  r.batchNo = BatchParser.batchNo(o.rows); r.tid = BatchParser.tidOf(o.rows);
+                  o.r = r;
+                  return o;
+              }
+
+              /** سطر التاريخ لوحده بتكبير ×2 (PSM 7) — تأكيد لما التاريخ يتقرا مرة واحدة بس. */
+              private static List<String> dateLine(TessBaseAPI api, Gray g, List<BatchParser.Line> lines) {
+                  BatchParser.Line ln = null;
+                  for (BatchParser.Line l : lines) if (!BatchParser.dateReads(java.util.Collections.singletonList(l.text)).isEmpty()) { ln = l; break; }
+                  List<String> out = new ArrayList<String>();
+                  if (ln == null) return out;
+                  int ph = Math.max(4, (int) Math.round((ln.b - ln.t) * 0.5f));
+                  int x0 = Math.max(0, (int) Math.floor(ln.l - ph)), y0 = Math.max(0, (int) Math.floor(ln.t - ph));
+                  int x1 = Math.min(g.w, (int) Math.ceil(ln.r + ph)), y1 = Math.min(g.h, (int) Math.ceil(ln.b + ph));
+                  int cw = x1 - x0, ch = y1 - y0;
+                  if (cw < 8 || ch < 4) return out;
+                  int k = 2, w = cw * k, h = ch * k;
+                  byte[] px = new byte[w * h];
+                  for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+                      px[y * w + x] = g.px[(y0 + y / k) * g.w + x0 + x / k];
+                  Rec r = recognize(api, px, w, h, TessBaseAPI.PageSegMode.PSM_SINGLE_LINE);
+                  for (BatchParser.Line l : r.lines) out.add(l.text);
+                  return BatchParser.dateReads(out);
+              }
+
+              /** v7.4: كل ورقة لوحدها، والجمع زي A2R (sumBatchSheets). */
+              private static List<BatchParser.Result> readSlips(TessBaseAPI api, File file, int gw, List<float[]> cols, long until, int my) throws Exception {
+                  List<BatchParser.Result> res = new ArrayList<BatchParser.Result>();
+                  for (float[] c : cols) {
+                      if (my != seq) throw new Exception("cancelled");
+                      Gray g = loadGrayRegion(file, c[0] / gw, c[1] / gw);
+                      if (g == null) throw new Exception("decode");
+                      res.add(readGray(api, g, until, my, false).r);
+                  }
+                  return res;
+              }
+
               static void read(final Context ctx, final File file, final Done cb) {
                   final int my = ++seq;
                   final long t0 = System.currentTimeMillis();
+                  final long until = t0 + TIMEOUT_MS;
                   final TessBaseAPI[] holder = new TessBaseAPI[1];
                   // ساعة: لو القراية طولت نوقفها
                   final Thread watch = new Thread(new Runnable() {
@@ -1290,7 +1384,7 @@ jobs:
                       @Override public void run() {
                           if (my != seq) { cb.done(null, "cancelled", 0); return; }
                           if (disabled) { cb.done(null, "disabled", 0); return; }
-                          BatchParser.Result a = null, b = null;
+                          BatchParser.Result out = null;
                           TessBaseAPI api = null;
                           String err = null;
                           try {
@@ -1307,16 +1401,21 @@ jobs:
                               holder[0] = api; running = api;
                               watch.setDaemon(true);
                               watch.start();
-                              byte[] bw = threshold(g.px, g.w, g.h);
-                              // القراية الأولى: أبيض وأسود
-                              a = BatchParser.read(recognize(api, bw, g.w, g.h, TessBaseAPI.PageSegMode.PSM_SINGLE_COLUMN));
-                              bw = null;
-                              Log.i(TAG, "pass1 " + (System.currentTimeMillis() - t0) + "ms c=" + a.count + "/" + a.cStr + " t=" + a.total + "/" + a.tStr);
-                              boolean sure = a.count != null && a.cStr >= 2 && a.total != null && a.tStr >= 2;
-                              if (!sure && my == seq && System.currentTimeMillis() - t0 < TIMEOUT_MS) {
-                                  // القراية التانية: الصورة الرمادية زي ما هي
-                                  b = BatchParser.read(recognize(api, g.px, g.w, g.h, TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK));
-                                  Log.i(TAG, "pass2 " + (System.currentTimeMillis() - t0) + "ms c=" + b.count + "/" + b.cStr + " t=" + b.total + "/" + b.tStr);
+                              GH o = readGray(api, g, until, my, true);
+                              Log.i(TAG, "pass1 c=" + o.a.count + "/" + o.a.cStr + " t=" + o.a.total + "/" + o.a.tStr + " cols=" + o.cols.size());
+                              out = o.r;
+                              if (o.cols.size() >= 2 && my == seq) {
+                                  // ورقتين أو أكتر جنب بعض: القراية الكاملة مش نافعة (Tesseract بيلزق السطور) → كل ورقة لوحدها
+                                  try {
+                                      out = BatchParser.multi(readSlips(api, file, g.w, o.cols, until, my));
+                                      Log.i(TAG, "multi slips=" + out.slips + " c=" + out.count + " t=" + out.total);
+                                  } catch (Exception e) {
+                                      if ("cancelled".equals(e.getMessage())) throw e;
+                                      BatchParser.Result r = new BatchParser.Result(null, null);
+                                      r.slips = o.cols.size(); r.missing = o.cols.size();
+                                      r.hasText = o.a.hasText; r.batchClosed = o.a.batchClosed;
+                                      out = r;
+                                  }
                               }
                           } catch (Throwable t) {
                               err = String.valueOf(t);
@@ -1329,15 +1428,8 @@ jobs:
                           long ms = System.currentTimeMillis() - t0;
                           if (my != seq) { cb.done(null, "cancelled", ms); return; }
                           if (ms > TIMEOUT_MS + 2000) { cb.done(null, "timeout", ms); return; }
-                          if (a == null) { cb.done(null, err == null ? "empty" : err, ms); return; }
-                          BatchParser.Result r = b == null ? BatchParser.single(a) : BatchParser.combine(a, b);
-                          // التنبيهات من القراية الأولى (ولو مفيهاش نص كفاية، من التانية)
-                          BatchParser.Result m = a.hasText ? a : (b != null && b.hasText ? b : a);
-                          r.hasText = m.hasText; r.summary = m.summary || (b != null && b.summary);
-                          r.reprint = m.reprint || (b != null && b.reprint);
-                          r.batchClosed = a.batchClosed || (b != null && b.batchClosed);
-                          r.date = m.date != null ? m.date : (b != null ? b.date : null);
-                          cb.done(r, err, ms);
+                          if (out == null) { cb.done(null, err == null ? "empty" : err, ms); return; }
+                          cb.done(out, err, ms);
                       }
                   });
               }
@@ -1378,10 +1470,25 @@ jobs:
                   float h() { return b - t; }
               }
 
+              /** كلمة من الـ OCR بثقتها (للفصل بين الأوراق جنب بعض). */
+              public static final class Word {
+                  public final String text;
+                  public final float l, t, r, b, conf;
+                  public Word(String text, float l, float t, float r, float b, float conf) {
+                      this.text = text; this.l = l; this.t = t; this.r = r; this.b = b; this.conf = conf;
+                  }
+              }
+
               /** نتيجة القراية. null = متقراش (الخانة تفضل فاضية). */
               public static final class Result {
                   public String count, total;
                   public int parts = 1, missing = 0;
+                  // v7.4: أكتر من ورقة في صورة واحدة
+                  public String batchNo, tid;
+                  public int slips = 1;
+                  public List<String> dates, batchNos;
+                  public boolean dup = false;
+                  public List<Integer> missList;
                   /** قوة القراية: 2 متأكدة (مجموع الكروت = الإجمالي)، 1 اتقرت في سطرين، 0 مرة واحدة، -1 مفيش */
                   public int cStr = -1, tStr = -1;
                   public String detail = "";
@@ -1541,21 +1648,29 @@ jobs:
                   }
                   Matcher pm = PAREN.matcher(rn);
                   boolean any = false;
+                  List<String> parenVals = new ArrayList<String>();
                   while (pm.find()) {
                       String tok = pm.group(1).trim();
                       if (!WHOLE_COUNT.matcher(tok).matches()) continue; // زبالة بين أقواس = تتساب
                       any = true;
-                      inc(counts, tok.replaceAll("[Oo]", "0").replaceAll("[Il]", "1"));
+                      tok = tok.replaceAll("[Oo]", "0").replaceAll("[Il]", "1");
+                      parenVals.add(tok);
+                      inc(counts, tok);
                   }
                   // Tesseract ساعات بيشيل الأقواس: «Sale 057 18,957.49» — العدد هو الرقم قبل المبلغ
-                  if (!any && isSaleOrTotal(r) && !isNetAmount(r)) {
+                  // v7.4: وساعات بيقرا نفس العدد مرتين بقيمتين («Sale 057 ... (087)») — العدد اللي من غير
+                  // أقواس بيتسجل كمان لو مختلف، فالتصويت ومجموع الكروت يقدروا يحسموه.
+                  if (isSaleOrTotal(r) && !isNetAmount(r)) {
                       Matcher d2 = DEC.matcher(rn);
                       if (d2.find()) {
                           String before = rn.substring(0, d2.start()).replaceAll("[^0-9 ]", " ");
                           Matcher im = Pattern.compile("(?<!\\d)\\d{2,4}(?!\\d)").matcher(before);
                           List<String> got = new ArrayList<String>();
                           while (im.find()) got.add(im.group());
-                          if (got.size() == 1) inc(counts, got.get(0));
+                          if (got.size() == 1) {
+                              String bv = got.get(0);
+                              if (!any || (!parenVals.contains(bv) && !parenVals.contains(String.valueOf(toInt(bv))))) inc(counts, bv);
+                          }
                       }
                   }
               }
@@ -1849,6 +1964,149 @@ jobs:
                       out.add(b.toString());
                   }
                   return out;
+              }
+
+              // ---------------- v7.4: أكتر من ورقة باتش جنب بعض في نفس الصورة ----------------
+              // A2R (ML Kit) بيفصل الأوراق بالفراغ الأفقي بين سطور النص. Tesseract بيلزق سطور الورقتين في سطر واحد،
+              // فهنا بنفصل بالكلمات (الكلمة عمرها ما بتعدّي من ورقة للتانية)، وبعدين كل ورقة بتتقرا لوحدها بدقة كاملة.
+              private static boolean goodWord(Word wd, int h) {
+                  if (wd.conf < 50) return false;
+                  int a = 0;
+                  for (int i = 0; i < wd.text.length(); i++) {
+                      char c = wd.text.charAt(i);
+                      if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) a++;
+                  }
+                  return a >= 2 && (wd.b - wd.t) <= h * 0.08f;
+              }
+              /** أعمدة الأوراق: [[x0, x1], ...] بالبكسل — فاضية لو مفيش ورقتين واضحين على الأقل. */
+              public static List<float[]> columns(List<Word> words, int w, int h) {
+                  int[] cov = new int[w];
+                  List<Word> gw = new ArrayList<Word>();
+                  for (Word wd : words) {
+                      if (!goodWord(wd, h)) continue;
+                      gw.add(wd);
+                      int a = Math.max(0, (int) Math.floor(wd.l)), b = Math.min(w - 1, (int) Math.ceil(wd.r));
+                      for (int x = a; x <= b; x++) cov[x]++;
+                  }
+                  int minGap = Math.max(6, Math.round(w * 0.012f));
+                  List<float[]> runs = new ArrayList<float[]>();
+                  int s = -1, lastEnd = -1;
+                  for (int x = 0; x <= w; x++) {
+                      boolean on = x < w && cov[x] > 0;
+                      if (on && s < 0) {
+                          if (!runs.isEmpty() && x - lastEnd - 1 < minGap) s = (int) runs.remove(runs.size() - 1)[0];
+                          else s = x;
+                      } else if (!on && s >= 0) { runs.add(new float[]{s, x - 1}); lastEnd = x - 1; s = -1; }
+                  }
+                  List<float[]> slips = new ArrayList<float[]>();
+                  Pattern amountW = Pattern.compile("\\d[\\d,]*[.,]\\d{2}");
+                  for (float[] rs : runs) {
+                      List<Word> ws = new ArrayList<Word>();
+                      for (Word g : gw) { float cx = (g.l + g.r) / 2f; if (cx >= rs[0] && cx <= rs[1]) ws.add(g); }
+                      if (ws.size() < 6 || rs[1] - rs[0] < w * 0.12f) continue;
+                      StringBuilder txt = new StringBuilder();
+                      int amounts = 0, totals = 0;
+                      for (Word wd : ws) {
+                          txt.append(wd.text).append(' ');
+                          if (amountW.matcher(messyNumbers(wd.text)).find()) amounts++;
+                          String lt = letters(wd.text);
+                          if (fuzzy(lt, "TOTAL", 1) && lt.length() <= 7) totals++;
+                      }
+                      String L = letters(txt.toString());
+                      boolean slipLike = amounts >= 1 && (fuzzy(L, "GRAND", 1) || fuzzy(L, "TERMINAL", 1)
+                              || fuzzy(L, "BATCHCLOSED", 2) || totals >= 2);
+                      if (slipLike) slips.add(new float[]{rs[0], rs[1]});
+                  }
+                  if (slips.size() < 2) return new ArrayList<float[]>();
+                  List<float[]> out = new ArrayList<float[]>();
+                  for (int i = 0; i < slips.size(); i++) {
+                      float x0 = i == 0 ? 0 : Math.round((slips.get(i - 1)[1] + slips.get(i)[0]) / 2f);
+                      float x1 = i == slips.size() - 1 ? w : Math.round((slips.get(i)[1] + slips.get(i + 1)[0]) / 2f);
+                      out.add(new float[]{x0, x1});
+                  }
+                  return out;
+              }
+              private static String dd2(int n) { return (n < 10 ? "0" : "") + n; }
+              /** كل التواريخ المقروءة في الصفوف (dd/MM/yyyy) — صالحة بس. */
+              public static List<String> dateReads(List<String> rows) {
+                  List<String> out = new ArrayList<String>();
+                  for (String row : rows) {
+                      String r = messyNumbers(row);
+                      Matcher mi = DATE_ISO.matcher(r);
+                      boolean anyIso = false;
+                      while (mi.find()) {
+                          anyIso = true;
+                          int y = toInt(mi.group(1)), mo = toInt(mi.group(2)), d = toInt(mi.group(3));
+                          if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) out.add(dd2(d) + "/" + dd2(mo) + "/" + y);
+                      }
+                      if (anyIso) continue;
+                      Matcher md = DATE_DMY.matcher(r);
+                      while (md.find()) {
+                          int d = toInt(md.group(1)), mo = toInt(md.group(2)), y = toInt(md.group(3));
+                          if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) out.add(dd2(d) + "/" + dd2(mo) + "/" + y);
+                      }
+                  }
+                  return out;
+              }
+              /** التاريخ اللي اتقرا مرتين على الأقل (من القرايتين أو من سطرين) — غير كده null. */
+              public static String sureDate(List<String> reads) {
+                  Map<String, Integer> m = new LinkedHashMap<String, Integer>();
+                  for (String d : reads) inc(m, d);
+                  String best = mode(m);
+                  return best != null && freq(m, best) >= 2 ? best : null;
+              }
+              private static String fieldAfter(List<String> rows, String word, int k, Pattern re) {
+                  for (String row : rows) {
+                      String L = letters(row.replaceAll("[0-9]", ""));
+                      if (!fuzzy(L, word, k)) continue;
+                      Matcher m = re.matcher(messyNumbers(row));
+                      if (m.find()) return m.group(1);
+                  }
+                  return null;
+              }
+              /** رقم الباتش (BATCH NO: 000395) و رقم الماكينة (TERMINAL ID: 50335987). */
+              public static String batchNo(List<String> rows) {
+                  return fieldAfter(rows, "BATCHNO", 1, Pattern.compile("(?:^|[^\\d])(\\d{3,6})(?!\\d)"));
+              }
+              public static String tidOf(List<String> rows) {
+                  return fieldAfter(rows, "TERMINALID", 2, Pattern.compile("(?:^|[^\\d])(\\d{8})(?!\\d)"));
+              }
+              /** جمع نتايج الأوراق زي A2R (sumBatchSheets): لازم كل الأوراق تتقرا وإلا الخانات تفضل فاضية. */
+              public static Result multi(List<Result> rs) {
+                  List<Result> ok = new ArrayList<Result>();
+                  List<Integer> miss = new ArrayList<Integer>();
+                  List<String> dates = new ArrayList<String>(), nos = new ArrayList<String>();
+                  for (int i = 0; i < rs.size(); i++) {
+                      Result x = rs.get(i);
+                      if (x.count == null || x.total == null) miss.add(i + 1); else ok.add(x);
+                      dates.add(x.date); nos.add(x.batchNo);
+                  }
+                  Result r;
+                  if (!miss.isEmpty()) { r = new Result(null, null); r.missing = miss.size(); r.missList = miss; }
+                  else r = sum(ok);
+                  boolean dup = false;
+                  for (int i = 0; i < rs.size(); i++) for (int j = i + 1; j < rs.size(); j++) {
+                      Result a = rs.get(i), b = rs.get(j);
+                      if (a.batchNo != null && a.batchNo.equals(b.batchNo)) {
+                          if (a.tid == null || b.tid == null || a.tid.equals(b.tid)) dup = true;
+                          else {
+                              int dd = 0;
+                              for (int q = 0; q < a.tid.length() && q < b.tid.length(); q++)
+                                  if (a.tid.charAt(q) != b.tid.charAt(q)) dd++;
+                              if (dd <= 1) dup = true;
+                          }
+                      }
+                  }
+                  r.slips = rs.size(); r.dates = dates; r.batchNos = nos; r.dup = dup;
+                  r.hasText = false; r.summary = false; r.reprint = false; r.batchClosed = false;
+                  for (Result x : rs) {
+                      r.hasText = r.hasText || x.hasText; r.summary = r.summary || x.summary;
+                      r.reprint = r.reprint || x.reprint; r.batchClosed = r.batchClosed || x.batchClosed;
+                  }
+                  String d = null; boolean same = true;
+                  for (String dt : dates) if (dt != null) { if (d == null) d = dt; else if (!d.equals(dt)) same = false; }
+                  r.date = same ? d : null;
+                  return r;
               }
 
               /** زي readBatchInfo في A2R: الصورة كلها، ولو في أوراق جنب بعض كل واحدة لوحدها وتتجمع. */
