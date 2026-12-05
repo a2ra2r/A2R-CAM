@@ -255,7 +255,11 @@ var BatchParser = (function () {
     if (tot !== null) res.total = fix2(tot / 100);
     var gm = countMode(gc), gv = new OMap(), v, o;
     for (i = 0; i < gc.k.length; i++) { v = pInt(gc.k[i]); o = gv.get(v); gv.put(v, (o === null ? 0 : o) + gc.v[i]); }
-    if (cntOk && res.tStr === 2) { res.count = String(cardCnt); res.cStr = 2; }
+    // v7.4.1: لو العدد اللي تحت GRAND TOTALS اتقرا مرتين ومختلف عن مجموع أعداد الكروت (زي 051 اتقرت 081 → 147 بدل 117)
+    // يبقى في رقم غلط: مناخدش مجموع الكروت على إنه مؤكد، والقراية التانية تحسم
+    var gClash = cntOk && gm !== null && gm !== cardCnt && !gv.has(cardCnt);
+    if (gClash) { res.count = String(gm); res.cStr = 1; }
+    else if (cntOk && res.tStr === 2) { res.count = String(cardCnt); res.cStr = 2; }
     else if (cntOk && gv.has(cardCnt)) { res.count = String(cardCnt); res.cStr = 2; }
     else if (gm !== null) { res.count = String(gm); res.cStr = freq(gv, gm) >= 2 ? 1 : 0; }
     return res;
