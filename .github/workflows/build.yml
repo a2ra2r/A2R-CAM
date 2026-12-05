@@ -216,7 +216,8 @@ jobs:
           public class MainActivity extends Activity {
               private static final int REQ_CAM = 11;
               private static final int REQ_GAL = 12;
-              private static final int MAX_SIDE = 2400;   // أقصى ضلع لصورة الكاميرا بعد التجهيز
+              private static final int MAX_SIDE = 2400;   // (قبل v7.2) — دلوقتي بيستعمل بس لو الذاكرة مكفتش
+              private static final int ORIG_SIDE = 8192;  // v7.2: الصورة بمقاسها الأصلي (الحد ده للأمان بس)
               private static final int LIGHT_SIDE = 1600; // جودة «خفيفة» للموبايلات الضعيفة
               private static final int SMALL_SIDE = 1000; // نسخة المعاينة والتحديد التلقائي
               private static final String HOST = "a2r.local";
@@ -247,7 +248,7 @@ jobs:
 
               /** «خفيفة» من الإعدادات: صور أصغر عشان الموبايلات الضعيفة (بيتحفظ في التليفون فبيفضل بعد ما الكاميرا تقفل التطبيق). */
               private boolean light() { return getSharedPreferences("cam", MODE_PRIVATE).getBoolean("light", false); }
-              private int maxSide() { return light() ? LIGHT_SIDE : MAX_SIDE; }
+              private int maxSide() { return light() ? LIGHT_SIDE : ORIG_SIDE; }
               private int jpegQ() { return light() ? 85 : 92; }
 
               private File photoFile() { return new File(getCacheDir(), "photo.jpg"); }
@@ -390,7 +391,11 @@ jobs:
                           float w = Float.parseFloat(u.getQueryParameter("w"));
                           float ts = 1f;
                           try { String sq = u.getQueryParameter("s"); if (sq != null) ts = Math.max(1f, Math.min(3f, Float.parseFloat(sq))); } catch (Exception e) { ts = 1f; }
-                          Bitmap t = Img.tagAtWidth(Math.max(40f, Math.min(1600f, w)), nz(u.getQueryParameter("n")),
+                          String pgl = u.getQueryParameter("pg"); // v7.2: ورقة صفحة الـPDF (نفس اللي في الملف)
+                          Bitmap t = pgl != null
+                                  ? Img.tagAtWidth(Math.max(40f, Math.min(1600f, w)), nz(u.getQueryParameter("n")),
+                                  nz(u.getQueryParameter("u")), nz(u.getQueryParameter("d")), false, pgl)
+                                  : Img.tagAtWidth(Math.max(40f, Math.min(1600f, w)), nz(u.getQueryParameter("n")),
                                   nz(u.getQueryParameter("u")), nz(u.getQueryParameter("d")), true, null, ts);
                           ByteArrayOutputStream bo = new ByteArrayOutputStream();
                           t.compress(Bitmap.CompressFormat.PNG, 100, bo);
@@ -677,19 +682,27 @@ jobs:
                                   float[] q = quadOf(a.getJSONArray("quad"));
                                   int ms = maxSide();
                                   int maxSide = prev ? 900 : ms;
-                                  src = Img.decode(prev ? smallFile() : photoFile(), prev ? SMALL_SIDE : ms, false);
                                   if (reSrc.length() > 0 && !safeName(reSrc)) throw new Exception("name");
-                                  if (src == null) throw new Exception("decode");
-                                  try {
-                                      out = Img.warp(src, q, maxSide, angle);
-                                  } catch (OutOfMemoryError e) {
-                                      src.recycle(); src = null; System.gc();
-                                      src = Img.decode(photoFile(), ms / 2, false);
-                                      out = Img.warp(src, q, ms / 2, angle);
+                                  // v7.2: المقاس الأصلي — ولو الذاكرة مكفتش (OutOfMemory) نعيد بنص المقاس (لحد 3 مرات)
+                                  String used = null;
+                                  int side = maxSide;
+                                  for (int att = 0; ; att++) {
+                                      try {
+                                          src = Img.decode(prev && att == 0 ? smallFile() : photoFile(), prev && att == 0 ? SMALL_SIDE : side, false);
+                                          if (src == null) throw new Exception("decode");
+                                          out = Img.warp(src, q, side, angle);
+                                          src.recycle(); src = null;
+                                          out = Img.rot90(out, rot);
+                                          used = Img.enhance(out, filter, a.optDouble("c", 0), a.optDouble("b", 0), a.optDouble("s", 0));
+                                          break;
+                                      } catch (OutOfMemoryError e) {
+                                          if (src != null) { src.recycle(); src = null; }
+                                          if (out != null) { out.recycle(); out = null; }
+                                          System.gc();
+                                          if (att >= 2) throw e;
+                                          side = Math.max(600, Math.min(side, prev ? 900 : MAX_SIDE * 2) / 2);
+                                      }
                                   }
-                                  src.recycle(); src = null;
-                                  out = Img.rot90(out, rot);
-                                  String used = Img.enhance(out, filter, a.optDouble("c", 0), a.optDouble("b", 0), a.optDouble("s", 0));
                                   o.put("used", used);
                                   if (a.optBoolean("trim", false) && Flt.isClean(used)) out = Img.trim(out);
                                   File f;
@@ -804,16 +817,65 @@ jobs:
                                   File dir = new File(saveDir(), "pdfs/" + System.currentTimeMillis());
                                   dir.mkdirs();
                                   File out = new File(dir, outName);
-                                  if (!Pdf.build(imgs, out, a.getString("name"), a.getString("unit"), a.getString("date")))
-                                      throw new Exception("pdf");
+                                  // v7.2: «نسخة أصغر» اختياري بس (الأصل هو الافتراضي ومبيتغيرش)
+                                  boolean compact = a.optBoolean("compact", false);
+                                  File[] use = imgs;
+                                  File tmpDir = null;
+                                  if (compact) {
+                                      tmpDir = new File(getCacheDir(), "cpdf_" + System.currentTimeMillis());
+                                      tmpDir.mkdirs();
+                                      use = new File[imgs.length];
+                                      for (int i = 0; i < imgs.length; i++) use[i] = Img.compactCopy(imgs[i], new File(tmpDir, "c" + i + ".jpg"));
+                                  }
+                                  boolean okPdf = Pdf.build(use, out, a.getString("name"), a.getString("unit"), a.getString("date"));
+                                  if (tmpDir != null) { File[] l = tmpDir.listFiles(); if (l != null) for (File x : l) x.delete(); tmpDir.delete(); }
+                                  if (!okPdf) throw new Exception("pdf");
                                   scan(out);
                                   o.put("ok", true);
                                   o.put("path", out.getAbsolutePath());
                                   o.put("size", out.length());
+                                  o.put("compact", compact);
                               } catch (Throwable t) {
                                   try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
                               }
                               call("onPdf", o);
+                          }
+                      });
+                  }
+
+                  /** v7.2: «مشاركة صور» — كل إيصال صورة JPG بنفس شكل صفحة الـPDF (الورقة + رقم الصفحة فوق). */
+                  @JavascriptInterface
+                  public void composeReceipts(final String json) {
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() {
+                              JSONObject o = new JSONObject();
+                              try {
+                                  JSONObject a = new JSONObject(json);
+                                  JSONArray fs = a.getJSONArray("files");
+                                  int n = fs.length();
+                                  String base = a.optString("base", "receipts").replaceAll("[\\\\/:*?\"<>|]", " ").trim();
+                                  if (base.length() == 0) base = "receipts";
+                                  File dir = new File(saveDir(), "imgs/" + System.currentTimeMillis());
+                                  dir.mkdirs();
+                                  JSONArray ps = new JSONArray();
+                                  for (int i = 0; i < n; i++) {
+                                      String nm = fs.getString(i);
+                                      if (!safeName(nm)) throw new Exception("name");
+                                      File src = new File(workDir(), nm);
+                                      if (!src.exists()) throw new Exception("missing " + (i + 1));
+                                      File out = new File(dir, base + "_" + (i + 1) + ".jpg");
+                                      if (!Img.receiptPage(src, out, a.getString("name"), a.getString("unit"), a.getString("date"), (i + 1) + " / " + n, jpegQ()))
+                                          throw new Exception("img " + (i + 1));
+                                      scan(out);
+                                      ps.put(out.getAbsolutePath());
+                                  }
+                                  o.put("ok", true);
+                                  o.put("paths", ps);
+                              } catch (Throwable t) {
+                                  try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                              }
+                              call("onReceiptImgs", o);
                           }
                       });
                   }
@@ -1976,6 +2038,8 @@ jobs:
                   if (o.outWidth <= 0 || o.outHeight <= 0) return null;
                   int sample = 1;
                   while (Math.max(o.outWidth, o.outHeight) / sample > maxSide * 2) sample *= 2;
+                  // v7.2: الصور الكبيرة جداً (أكتر من ~16.7 ميجا بكسل) بتتصغر بالنص علشان الذاكرة
+                  while ((long) (o.outWidth / sample) * (o.outHeight / sample) > 16777216L) sample *= 2;
                   for (int tries = 0; tries < 4; tries++) {
                       try {
                           BitmapFactory.Options o2 = new BitmapFactory.Options();
@@ -2011,6 +2075,69 @@ jobs:
                   o.inJustDecodeBounds = true;
                   BitmapFactory.decodeFile(f.getAbsolutePath(), o);
                   return new int[]{o.outWidth, o.outHeight};
+              }
+
+              /** v7.2: نسخة أصغر للـPDF (زي A2R: أصغر ضلع لحد 2200، جودة 78). لو مطلعتش أخف أو حصلت مشكلة → الأصل. */
+              static File compactCopy(File src, File dst) {
+                  Bitmap b = null;
+                  try {
+                      int[] sz = size(src);
+                      if (sz[0] <= 0 || sz[1] <= 0) return src;
+                      float k = Math.min(1f, 2200f / Math.min(sz[0], sz[1]));
+                      int side = Math.max(1, Math.round(Math.max(sz[0], sz[1]) * k));
+                      b = decode(src, side, false);
+                      if (b == null) return src;
+                      if (!saveJpeg(b, dst, 78)) return src;
+                      if (dst.length() <= 0 || dst.length() >= src.length()) { dst.delete(); return src; }
+                      int[] c = size(dst);
+                      if (c[0] <= 0 || c[1] <= 0) { dst.delete(); return src; }
+                      return dst;
+                  } catch (Throwable t) {
+                      return src;
+                  } finally {
+                      if (b != null) b.recycle();
+                  }
+              }
+
+              /** v7.2: صورة إيصال للمشاركة = نفس صفحة الـPDF: الورقة بعرض 96% ومسافة 2% فوق، وتحتها الإيصال بمقاسه. */
+              static boolean receiptPage(File src, File out, String name, String unit, String date, String label, int q) {
+                  Bitmap im = null, page = null, t = null;
+                  try {
+                      int div = 1;
+                      for (int tries = 0; tries < 3; tries++) {
+                          try {
+                              int[] sz = size(src);
+                              if (sz[0] <= 0 || sz[1] <= 0) return false;
+                              im = decode(src, Math.max(sz[0], sz[1]) / div, false);
+                              if (im == null) return false;
+                              int iw = im.getWidth(), ih = im.getHeight();
+                              float pad = iw * 0.02f, tw = iw * 0.96f;
+                              t = tagAtWidth(tw, name, unit, date, false, label);
+                              float th = tw * t.getHeight() / (float) t.getWidth();
+                              int band = (int) Math.ceil(th + pad * 2 + iw / 595f);
+                              page = Bitmap.createBitmap(iw, ih + band, Bitmap.Config.ARGB_8888);
+                              android.graphics.Canvas c = new android.graphics.Canvas(page);
+                              c.drawColor(0xFFFFFFFF);
+                              Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+                              c.drawBitmap(t, null, new android.graphics.RectF((iw - tw) / 2f, pad, (iw + tw) / 2f, pad + th), p);
+                              c.drawBitmap(im, 0, band, null);
+                              return saveJpeg(page, out, q);
+                          } catch (OutOfMemoryError e) {
+                              if (im != null) { im.recycle(); im = null; }
+                              if (page != null) { page.recycle(); page = null; }
+                              if (t != null) { t.recycle(); t = null; }
+                              System.gc();
+                              div *= 2;
+                          }
+                      }
+                      return false;
+                  } catch (Throwable e) {
+                      return false;
+                  } finally {
+                      if (im != null) im.recycle();
+                      if (page != null) page.recycle();
+                      if (t != null) t.recycle();
+                  }
               }
 
               static int exifRotation(File f) {
