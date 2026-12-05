@@ -83,6 +83,13 @@ input{-webkit-user-select:text;user-select:text}
 #psheet .o.red{color:#d32f2f}
 #psheet .o:active{background:#EAF6FF}
 .btn:disabled{opacity:.4}
+/* v7.2: تكبير + معاينة الملف */
+.stage{-ms-touch-action:none;touch-action:none}
+.zr{position:absolute;top:8px;left:8px;z-index:3;border:0;border-radius:14px;background:rgba(0,0,0,.6);color:#fff;font:bold 13px sans-serif;padding:6px 11px}
+#ppage{position:absolute;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.35)}
+#ppage img{position:absolute}
+.pvinfo{font:bold 13px sans-serif;color:#0D47A1;text-align:center;padding:6px 8px 0;direction:rtl}
+.pvinfo button{border:1px solid #1976D2;background:#fff;color:#1976D2;border-radius:10px;font:bold 13px sans-serif;height:30px;padding:0 10px;margin-right:6px}
 .fc.on{background:#1976D2;color:#fff}
 .f4{display:table;width:100%;table-layout:fixed;border-collapse:separate;border-spacing:4px 2px}
 .f4>div{display:table-cell}
@@ -331,16 +338,18 @@ input{-webkit-user-select:text;user-select:text}
   <div class="foot">
     <div class="trow" id="recAll"><div><button class="btn out sm" onclick="applyAll()">تطبيق فلتر على كل الصور</button></div></div>
     <div class="trow"><div><button class="btn alt sm" onclick="shoot()">تصوير</button></div><div><button class="btn out sm" onclick="pickGallery(true)">من المعرض</button></div></div>
-    <div class="trow"><div><button class="btn grn" id="recSend" onclick="sendPdf()">إرسال PDF واتساب</button></div></div>
+    <div class="trow"><div style="width:36%"><button class="btn out" id="recPv" onclick="pdfView()">معاينة الملف</button></div><div><button class="btn grn" id="recSend" onclick="sendPdf()">إرسال PDF واتساب</button></div></div>
   </div>
 </div>
 
 <div id="pview" class="scr">
   <div class="bar"><button class="br" onclick="showReceipts()">&#8594;</button><span id="pvTitle">إيصال</span></div>
-  <div class="stage" id="pstage"><img id="pimg" alt=""></div>
+  <div class="stage" id="pstage"><div id="ppage"><img id="ptag" alt=""><img id="pimg" alt=""></div></div>
   <div class="foot" id="pfoot">
+    <div class="pvinfo" id="pvInfo"></div>
     <div class="trow"><div><button class="btn out sm" id="pvPrev" onclick="pvGo(-1)">&#8594; اللي قبله</button></div><div><button class="btn out sm" id="pvNext" onclick="pvGo(1)">اللي بعده &#8592;</button></div></div>
-    <div class="trow"><div><button class="btn alt" onclick="pvEdit()">تعديل</button></div><div><button class="btn" onclick="showReceipts()">رجوع</button></div></div>
+    <div class="trow"><div><button class="btn alt sm" onclick="pvEdit()">تعديل</button></div><div><button class="btn sm" onclick="showReceipts()">رجوع</button></div></div>
+    <div class="trow"><div><button class="btn out" onclick="shareImgs()">مشاركة صور</button></div><div><button class="btn grn" onclick="pvSendPdf()">مشاركة PDF</button></div></div>
   </div>
 </div>
 
@@ -486,10 +495,30 @@ input{-webkit-user-select:text;user-select:text}
   if (window.Android) return;
   var W = window, D = document;
   var MAX_SIDE = 2400, LIGHT_SIDE = 1600, SMALL_SIDE = 1000;
+  // v7.2: الوضع العادي = مقاس الصورة الأصلي (الحد ده للأمان بس). الوضع الخفيف زي ما هو 1600
+  var ORIG_SIDE = 8192, MAX_PIX = 16777216;
   var LKEY = 'a2rcamw.light';
 
   function light() { try { return W.localStorage.getItem(LKEY) === '1'; } catch (e) { return false; } }
-  function maxSide() { return light() ? LIGHT_SIDE : MAX_SIDE; }
+  function maxSide() { return light() ? LIGHT_SIDE : ORIG_SIDE; }
+  // v7.2: المتصفح يقدر يعمل canvas بالمقاس ده؟ (لو لأ بيرجع فاضي من غير ما يقول)
+  function canvasOk(w, h) {
+    try {
+      var c = canvas(w, h), g = c.getContext('2d');
+      if (!g) return false;
+      g.fillStyle = '#123456'; g.fillRect(w - 1, h - 1, 1, 1);
+      var d = g.getImageData(w - 1, h - 1, 1, 1).data, ok = d[3] === 255 && d[2] > 0;
+      c.width = 1; c.height = 1;
+      return ok;
+    } catch (e) { return false; }
+  }
+  // أكبر مقاس ينفع: الأصلي، ولو أكبر من حد المتصفح/الذاكرة يصغر لحد ما ينفع
+  function fitK(w0, h0, ms) {
+    var k = Math.min(1, ms / Math.max(w0, h0)), t = 0;
+    if (w0 * k * h0 * k > MAX_PIX) k = Math.sqrt(MAX_PIX / (w0 * h0));
+    while (t < 5 && k * Math.max(w0, h0) > LIGHT_SIDE && !canvasOk(Math.max(1, Math.round(w0 * k)), Math.max(1, Math.round(h0 * k)))) { k *= 0.75; t++; }
+    return k;
+  }
   function jpegQ() { return light() ? 85 : 92; }
   function now() { return new Date().getTime(); }
   function later(f, ms) { setTimeout(f, ms || 0); }
@@ -713,7 +742,7 @@ input{-webkit-user-select:text;user-select:text}
           if (!im || !im.naturalWidth) { freeImg(u); cb(null); return; }
           try {
             var w0 = im.naturalWidth, h0 = im.naturalHeight, ms = maxSide();
-            var k = Math.min(1, ms / Math.max(w0, h0));
+            var k = fitK(w0, h0, ms);
             var w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
             var c = drawScaled(im, w0, h0, w, h);
             freeImg(u);
@@ -1182,7 +1211,9 @@ input{-webkit-user-select:text;user-select:text}
     var p = {}, a = qs.split('&'), i;
     for (i = 0; i < a.length; i++) { var kv = a[i].split('='); try { p[kv[0]] = decodeURIComponent(kv.slice(1).join('=')); } catch (e) { p[kv[0]] = ''; } }
     var w = parseFloat(p.w) || 200, ts = Math.max(1, Math.min(3, parseFloat(p.s) || 1));
-    var c = tagAtWidth(Math.max(40, Math.min(1600, w)), p.n || '', p.u || '', p.d || '', true, null, ts), u = '';
+    // v7.2: pg = ورقة صفحة الـPDF (نفس اللي بتتحط في الملف بالظبط)
+    var c = p.pg !== undefined ? tagAtWidth(Math.max(40, Math.min(1600, w)), p.n || '', p.u || '', p.d || '', false, p.pg) :
+      tagAtWidth(Math.max(40, Math.min(1600, w)), p.n || '', p.u || '', p.d || '', true, null, ts), u = '';
     try { u = c.toDataURL('image/png'); } catch (e) { u = ''; }
     tagCache[qs] = u;
     return u;
@@ -1190,6 +1221,9 @@ input{-webkit-user-select:text;user-select:text}
 
   // ---------------- الروابط اللي الصفحة بتستعملها ----------------
   var prevKey = '';
+  // v7.2: كاش المعاينة (لكل فلتر/ضبط) + الصورة بعد القص (علشان تغيير الفلتر مايعيدش القص)
+  var pvCache = {}, pvOrder = [], pvBase = null, pvSrc = null, pvSeq = 0, pvN = 0;
+  function pvReset() { var i; for (i = 0; i < pvOrder.length; i++) { var v = pvCache[pvOrder[i]]; if (v && v.k !== prevKey) memDel(v.k); } pvCache = {}; pvOrder = []; pvBase = null; }
   W.A2RU = function (p) {
     if (p.indexOf('w/') === 0) return memUrl(p.substring(2));
     if (p.indexOf('photo_s') === 0) return memUrl('_small');
@@ -1258,7 +1292,7 @@ input{-webkit-user-select:text;user-select:text}
   function addOut(path, blob, name) {
     out[path] = { b: blob, n: name };
     outOrder.push(path);
-    while (outOrder.length > 6) delete out[outOrder.shift()];
+    while (outOrder.length > 60) delete out[outOrder.shift()]; // v7.2: مشاركة صور الإيصالات (كذا ملف مرة واحدة)
   }
 
   // ---------------- PDF (نفس Pdf.java: الصورة JPEG زي ما هي + شريط الورقة فوقها) ----------------
@@ -1277,7 +1311,37 @@ input{-webkit-user-select:text;user-select:text}
   function latin1(s) { var a = new Uint8Array(s.length), i; for (i = 0; i < s.length; i++) a[i] = s.charCodeAt(i) & 255; return a; }
   function f2(v) { return v.toFixed(2); }
   function pad10(n) { var s = String(n); while (s.length < 10) s = '0' + s; return s; }
-  function buildPdf(names, name, unit, date, cb) {
+  // v7.2: «نسخة أصغر» (اختياري بس — الأصل هو الافتراضي): أصغر ضلع لحد 2200 وجودة 78 زي A2R، ولو مطلعتش أخف بنحط الأصل
+  function compactJpeg(b, cb) {
+    loadImg(b, function (im, u) {
+      if (!im || !im.naturalWidth) { freeImg(u); cb(b); return; }
+      try {
+        var w0 = im.naturalWidth, h0 = im.naturalHeight, k = Math.min(1, 2200 / Math.min(w0, h0));
+        var w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+        var c = drawScaled(im, w0, h0, w, h);
+        freeImg(u);
+        toJpeg(c, 78, function (jb) { cb(jb && jb.size && jb.size < b.size ? jb : b); });
+      } catch (e) { freeImg(u); cb(b); }
+    });
+  }
+  // v7.2: صورة إيصال للمشاركة = نفس صفحة الـPDF (الورقة فوق بعرض 96% ومسافة 2% + رقم الصفحة، وتحتها الإيصال)
+  function receiptPage(b, name, unit, date, label, cb) {
+    loadImg(b, function (im, u) {
+      if (!im || !im.naturalWidth) { freeImg(u); cb(null); return; }
+      try {
+        var iw = im.naturalWidth, ih = im.naturalHeight, pad = iw * 0.02;
+        var t = tagAtWidth(iw * 0.96, name, unit, date, false, label);
+        var tH = t.height * (iw * 0.96) / t.width, band = Math.ceil(tH + pad * 2 + iw / 595);
+        var c = canvas(iw, ih + band), g = c.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, iw, ih + band);
+        g.drawImage(t, (iw - iw * 0.96) / 2, pad, iw * 0.96, tH);
+        g.drawImage(im, 0, band);
+        freeImg(u);
+        toJpeg(c, jpegQ(), function (jb) { cb(jb); });
+      } catch (e) { freeImg(u); cb(null); }
+    });
+  }
+  function buildPdf(names, name, unit, date, cb, compact) {
     var n = names.length, parts = [], pos = 0, offs = [0], total = 2 + 4 * n, i;
     for (i = 0; i <= total; i++) offs.push(0);
     function s(t) { var b = latin1(t); parts.push(b); pos += b.length; }
@@ -1295,7 +1359,11 @@ input{-webkit-user-select:text;user-select:text}
       if (k >= n) { finish(); return; }
       var m = mem[names[k]];
       if (!m) { cb(null); return; }
-      readAB(m.b, function (ab) {
+      if (compact) { compactJpeg(m.b, function (cb2) { pageFrom(cb2); }); return; }
+      pageFrom(m.b);
+    }
+    function pageFrom(blob) {
+      readAB(blob, function (ab) {
         if (!ab) { cb(null); return; }
         var sz = jpegSize(ab);
         if (sz[0] <= 0 || sz[1] <= 0) { cb(null); return; }
@@ -1431,7 +1499,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 2.1';
+  var WEB_VER = 'web 2.2';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -1447,29 +1515,58 @@ input{-webkit-user-select:text;user-select:text}
     queueNext: function () { job(nextQueued); },
     queueClear: function () { for (var i = 0; i < qkeys.length; i++) delFile(qkeys[i]); qkeys = []; },
     process: function (json) {
+      var a0 = null;
+      try { a0 = JSON.parse(json); } catch (e0) { a0 = null; }
+      var mySeq = (a0 && a0.preview !== false) ? ++pvSeq : 0;
       job(function (next) {
         var a, o = {};
         try { a = JSON.parse(json); } catch (e) { call('onProcessed', { ok: false, err: 'json' }); next(); return; }
         var prev = a.preview !== false, filter = a.filter || 'adaptive', q = a.quad, ms = maxSide(), used = '';
         var srcK = prev ? '_small' : '_photo';
         if (!mem[srcK]) { call('onProcessed', { ok: false, err: 'decode' }); next(); return; }
-        imgData(mem[srcK].b, prev ? SMALL_SIDE : ms, function (src) {
-          if (!src) { call('onProcessed', { ok: false, err: 'decode' }); next(); return; }
+        // v7.2: معاينة اتطلبت بعدها معاينة تانية (دوسات ورا بعض) → نسيبها ونعمل الأخيرة بس
+        if (prev && mySeq !== pvSeq) { next(); return; }
+        // v7.2: المعاينة متخزنة — الرجوع لفلتر اتعمل قبل كده فوري
+        var pk = '', bk = '';
+        if (prev) {
+          if (pvSrc !== mem._small.b) { pvReset(); pvSrc = mem._small.b; }
+          bk = JSON.stringify([q, a.rot || 0, +a.angle || 0]);
+          pk = JSON.stringify([bk, filter, +a.c || 0, +a.b || 0, +a.s || 0, !!a.trim]);
+          var hit = pvCache[pk];
+          if (hit && mem[hit.k]) {
+            prevKey = hit.k;
+            call('onProcessed', { ok: true, preview: true, w: hit.w, h: hit.h, t: now(), used: hit.used });
+            next();
+            return;
+          }
+        }
+        function go(msUse) {
+        imgData(mem[srcK].b, prev ? SMALL_SIDE : msUse, function (src) {
+          if (!src) { if (!prev && msUse > MAX_SIDE) { go(MAX_SIDE); return; } call('onProcessed', { ok: false, err: 'decode' }); next(); return; }
           try {
-            var r = warp(src, q, prev ? 900 : ms, +a.angle || 0);
+            var r;
+            if (prev && pvBase && pvBase.k === bk) r = { width: pvBase.width, height: pvBase.height, data: new Uint8ClampedArray(pvBase.data) };
+            else {
+              r = warp(src, q, prev ? 900 : msUse, +a.angle || 0);
+              r = rot90(r, a.rot || 0);
+              if (prev) pvBase = { k: bk, width: r.width, height: r.height, data: new Uint8ClampedArray(r.data) };
+            }
             src = null;
-            r = rot90(r, a.rot || 0);
             used = enhance(r, filter, { c: +a.c || 0, b: +a.b || 0, s: +a.s || 0 });
             if (a.trim && FLT.isClean(used)) r = trimData(r);
             var c = dataToCanvas(r);
             r = null;
             toJpeg(c, prev ? 85 : jpegQ(), function (jb) {
-              if (!jb) { call('onProcessed', { ok: false, err: 'save' }); next(); return; }
+              if (!jb) {
+                if (!prev && msUse > MAX_SIDE) { c = null; go(MAX_SIDE); return; } // v7.2: الذاكرة مكفتش → المقاس القديم
+                call('onProcessed', { ok: false, err: 'save' }); next(); return;
+              }
               if (prev) {
-                var old = prevKey;
-                prevKey = '_prev' + now();
+                prevKey = '_pv' + (++pvN);
                 memSet(prevKey, jb);
-                if (old) memDel(old);
+                pvCache[pk] = { k: prevKey, w: c.width, h: c.height, used: used };
+                pvOrder.push(pk);
+                while (pvOrder.length > 24) { var ok0 = pvOrder.shift(), ov = pvCache[ok0]; delete pvCache[ok0]; if (ov && ov.k !== prevKey) memDel(ov.k); }
                 call('onProcessed', { ok: true, preview: true, w: c.width, h: c.height, t: now(), used: used });
                 next();
                 return;
@@ -1495,15 +1592,15 @@ input{-webkit-user-select:text;user-select:text}
                 if (on) putFile(on, ob, saved);
               });
             });
-          } catch (e) { call('onProcessed', { ok: false, err: String(e) }); next(); }
+          } catch (e) {
+            src = null;
+            if (!prev && msUse > MAX_SIDE) { go(MAX_SIDE); return; } // v7.2: الذاكرة مكفتش → المقاس القديم
+            call('onProcessed', { ok: false, err: String(e) }); next();
+          }
         });
+        }
+        go(ms);
       });
-    },
-    tagAspect: function (name, unit, date) {
-      try { var m = tagDims(1000, name, unit, date, true, null); return String(m.ih / m.iw); } catch (e) { return '0.2'; }
-    },
-    tagContent: function (name, unit, date) {
-      try { return String(tagContent(name, unit, date)); } catch (e) { return '1'; }
     },
     composeBatch: function (json) {
       job(function (next) {
@@ -1548,10 +1645,29 @@ input{-webkit-user-select:text;user-select:text}
             if (!pb) { call('onPdf', { ok: false, err: 'pdf' }); next(); return; }
             var on = safeOut(a.outName) || 'receipts.pdf', p = 'pdfs/' + now() + '/' + on;
             addOut(p, pb, on);
-            call('onPdf', { ok: true, path: p, size: pb.size });
+            call('onPdf', { ok: true, path: p, size: pb.size, compact: !!a.compact });
             next();
-          });
+          }, !!a.compact);
         } catch (e) { call('onPdf', { ok: false, err: String(e) }); next(); }
+      });
+    },
+    composeReceipts: function (json) {
+      job(function (next) {
+        var a;
+        try { a = JSON.parse(json); } catch (e) { call('onReceiptImgs', { ok: false }); next(); return; }
+        var n = a.files.length, k = 0, paths = [], dir = 'imgs/' + now() + '/', base = safeOut(a.base) || 'receipts';
+        function one() {
+          if (k >= n) { call('onReceiptImgs', { ok: true, paths: paths }); next(); return; }
+          var m = mem[a.files[k]];
+          if (!m) { call('onReceiptImgs', { ok: false, err: 'missing ' + (k + 1) }); next(); return; }
+          receiptPage(m.b, a.name, a.unit, a.date, (k + 1) + ' / ' + n, function (jb) {
+            if (!jb) { call('onReceiptImgs', { ok: false, err: 'img ' + (k + 1) }); next(); return; }
+            var on = base + '_' + (k + 1) + '.jpg';
+            addOut(dir + on, jb, on); paths.push(dir + on);
+            k++; later(one, 0);
+          });
+        }
+        one();
       });
     },
     send: function (p, c, m) { send(p, c, m); },
@@ -1689,7 +1805,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '71b2c5e0d4a1';
+  var A2R_BUILD = 'b7e2f94a6c13';
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -2887,7 +3003,62 @@ input{-webkit-user-select:text;user-select:text}
     var a = E && E.checkDocumentQuadGeometry ? E.checkDocumentQuadGeometry(q) : area(q);
     return a > 0;
   }
+  // v7.2: الورقة مالية الصورة كلها (صورة باتش مقصوصة جاهزة)؟ — نقيس أطراف الصورة: ورق فاتح ولا خلفية
+  // (العتبة 60% من لون الورق علشان الضل/الإضاءة الغير متساوية على نفس الورقة ماتقسمهاش)
+function camFillStats(rgba, w, h, q) {
+  var n = w * h, L = new Uint8Array(n), S = new Uint8Array(n), i, j, p;
+  var hist = new Uint32Array(256);
+  for (i = 0, p = 0; i < n; i++, p += 4) {
+    var r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
+    var mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    var l = (r * 77 + g * 151 + b * 28) >> 8; L[i] = l; S[i] = mx - mn; hist[l]++;
+  }
+  var acc = 0, paper = 255, t = n * 0.2; // مستوى الورق = أعلى 20% إضاءة
+  for (i = 255; i >= 0; i--) { acc += hist[i]; if (acc >= t) { paper = i; break; } }
+  var hiT = paper * 0.6, inkT = paper * 0.55;
+  function isP(k) { return L[k] >= hiT && S[k] < 45; }
+  var th = Math.max(2, Math.round(Math.min(w, h) * 0.03)), sides = [], s;
+  for (s = 0; s < 4; s++) {
+    var c = 0, tot = 0;
+    if (s < 2) { for (j = 0; j < th; j++) { var yy = s === 0 ? j : h - 1 - j; for (i = 0; i < w; i++) { tot++; if (isP(yy * w + i)) c++; } } }
+    else { for (i = 0; i < th; i++) { var xx = s === 2 ? i : w - 1 - i; for (j = 0; j < h; j++) { tot++; if (isP(j * w + xx)) c++; } } }
+    sides.push(c / tot);
+  }
+  // برّه الشكل اللي اتحدد: ورق ولا خلفية؟ وفيه كتابة؟
+  var ob = 0, oi = 0, ot = 0;
+  function inside(x, y) {
+    if (!q) return false;
+    var k, sgn = 0;
+    for (k = 0; k < 4; k++) {
+      var a = q[k], b2 = q[(k + 1) % 4];
+      var cr = (b2.x - a.x) * (y - a.y) - (b2.y - a.y) * (x - a.x);
+      if (cr !== 0) { var sg = cr > 0 ? 1 : -1; if (sgn === 0) sgn = sg; else if (sg !== sgn) return false; }
+    }
+    return true;
+  }
+  for (j = 0; j < h; j += 2) for (i = 0; i < w; i += 2) {
+    if (inside((i + 0.5) / w, (j + 0.5) / h)) continue;
+    var k2 = j * w + i; ot++;
+    if (isP(k2)) ob++; else if (L[k2] < inkT) oi++;
+  }
+  return { paper: paper, sides: sides, out: ot, outBright: ot ? ob / ot : 0, outInk: ot ? oi / ot : 0 };
+}
+
+  function fillsFrame(st, q) {
+    var sd = st.sides, m = (sd[0] + sd[1] + sd[2] + sd[3]) / 4, k, c = 0;
+    for (k = 0; k < 4; k++) if (sd[k] >= 0.35) c++;
+    if (m < 0.5 || c < 3) return false;
+    if (!q) return true;
+    // اللي برّه الشكل اللي اتحدد ورق فاتح وعليه كتابة → الشكل قاطع جزء من الورقة نفسها
+    return st.outBright >= 0.5 && (st.outInk >= 0.012 || area(q) >= 0.85);
+  }
   function run(rgba, w, h) {
+    var r0 = run0(rgba, w, h), st;
+    try { st = camFillStats(rgba, w, h, r0.found ? r0.quad : null); } catch (xf) { st = null; }
+    if (st && fillsFrame(st, r0.found ? r0.quad : null)) return { quad: inset(0), src: 'full', score: r0.score, found: true, cands: r0.cands, fill: st };
+    return r0;
+  }
+  function run0(rgba, w, h) {
     var cands = [], e = null, wd = null;
     try { e = root.DocuScanEngine.detectQuadFromRgba(rgba, w, h); } catch (x1) { e = null; }
     if (e && !isFull(e) && geomOk(e)) cands.push({ q: e, src: 'engine', bonus: 1.0 });
@@ -2908,7 +3079,7 @@ input{-webkit-user-select:text;user-select:text}
     }
     return { quad: best.q, src: best.src, score: best.score, found: true, cands: cands };
   }
-  root.CamDetect = { run: run, edgeScore: edgeScore, inset: inset };
+  root.CamDetect = { run: run, edgeScore: edgeScore, inset: inset, fillStats: camFillStats };
 })(window);
 </script>
 <script>
@@ -3010,6 +3181,7 @@ input{-webkit-user-select:text;user-select:text}
     var l = document.querySelectorAll('.scr'), i;
     for (i = 0; i < l.length; i++) l[i].className = 'scr' + (l[i].id === id ? ' on' : '');
     V.screen = id;
+    zResetAll();
   }
   var toastT = null;
   function toast(t) {
@@ -3273,7 +3445,8 @@ input{-webkit-user-select:text;user-select:text}
         r = { quad: window.CamDetect.inset(0.04), found: false };
       }
       f.quad = qCopy(r.quad); save();
-      if (r.found) setHint('cHint', 'اتحددت الورقة — اتأكد من الأطراف وعدّلها لو محتاج', 'ok');
+      if (r.found && r.src === 'full') setHint('cHint', 'الصورة مقصوصة جاهزة — اتحددت كلها', 'ok');
+      else if (r.found) setHint('cHint', 'اتحددت الورقة — اتأكد من الأطراف وعدّلها لو محتاج', 'ok');
       else setHint('cHint', 'محددتش الورقة لوحدها — اسحب النقط الأربعة على أطرافها', 'wr');
       drawCrop();
     }, 30);
@@ -3334,6 +3507,112 @@ input{-webkit-user-select:text;user-select:text}
     x.beginPath(); x.arc(lx, ly, R, 0, Math.PI * 2); x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke();
     x.beginPath(); x.moveTo(lx - 10, ly); x.lineTo(lx + 10, ly); x.moveTo(lx, ly - 10); x.lineTo(lx, ly + 10);
     x.lineWidth = 2; x.strokeStyle = TB('#4FC3F7'); x.stroke();
+  }
+  // ---------------- v7.2: تكبير الصورة (صباعين، أو دوستين ورا بعض) — touch events بس (أندرويد 4) ----------------
+  var ZM = {};
+  function zOn(id) { var z = ZM[id]; return !!(z && z.k > 1.01); }
+  function zApply(z) {
+    var i, el;
+    for (i = 0; i < z.ids.length; i++) {
+      el = $(z.ids[i]); if (!el) continue;
+      var t = z.k > 1.001 ? 'translate(' + z.tx + 'px,' + z.ty + 'px) scale(' + z.k + ')' : '';
+      var o = (-el.offsetLeft) + 'px ' + (-el.offsetTop) + 'px';
+      el.style.webkitTransformOrigin = o; el.style.transformOrigin = o;
+      el.style.webkitTransform = t; el.style.transform = t;
+    }
+    z.btn.style.display = z.k > 1.01 ? 'block' : 'none';
+  }
+  function zClamp(z) {
+    var el = $(z.ids[0]); if (!el) return;
+    var L = el.offsetLeft, T = el.offsetTop, Wd = el.offsetWidth, Hd = el.offsetHeight, sw = z.st.offsetWidth, sh = z.st.offsetHeight, k = z.k;
+    if (k * Wd <= sw) z.tx = (sw - k * Wd) / 2 - k * L; else z.tx = Math.min(-k * L, Math.max(sw - k * (L + Wd), z.tx));
+    if (k * Hd <= sh) z.ty = (sh - k * Hd) / 2 - k * T; else z.ty = Math.min(-k * T, Math.max(sh - k * (T + Hd), z.ty));
+    if (k <= 1.001) { z.tx = 0; z.ty = 0; }
+  }
+  function zTo(z, k, x, y) {
+    k = Math.max(1, Math.min(6, k));
+    var cx = (x - z.tx) / z.k, cy = (y - z.ty) / z.k;
+    z.k = k; z.tx = x - cx * k; z.ty = y - cy * k;
+    zClamp(z); zApply(z);
+  }
+  function zReset(id) { var z = ZM[id]; if (!z) return; z.k = 1; z.tx = 0; z.ty = 0; zApply(z); }
+  function zResetAll() { var k; for (k in ZM) if (ZM.hasOwnProperty(k)) zReset(k); }
+  function zSetup(stageId, ids, opt) {
+    var st = $(stageId); if (!st) return;
+    var z = { st: st, ids: ids, k: 1, tx: 0, ty: 0 }, pin = null, pan = null, sw0 = null, moved = false, last = null, multi = false;
+    opt = opt || {};
+    ZM[stageId] = z;
+    var b = document.createElement('button'); b.className = 'zr'; b.textContent = '100%'; b.style.display = 'none';
+    b.onclick = function (e) { zReset(stageId); if (e && e.stopPropagation) e.stopPropagation(); };
+    st.appendChild(b); z.btn = b;
+    function P(e) { var r = st.getBoundingClientRect(), a = [], i; for (i = 0; i < e.touches.length; i++) a.push([e.touches[i].clientX - r.left, e.touches[i].clientY - r.top]); return a; }
+    st.addEventListener('touchstart', function (e) {
+      if (e.target === b) return;
+      var p = P(e);
+      if (p.length >= 2) {
+        multi = true;
+        if (opt.cancel) opt.cancel();
+        var mx = (p[0][0] + p[1][0]) / 2, my = (p[0][1] + p[1][1]) / 2;
+        pin = { d: Math.max(10, Math.sqrt(Math.pow(p[0][0] - p[1][0], 2) + Math.pow(p[0][1] - p[1][1], 2))), k: z.k, cx: (mx - z.tx) / z.k, cy: (my - z.ty) / z.k };
+        pan = null; sw0 = null;
+        if (e.preventDefault) e.preventDefault();
+        return;
+      }
+      if (opt.busy && opt.busy()) { pan = null; sw0 = null; moved = true; last = null; return; }
+      multi = false; moved = false;
+      if (z.k > 1.01) { pan = { x: p[0][0], y: p[0][1], tx: z.tx, ty: z.ty }; if (e.preventDefault) e.preventDefault(); }
+      else { pan = null; sw0 = { x: p[0][0], y: p[0][1], t: now() }; }
+    }, false);
+    st.addEventListener('touchmove', function (e) {
+      var p = P(e);
+      if (pin && p.length >= 2) {
+        var d = Math.sqrt(Math.pow(p[0][0] - p[1][0], 2) + Math.pow(p[0][1] - p[1][1], 2)), mx = (p[0][0] + p[1][0]) / 2, my = (p[0][1] + p[1][1]) / 2;
+        z.k = Math.max(1, Math.min(6, pin.k * d / pin.d));
+        z.tx = mx - pin.cx * z.k; z.ty = my - pin.cy * z.k;
+        zClamp(z); zApply(z); moved = true;
+        if (e.preventDefault) e.preventDefault();
+        return;
+      }
+      if (pan && p.length === 1) {
+        var dx = p[0][0] - pan.x, dy = p[0][1] - pan.y;
+        if (Math.abs(dx) + Math.abs(dy) > 8) moved = true;
+        z.tx = pan.tx + dx; z.ty = pan.ty + dy; zClamp(z); zApply(z);
+        if (e.preventDefault) e.preventDefault();
+        return;
+      }
+      if (sw0 && p.length === 1 && (Math.abs(p[0][0] - sw0.x) + Math.abs(p[0][1] - sw0.y) > 8)) moved = true;
+    }, false);
+    st.addEventListener('touchend', function (e) {
+      if (e.touches && e.touches.length) { if (pin && e.touches.length === 1) { pin = null; var p1 = P(e); pan = { x: p1[0][0], y: p1[0][1], tx: z.tx, ty: z.ty }; } return; }
+      var ch = e.changedTouches && e.changedTouches[0], r = st.getBoundingClientRect();
+      var x = ch ? ch.clientX - r.left : 0, y = ch ? ch.clientY - r.top : 0, t = now();
+      if (pin) { pin = null; last = null; return; }
+      if (sw0 && opt.swipe && z.k <= 1.01) {
+        var dx = x - sw0.x, dy = y - sw0.y;
+        if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && t - sw0.t < 800) { sw0 = null; last = null; opt.swipe(dx < 0 ? 1 : -1); return; }
+      }
+      sw0 = null; pan = null;
+      if (moved || multi || (opt.busy && opt.busy())) { last = null; return; }
+      if (last && t - last.t < 320 && Math.abs(x - last.x) < 35 && Math.abs(y - last.y) < 35) {
+        last = null;
+        if (z.k > 1.01) zReset(stageId); else zTo(z, 2.5, x, y);
+        if (e.preventDefault) e.preventDefault();
+        return;
+      }
+      last = { t: t, x: x, y: y };
+    }, false);
+    st.addEventListener('touchcancel', function () { pin = null; pan = null; sw0 = null; }, false);
+    // للكمبيوتر: دبل كليك + عجلة الماوس
+    st.addEventListener('dblclick', function (e) {
+      if (opt.busy && opt.busy()) return;
+      var r = st.getBoundingClientRect();
+      if (z.k > 1.01) zReset(stageId); else zTo(z, 2.5, e.clientX - r.left, e.clientY - r.top);
+    }, false);
+    st.addEventListener('wheel', function (e) {
+      var r = st.getBoundingClientRect();
+      zTo(z, z.k * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX - r.left, e.clientY - r.top);
+      if (e.preventDefault) e.preventDefault();
+    }, false);
   }
   function evXY(e, el) {
     var t = (e.touches && e.touches.length) ? e.touches[0] : (e.changedTouches && e.changedTouches.length ? e.changedTouches[0] : e);
@@ -3411,8 +3690,10 @@ input{-webkit-user-select:text;user-select:text}
   }
   function rotPrev() { if (!S.flow) return; S.flow.rot = ((S.flow.rot || 0) + 1) % 4; save(); buildChips(); renderPreview(); }
   function renderPreview() {
-    setHint('rHint', 'بيجهز الشكل...', '');
+    // v7.2: «بيجهز» بيظهر بس لو المعاينة اتأخرت أكتر من ٣٠٠ مللي (الفلتر اللي اتعمل قبل كده بيرجع على طول)
     V.waitPrev = true;
+    var my = V.pvSeq = (V.pvSeq || 0) + 1;
+    setTimeout(function () { if (V.waitPrev && V.pvSeq === my) setHint('rHint', 'بيجهز الشكل...', ''); }, 300);
     if (A) A.process(JSON.stringify(adjArgs({ preview: true, filter: curFilter(), quad: quadArr(S.flow.quad), rot: S.flow.rot || 0 }, S.flow)));
   }
   // ---------------- v7: ضبط الصورة (ميل دقيق + إضاءة/تباين/حدة) زي محرر A2R ----------------
@@ -3513,6 +3794,7 @@ input{-webkit-user-select:text;user-select:text}
         S.flow = null; save();
         showReceipts();
         toast('إيصال رقم ' + (ed + 1) + ' اتعدّل ✓');
+        qToast(it, ed + 1);
         return;
       }
       s.files.push(it);
@@ -3520,6 +3802,7 @@ input{-webkit-user-select:text;user-select:text}
       S.flow = null; save();
       showReceipts();
       toast('اتضاف إيصال رقم ' + s.files.length);
+      qToast(it, s.files.length);
       nextFromQueue();
     }
   };
@@ -3676,6 +3959,7 @@ input{-webkit-user-select:text;user-select:text}
     im.style.width = w + 'px'; im.style.height = h + 'px'; im.style.left = V.b.ox + 'px'; im.style.top = V.b.oy + 'px';
     V.tagW = -1;
     drawTag();
+    zReset('bstage');
   }
   function drawTag() {
     var s = cur(); if (!s || !s.batch || !V.b) return;
@@ -3694,6 +3978,8 @@ input{-webkit-user-select:text;user-select:text}
   }
   function tDown(e) {
     var s = cur(); if (!s || !s.batch || !s.batch.on) return;
+    if (zOn('bstage')) return; // v7.2: الصورة متكبرة → السحب بيحرك الصورة مش الورقة
+    if (e.touches && e.touches.length > 1) return;
     var p = evXY(e, $('bstage'));
     V.td = { x: p[0], y: p[1], cx: s.batch.pos.cx, cy: s.batch.pos.cy };
     $('bHintW').style.display = 'none';
@@ -3714,6 +4000,12 @@ input{-webkit-user-select:text;user-select:text}
     st.addEventListener('touchmove', tMove, false); st.addEventListener('touchend', tUp, false); st.addEventListener('touchcancel', tUp, false);
     window.addEventListener('mousemove', tMove, false); window.addEventListener('mouseup', tUp, false);
   })();
+  // v7.2: التكبير في الشاشات الأخيرة (الصورة بالمقاس الكامل) — الباتش، السيستم، معاينة الملف، الأرشيف، وشكل الورقة
+  zSetup('bstage', ['bimg', 'tagimg'], { busy: function () { return !!V.td; }, cancel: function () { if (V.td) tUp(); } });
+  zSetup('sstage', ['simg']);
+  zSetup('pstage', ['ppage'], { swipe: function (d) { pvGo(d); } });
+  zSetup('astage', ['aimg']);
+  zSetup('rstage', ['rimg']);
   function tagSize(d) {
     var s = cur(); if (!s || !s.batch) return;
     var p = s.batch.pos, ns;
@@ -3871,6 +4163,8 @@ input{-webkit-user-select:text;user-select:text}
     $('recSt').className = 'recst' + (s.sent ? ' ok' : (s.wasSent ? ' wr' : ''));
     $('recAll').style.display = s.files.length > 1 ? '' : 'none';
     $('recSend').textContent = (s.sent || s.wasSent) ? 'إرسال PDF تاني' : 'إرسال PDF واتساب';
+    $('recPv').parentNode.style.display = s.files.length ? '' : 'none';
+    V.pdfCompact = false; // v7.2: الإرسال من هنا دايماً بالأصل
     show('receipts');
   }
   function delRec(i) {
@@ -3934,24 +4228,42 @@ input{-webkit-user-select:text;user-select:text}
     A.reopen(src);
   }
   // معاينة إيصال كبير + تنقل بين الصفحات
+  // v7.2: معاينة = صفحة الـPDF بالظبط (ورقة البيانات + رقم الصفحة فوق، والإيصال بالمقاس الكامل تحت) + تكبير
   function pageView(i) {
     var s = cur(); if (!s || !s.files[i]) { showReceipts(); return; }
     V.pg = i; S.screen = 'pview'; save();
-    var it = s.files[i];
-    $('pvTitle').textContent = 'إيصال ' + (i + 1) + ' / ' + s.files.length + (it.fl ? ' — ' + fShort(it.fl, it.u) : '');
-    $('pvPrev').disabled = i <= 0; $('pvNext').disabled = i >= s.files.length - 1;
+    var it = s.files[i], n = s.files.length;
+    $('pvTitle').textContent = 'معاينة الملف — ' + (i + 1) + ' / ' + n + (it.fl ? ' — ' + fShort(it.fl, it.u) : '');
+    $('pvPrev').disabled = i <= 0; $('pvNext').disabled = i >= n - 1;
     show('pview');
+    pdfInfo(s);
     layoutStage('pstage', 'pfoot');
-    var im = $('pimg'), st = $('pstage');
-    im.onload = function () {
-      var sw = st.offsetWidth, sh = st.offsetHeight, m = 8, w0 = it.w || im.naturalWidth, h0 = it.h || im.naturalHeight;
-      var k = Math.min((sw - 2 * m) / w0, (sh - 2 * m) / h0), w = Math.round(w0 * k), h = Math.round(h0 * k);
-      im.style.width = w + 'px'; im.style.height = h + 'px';
-      im.style.left = Math.round((sw - w) / 2) + 'px'; im.style.top = Math.round((sh - h) / 2) + 'px';
-    };
+    var im = $('pimg'), tg = $('ptag'), pg = $('ppage'), st = $('pstage'), tok = V.pvTok = (V.pvTok || 0) + 1;
+    pg.style.visibility = 'hidden';
+    function lay() {
+      if (tok !== V.pvTok) return;
+      if (!im.complete || !im.naturalWidth || !tg.complete || !tg.naturalWidth) return;
+      var w0 = it.w || im.naturalWidth, h0 = it.h || im.naturalHeight, tw = tg.naturalWidth, th = tg.naturalHeight;
+      // نفس حسابات Pdf.java/buildPdf: عرض الصفحة 595، الورقة 96% ومسافة 2%، وبعدين خط 1 وتحته الإيصال
+      var P = 595, pad = P * 0.02, tW = P * 0.96, tH = tW * th / tw, imgH = P * h0 / w0, pageH = tH + pad * 2 + 1 + imgH;
+      var sw = st.offsetWidth, sh = st.offsetHeight, m = 8, k = Math.min((sw - 2 * m) / P, (sh - 2 * m) / pageH);
+      var W = Math.round(P * k), H = Math.round(pageH * k);
+      pg.style.width = W + 'px'; pg.style.height = H + 'px';
+      pg.style.left = Math.round((sw - W) / 2) + 'px'; pg.style.top = Math.round((sh - H) / 2) + 'px';
+      tg.style.width = Math.round(tW * k) + 'px'; tg.style.height = Math.round(tH * k) + 'px';
+      tg.style.left = Math.round((P - tW) / 2 * k) + 'px'; tg.style.top = Math.round(pad * k) + 'px';
+      im.style.width = W + 'px'; im.style.height = Math.round(imgH * k) + 'px';
+      im.style.left = '0px'; im.style.top = (H - Math.round(imgH * k)) + 'px';
+      pg.style.visibility = '';
+      zReset('pstage');
+    }
+    im.onload = lay; tg.onload = lay;
     im.onerror = function () { toast('الصورة دي مش موجودة — صوّرها تاني'); };
     im.src = RU('w/' + it.f);
+    tg.src = RU('tag?w=1344&pg=' + encodeURIComponent((i + 1) + ' / ' + n) + '&n=' + encodeURIComponent(s.name) + '&u=' + encodeURIComponent(s.unit) + '&d=' + encodeURIComponent(s.date));
+    setTimeout(lay, 0);
   }
+  function pdfView() { var s = cur(); if (!s || !s.files.length) { toast('صوّر إيصال الأول'); return; } V.pdfCompact = false; pageView(0); }
   function pvGo(d) { var s = cur(); if (!s) return; var j = V.pg + d; if (j >= 0 && j < s.files.length) pageView(j); }
   function pvEdit() { startEdit(V.pg, false); }
   // فلتر واحد على كل الإيصالات (زي A2R: القص والتدوير بتوع كل صفحة بيفضلوا)
@@ -4147,26 +4459,197 @@ input{-webkit-user-select:text;user-select:text}
     document.addEventListener('touchend', rdUp, false); document.addEventListener('touchcancel', rdUp, false); window.addEventListener('mouseup', rdUp, false);
     l.addEventListener('contextmenu', function (e) { if (V.rd || V.rdP) e.preventDefault(); }, false);
   })();
+  function pdfSig(s) { var a = [], i; for (i = 0; i < s.files.length; i++) a.push(s.files[i].f); return a.join('|') + '#' + s.name + '#' + s.unit + '#' + s.date; }
+  function pdfName(s) { return unitFile(s.unit) + ' ' + s.dm + '.pdf'; }
+  function filesOk(s) {
+    var miss = [], i;
+    for (i = 0; i < s.files.length; i++) if (A && !A.exists(s.files[i].f)) miss.push(i + 1);
+    if (miss.length) { toast('صور ناقصة: ' + miss.join('، ') + ' — شيلها وصوّرها تاني'); return false; }
+    return true;
+  }
   function sendPdf() {
     var s = cur(); if (!s) return;
     if (!s.files.length) { toast('صوّر إيصال الأول'); return; }
-    var miss = [], i;
-    for (i = 0; i < s.files.length; i++) if (A && !A.exists(s.files[i].f)) miss.push(i + 1);
-    if (miss.length) { toast('صور ناقصة: ' + miss.join('، ') + ' — شيلها وصوّرها تاني'); return; }
-    V.sendSid = s.id;
-    busy('بيعمل الـPDF (' + s.files.length + ' صفحة)...');
-    A.buildPdf(JSON.stringify({ files: s.files.map(function (x) { return x.f; }), outName: unitFile(s.unit) + ' ' + s.dm + '.pdf', name: s.name, unit: s.unit, date: s.date }));
+    if (!filesOk(s)) return;
+    preSendReceipts(s, function () { buildPdfNow(s, 'send', false); });
+  }
+  function buildPdfNow(s, mode, compact) {
+    V.sendSid = s.id; V.pdfMode = mode; V.pdfWant = { sig: pdfSig(s), compact: !!compact };
+    if (mode === 'send') busy('بيعمل الـPDF (' + s.files.length + ' صفحة)...');
+    else if (mode === 'size') busy('بيعمل نسخة أصغر...');
+    var o = { files: s.files.map(function (x) { return x.f; }), outName: pdfName(s), name: s.name, unit: s.unit, date: s.date };
+    if (compact) o.compact = true;
+    A.buildPdf(JSON.stringify(o));
+  }
+  function pdfSent(s, path, detail, pages) {
+    s.sent = true; s.sentAt = now(); s.out = path; s.wasSent = false;
+    addLog(s, 'receipts', detail, path, pages);
+    save();
   }
   window.onPdf = function (r) {
     busy();
-    if (!r.ok) { toast('معرفتش أعمل الـPDF — جرّب تاني'); return; }
+    var mode = V.pdfMode || 'send', want = V.pdfWant || {};
+    V.pdfMode = '';
+    if (!r.ok) { if (mode !== 'prev') toast('معرفتش أعمل الـPDF — جرّب تاني'); else pdfInfoText('معرفتش أحسب حجم الـPDF'); return; }
     var s = sess(V.sendSid); if (!s) return;
-    s.sent = true; s.sentAt = now(); s.out = r.path; s.wasSent = false;
-    addLog(s, 'receipts', s.files.length + ' صفحة - PDF', r.path, s.files.length);
-    save();
-    A.send(JSON.stringify([r.path]), '', 'application/pdf');
-    showReceipts();
+    var sz = +r.size || 0;
+    if (mode === 'size' && V.pdf && V.pdf.sig === want.sig && !V.pdf.compact && sz >= V.pdf.size * 0.95) {
+      toast('النسخة الأصغر مش أخف — هيتبعت الأصل'); V.pdfCompact = false; pdfInfo(s); return;
+    }
+    if (mode === 'size' || (mode === 'prev' && !want.compact)) { if (!want.compact && V.pdf && !V.pdf.compact && V.pdf.sig === want.sig) V.pdf.osize = sz; }
+    V.pdf = { sid: s.id, sig: want.sig, path: r.path, size: sz, compact: !!want.compact, osize: want.compact && V.pdf && V.pdf.sig === want.sig ? (V.pdf.osize || V.pdf.size) : sz };
+    if (mode === 'send') {
+      pdfSent(s, r.path, s.files.length + ' صفحة - PDF' + (want.compact ? ' (نسخة أصغر)' : ''), s.files.length);
+      A.send(JSON.stringify([r.path]), '', 'application/pdf');
+      if (V.screen === 'pview') { pageView(V.pg); return; }
+      showReceipts();
+      return;
+    }
+    if (V.screen === 'pview') pdfInfo(s);
   };
+  // v7.2: حجم الـPDF تحت المعاينة + «نسخة أصغر» (اختياري) لو أكبر من 500 KB
+  function fmtBytes(b) { return b >= 1048576 ? (b / 1048576).toFixed(2) + ' MB' : Math.round(b / 1024) + ' KB'; }
+  function pdfInfoText(h) { var e = $('pvInfo'); if (e) e.innerHTML = h; }
+  function pdfInfo(s) {
+    if (!s || !s.files.length) { pdfInfoText(''); return; }
+    var sig = pdfSig(s), p = V.pdf, n = s.files.length, want = !!V.pdfCompact;
+    if (!p || p.sig !== sig || p.sid !== s.id || p.compact !== want) {
+      pdfInfoText('بيحسب حجم الـPDF...');
+      if (V.pdfMode !== 'prev' && V.pdfMode !== 'size') buildPdfNow(s, want ? 'size' : 'prev', want);
+      return;
+    }
+    var h = 'حجم الـPDF: ' + fmtBytes(p.size) + (n > 1 ? ' • مرقّم (1 / ' + n + ')' : '');
+    if (p.compact) h += ' • نسخة أصغر<button onclick="pdfOrig()">رجوع للأصل</button>';
+    else if (p.size > 500 * 1024) h += '<button onclick="pdfSmall()">نسخة أصغر</button>';
+    pdfInfoText(h);
+  }
+  function pdfSmall() { var s = cur(); if (!s) return; V.pdfCompact = true; buildPdfNow(s, 'size', true); }
+  function pdfOrig() { var s = cur(); if (!s) return; V.pdfCompact = false; V.pdf = null; pdfInfo(s); }
+  function pvSendPdf() {
+    var s = cur(); if (!s || !s.files.length) return;
+    if (!filesOk(s)) return;
+    preSendReceipts(s, function () {
+      var p = V.pdf;
+      if (p && p.sid === s.id && p.sig === pdfSig(s) && p.compact === !!V.pdfCompact) {
+        pdfSent(s, p.path, s.files.length + ' صفحة - PDF' + (p.compact ? ' (نسخة أصغر)' : ''), s.files.length);
+        A.send(JSON.stringify([p.path]), '', 'application/pdf');
+        pageView(V.pg);
+        return;
+      }
+      buildPdfNow(s, 'send', !!V.pdfCompact);
+    });
+  }
+  // v7.2: «مشاركة صور» = كل صفحة صورة JPG بالورقة ورقم الصفحة (اسم الـPDF_1.jpg ...)
+  function shareImgs() {
+    var s = cur(); if (!s || !s.files.length) return;
+    if (!filesOk(s)) return;
+    if (!A || !A.composeReceipts) { toast('محتاج تحديث التطبيق'); return; }
+    preSendReceipts(s, function () {
+      V.imgSid = s.id;
+      busy('بيجهز الصور (' + s.files.length + ')...');
+      A.composeReceipts(JSON.stringify({ files: s.files.map(function (x) { return x.f; }), base: pdfName(s).replace(/\.pdf$/, ''), name: s.name, unit: s.unit, date: s.date }));
+    });
+  }
+  window.onReceiptImgs = function (r) {
+    busy();
+    if (!r || !r.ok || !r.paths || !r.paths.length) { toast('معرفتش أجهز الصور — جرّب تاني'); return; }
+    var s = sess(V.imgSid); if (!s) return;
+    pdfSent(s, r.paths[0], s.files.length + ' صورة', s.files.length);
+    A.send(JSON.stringify(r.paths), '', 'image/jpeg');
+    if (V.screen === 'pview') pageView(V.pg);
+  };
+  // ---------------- v7.2: فحص جودة الإيصال (زي A2R qualityWarning) — تحذير بس، الصورة مبتتغيرش ----------------
+  function qualityJob(px, w, h) {
+    var n = w * h, lum = new Uint8Array(n), hist = [], i, t;
+    for (t = 0; t < 256; t++) hist[t] = 0;
+    for (i = 0; i < n; i++) { var l = (px[i * 4] * 54 + px[i * 4 + 1] * 183 + px[i * 4 + 2] * 19) >> 8; lum[i] = l; hist[l]++; }
+    var acc = 0, p90 = 255;
+    for (t = 0; t < 256; t++) { acc += hist[t]; if (acc >= n * 0.9) { p90 = t; break; } }
+    var x0 = Math.floor(w * 0.15), y0 = Math.floor(h * 0.15), x1 = Math.floor(w * 0.85), y1 = Math.floor(h * 0.85), T = 48;
+    var ratios = [], ex = 0, ey = 0, tx, ty, x, y;
+    for (ty = y0; ty + T <= y1; ty += T) for (tx = x0; tx + T <= x1; tx += T) {
+      var sm = 0, s2 = 0;
+      for (y = ty; y < ty + T; y++) for (x = tx; x < tx + T; x++) { var v = lum[y * w + x]; sm += v; s2 += v * v; }
+      var nn = T * T, sd = Math.sqrt(Math.max(0, s2 / nn - (sm / nn) * (sm / nn)));
+      if (sd < 14) continue;
+      var dx2 = 0, dy2 = 0, dxx2 = 0, dyy2 = 0, ndx = 0, ndy = 0, ndxx = 0, ndyy = 0;
+      for (y = ty; y < ty + T; y++) {
+        var r = y * w;
+        for (x = tx; x < tx + T; x++) {
+          var c = lum[r + x], d;
+          if (x + 1 < tx + T) { d = lum[r + x + 1] - c; dx2 += d * d; ndx++; }
+          if (y + 1 < ty + T) { d = lum[r + w + x] - c; dy2 += d * d; ndy++; }
+          if (x > tx && x + 1 < tx + T) { d = 2 * c - lum[r + x - 1] - lum[r + x + 1]; dxx2 += d * d; ndxx++; }
+          if (y > ty && y + 1 < ty + T) { d = 2 * c - lum[r - w + x] - lum[r + w + x]; dyy2 += d * d; ndyy++; }
+        }
+      }
+      var mdx = dx2 / ndx, mdy = dy2 / ndy;
+      ex += mdx; ey += mdy;
+      ratios.push(Math.min((dxx2 / ndxx) / Math.max(1e-6, mdx), (dyy2 / ndyy) / Math.max(1e-6, mdy)));
+    }
+    var sharp = null, aniso = null;
+    if (ratios.length >= 4) { ratios.sort(function (a, b) { return a - b; }); sharp = ratios[Math.floor(ratios.length * 0.75)]; aniso = Math.min(ex, ey) / Math.max(1e-6, Math.max(ex, ey)); }
+    var rh = [], rn = 0, sat = 0;
+    for (t = 0; t < 256; t++) rh[t] = 0;
+    for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) { var v2 = lum[y * w + x]; rh[v2]++; rn++; if (v2 >= 250) sat++; }
+    var p75 = 255; acc = 0;
+    for (t = 0; t < 256; t++) { acc += rh[t]; if (acc >= rn * 0.75) { p75 = t; break; } }
+    return { p90: p90, sharp: sharp, aniso: aniso, tiles: ratios.length, sat: rn ? sat / rn : 0, p75: p75 };
+  }
+  function qualityVerdict(r) {
+    if (r.p90 < 130) return 'الإضاءة ضعيفة، صوّر في مكان أنور';
+    if (r.sharp !== null && r.sharp < 0.42) return 'الصورة مش حادة (مهزوزة أو الفوكس مش مظبوط). ثبّت إيدك واضغط على الورقة للفوكس وصوّر تاني';
+    if (r.aniso !== null && r.aniso < 0.26) return 'الصورة مهزوزة (الإيد اتحركت وقت التصوير). ثبّت الموبايل وصوّر تاني';
+    if (r.sat >= 0.01 && r.sat < 0.6 && r.p75 < 240) return 'في لمعة على الورقة ممكن تمسح أرقام. ميّل الموبايل شوية أو اطفي الكشاف وصوّر تاني';
+    return null;
+  }
+  // على نسخة لحد 1200 بكسل عرض (زي A2R). بيتفحص الأصل قبل الفلتر (الفلتر بيفتّح الصورة ويخبّي الضلمة/الهزة) ولو مفيش أصل → الإيصال نفسه
+  function qCheck(it, cb) {
+    var f = (it && (it.o || it.f)) || '';
+    if (!f) { setTimeout(function () { cb(null); }, 0); return; }
+    V.qc = V.qc || {};
+    if (V.qc.hasOwnProperty(f)) { setTimeout(function () { cb(V.qc[f]); }, 0); return; }
+    var im = new Image();
+    im.onload = function () {
+      var res = null;
+      try {
+        var w0 = im.naturalWidth, h0 = im.naturalHeight, k = Math.min(1, 1200 / w0);
+        var w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+        if (w >= 16 && h >= 16) {
+          var c = document.createElement('canvas'); c.width = w; c.height = h;
+          var g = c.getContext('2d'); g.drawImage(im, 0, 0, w, h);
+          res = qualityVerdict(qualityJob(g.getImageData(0, 0, w, h).data, w, h));
+          c.width = 1; c.height = 1;
+        }
+      } catch (e) { res = null; }
+      V.qc[f] = res; cb(res);
+    };
+    im.onerror = function () { if (it.o && f === it.o && it.f) { qCheck({ f: it.f }, function (m) { V.qc[f] = m; cb(m); }); return; } cb(null); };
+    im.src = RU('w/' + f);
+  }
+  function qToast(it, num) { setTimeout(function () { qCheck(it, function (m) { if (m) toast('إيصال رقم ' + num + ': ' + m); }); }, 1800); }
+  // قبل الإرسال: تحذيرات بس (كمل / رجوع) — مبيمنعش
+  function preSendReceipts(s, go) {
+    var w = [], blur = {}, order = [], i = 0, n = s.files.length;
+    busy('بنراجع الإيصالات...');
+    function step() {
+      if (i >= n) { done(); return; }
+      var num = i + 1;
+      qCheck(s.files[i], function (m) {
+        if (m) { if (!blur[m]) { blur[m] = []; order.push(m); } blur[m].push(num); }
+        i++; setTimeout(step, 0);
+      });
+    }
+    function done() {
+      busy();
+      var j;
+      for (j = 0; j < order.length; j++) w.push('إيصال رقم ' + blur[order[j]].join('، ') + ': ' + order[j]);
+      if (sentToday('receipt') || (s.wasSent && dayKey(s.wasSentAt || 0) === dayKey())) w.push('إيصالات الدفع اتبعتت النهارده قبل كده. لو بتبعت نسخة معدّلة تمام، غير كده اتأكد إنها مش مكررة');
+      if (!w.length) { go(); return; }
+      ask('<div class="dt"><span class="wi">&#9888;</span> خد بالك</div>' + w.map(function (x) { return '<div style="margin-bottom:6px">' + esc(x) + '</div>'; }).join(''), 'كمل', 'رجوع', function (y) { if (y) go(); });
+    }
+    step();
+  }
 
   // ---------------- سجل الإرسال ----------------
   // بيتسجل لما شاشة الإرسال تتفتح (بعد ما الملف يجهز). بيفضل على التليفون لحد ما يتمسح بالإيد.
@@ -4369,7 +4852,7 @@ input{-webkit-user-select:text;user-select:text}
     setFull: setFull, redetect: redetect, retake: retake, toResult: toResult, pickFilter: pickFilter, backToCrop: backToCrop, confirmShot: confirmShot,
     tagSize: tagSize, tagToggle: tagToggle, tagReset: tagReset, saveFields: saveFields, retakeBatch: retakeBatch, sendBatch: sendBatch,
     shoot: shoot, pickGallery: pickGallery, delRec: delRec, sendPdf: sendPdf, pageMenu: pageMenu, pgDo: pgDo, pgClose: pgClose,
-    pvGo: pvGo, pvEdit: pvEdit, applyAll: applyAll, allPick: allPick, rotPrev: rotPrev, showReceipts: showReceipts, setTheme: setTheme, setMode: setMode, sysTap: sysTap, sysRetake: sysRetake, sysDelete: sysDelete, showBatch: showBatch,
+    pvGo: pvGo, pvEdit: pvEdit, pdfView: pdfView, pdfSmall: pdfSmall, pdfOrig: pdfOrig, pvSendPdf: pvSendPdf, shareImgs: shareImgs, applyAll: applyAll, allPick: allPick, rotPrev: rotPrev, showReceipts: showReceipts, setTheme: setTheme, setMode: setMode, sysTap: sysTap, sysRetake: sysRetake, sysDelete: sysDelete, showBatch: showBatch,
     chooseSource: chooseSource, sheetPick: sheetPick, sheetCancel: sheetCancel, openMenu: openMenu, closeMenu: closeMenu, changeAccount: changeAccount, setupBack: setupBack,
     openSettings: openSettings, openLog: openLogFrom, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ,
     setTrim: setTrim, adjToggle: adjToggle, adjZero: adjZero, adjReset: adjReset, adjTxt: adjTxt, openArch: openArch, archView: archView, archRestore: archRestore,
