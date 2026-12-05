@@ -1561,7 +1561,7 @@ input{-webkit-user-select:text;user-select:text}
     if (ocrState === 1) return;
     ocrState = 1;
     var sc = D.createElement('script');
-    sc.src = 'ocr/ocr.js?v=1';
+    sc.src = 'ocr/ocr.js?v=2';
     sc.onload = function () { ocrState = W.A2ROCR ? 2 : 3; flush(); };
     sc.onerror = function () { ocrState = 3; flush(); };
     D.getElementsByTagName('head')[0].appendChild(sc);
@@ -1570,7 +1570,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 2.3';
+  var WEB_VER = 'web 2.4';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -1791,6 +1791,11 @@ input{-webkit-user-select:text;user-select:text}
             o.parts = r.parts; o.missing = r.missing; o.detail = r.detail || ''; o.hasText = r.hasText; o.summary = r.summary;
             o.reprint = r.reprint; o.batchClosed = r.batchClosed;
             if (r.date !== null) o.date = r.date;
+            // v7.4: أكتر من ورقة في صورة واحدة
+            o.slips = r.slips || 1; o.dup = !!r.dup;
+            if (r.dates) o.dates = r.dates; if (r.batchNos) o.batchNos = r.batchNos;
+            if (r.missList) o.missList = r.missList;
+            if (r.batchNo) o.batchNo = r.batchNo; if (r.tid) o.tid = r.tid;
           }
           call('onOcr', o);
         });
@@ -1876,7 +1881,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'c3e81a5f72d4';
+  var A2R_BUILD = 'f7a21c904d68';
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -4089,12 +4094,24 @@ function camFillStats(rgba, w, h, q) {
   function dmyOk(d) { return /^\d{2}\/\d{2}\/\d{4}$/.test(d || ''); }
   // نفس تنبيهات A2R (من غير تنبيه رقم الماكينة — CAM مفيهوش أرقام ماكينات الوحدات)
   function ocrWarnings(r, s) {
-    var w = [];
+    var w = [], i;
     if (!r || !r.hasText) return w;
     if (r.summary) w.push('الورقة دي SUMMARY REPORT (سمري) ومش إغلاق باتش صحيح!');
     if (r.reprint) w.push('الورقة مكتوب عليها REPRINT (إعادة طباعة) وليست إغلاق باتش أصلي!');
     if (!r.batchClosed && !r.summary) w.push('لم يتم العثور على جملة "BATCH CLOSED SUCCESSFULLY" — اتأكد إن الورقة إغلاق باتش صحيح');
+    if (r.dup) w.push('نفس الباتش متصور مرتين في الصورة — اتأكد إن دي مش نفس الورقة');
     if (dmyOk(r.date) && dmyOk(s.date) && r.date !== s.date) w.push('تاريخ الباتش في الصورة (' + r.date + ') مختلف عن تاريخ النهارده (' + s.date + ')');
+    // v7.4: لو الأوراق تواريخها مختلفة عن بعض، التنبيه لكل ورقة لوحدها (التاريخ العام بيبقى فاضي ساعتها)
+    if (!r.date && r.dates) {
+      var seen = {};
+      for (i = 0; i < r.dates.length; i++) {
+        var dt = r.dates[i];
+        if (dmyOk(dt) && dmyOk(s.date) && dt !== s.date && !seen[dt]) {
+          seen[dt] = 1;
+          w.push('تاريخ الورقة رقم ' + (i + 1) + ' في الصورة (' + dt + ') مختلف عن تاريخ النهارده (' + s.date + ')');
+        }
+      }
+    }
     return w;
   }
   window.onOcr = function (r) {
@@ -4109,7 +4126,9 @@ function camFillStats(rgba, w, h, q) {
     if (r.count && (!f.c || f.c === a.c)) { f.c = r.count; a.c = r.count; }
     if (r.total && (!f.t || f.t === a.t)) { f.t = r.total; a.t = r.total; }
     var n;
-    if (!r.count && !r.total) n = 'معرفتش أقرا الأرقام من الصورة، اكتبها بإيدك';
+    // v7.4: ورقة من الأوراق مش واضحة → الخانات بتفضل فاضية، والملحوظة بتقول أنهي ورقة
+    if ((r.slips || 1) > 1 && (r.missing || 0) > 0) n = 'الورقة رقم ' + (r.missList || [r.missing]).join(' و ') + ' مش واضحة في الصورة — اكتب الأرقام بإيدك وراجعهم من الصورة';
+    else if (!r.count && !r.total) n = 'معرفتش أقرا الأرقام من الصورة، اكتبها بإيدك';
     else if (!r.count || !r.total) n = 'اتقرا جزء بس من الصورة، كمّل الباقي وراجع القيم';
     else if ((r.missing || 0) > 0) n = 'في ورقة باتش مش واضحة في الصورة، الإجمالي والعدد ممكن يكونوا ناقصين. راجعهم من الصورة';
     else if ((r.parts || 1) > 1) n = 'اتقرا ' + r.parts + ' أوراق باتش في الصورة واتجمعوا (' + r.detail + '). راجع القيم قبل الإرسال';
