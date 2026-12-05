@@ -1,7 +1,8 @@
 // A2R CAM (نسخة الموقع): يفتح من غير نت بعد أول مرة، وبيبلّغ الصفحة لو الموقع اتحدّث على GitHub.
+// v7.4.1: ocr.js (ملف القراية الصغير) من النت الأول، عشان تعديلات القراية توصل (كان بيفضل القديم من الكاش للأبد)
 // v7: index.html من النت الأول (ولو مفيش نت من الكاش)، والصفحة بتشيّك على التحديث وهي مفتوحة.
 'use strict';
-var SHELL = 'a2rcam-shell-v3', OCR = 'a2rcam-ocr-v1';
+var SHELL = 'a2rcam-shell-v4', OCR = 'a2rcam-ocr-v1';
 var FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', function (e) {
   // بيشتغل على طول (زي v6) — الصفحات المفتوحة بيظهرلها «في تحديث جديد للموقع» ومحدش بيتعمله reload غصب عنه
@@ -64,6 +65,27 @@ self.addEventListener('fetch', function (e) {
   // فحص التحديث من الصفحة (index.html?v=…): من النت على طول من غير كاش
   if (p === scope + 'index.html' && u.search && rq.mode !== 'navigate') return;
   if (rq.mode === 'navigate' || p === scope || p === scope + 'index.html') { page(e); return; }
+  if (p === scope + 'ocr/ocr.js') {
+    // v7.4.1: من النت الأول (من غير كاش المتصفح)، ولو مفيش نت أو بطيء (4 ثواني) من الكاش
+    e.respondWith(caches.open(OCR).then(function (c) {
+      return new Promise(function (res) {
+        var done = false;
+        var t = setTimeout(function () {
+          c.match(rq, { ignoreSearch: true }).then(function (hit) { if (hit && !done) { done = true; res(hit); } });
+        }, 4000);
+        fetch(new Request(u.pathname, { cache: 'no-cache' })).then(function (r) {
+          if (r && r.ok) { c.put(rq, r.clone()); if (!done) { done = true; clearTimeout(t); res(r); } return; }
+          throw new Error('bad');
+        })['catch'](function () {
+          c.match(rq, { ignoreSearch: true }).then(function (hit) {
+            if (done) return; done = true; clearTimeout(t);
+            res(hit || Response.error());
+          });
+        });
+      });
+    }));
+    return;
+  }
   if (p.indexOf(scope + 'ocr/') === 0) {
     // ملفات القراية (كبيرة): تتحمل مرة واحدة وقت أول قراية وتتحفظ
     e.respondWith(caches.open(OCR).then(function (c) {
