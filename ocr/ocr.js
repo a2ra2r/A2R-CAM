@@ -351,6 +351,29 @@ var BatchParser = (function () {
     return r;
   }
   function single(a) { return combine(a, null); }
+  /** v7.4.1: تصويت بين أكتر من قراية لنفس الورقة: قيمة مؤكدة (قوة 2) من غير تعارض، أو نفس القيمة في قرايتين على الأقل. */
+  function vote(rs) {
+    function one(get, str) {
+      var strong = null, clash = false, m = new OMap(), i, v;
+      for (i = 0; i < rs.length; i++) {
+        if (rs[i] === null) continue;
+        v = get(rs[i]); if (v === null) continue;
+        if (str(rs[i]) >= 2) { if (strong === null) strong = v; else if (strong !== v) clash = true; }
+        inc(m, v);
+      }
+      if (clash) return [null, -1];
+      if (strong !== null) return [strong, 2];
+      var best = mode(m);
+      if (best === null || freq(m, best) < 2) return [null, -1];
+      for (i = 0; i < m.k.length; i++) if (m.k[i] !== best && m.v[i] === freq(m, best)) return [null, -1];
+      return [best, 1];
+    }
+    var r = new Result(null, null);
+    var c = one(function (x) { return x.count; }, function (x) { return x.cStr; });
+    var t = one(function (x) { return x.total; }, function (x) { return x.tStr; });
+    r.count = c[0]; r.cStr = c[1]; r.total = t[0]; r.tStr = t[1];
+    return r;
+  }
 
   function isSystemSlip(rows) {
     for (var i = 0; i < rows.length; i++) {
@@ -453,7 +476,9 @@ var BatchParser = (function () {
     if (wd.conf < 50) return false;
     var a = 0, i, c;
     for (i = 0; i < wd.text.length; i++) { c = wd.text.charAt(i); if (isDigit(c) || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) a++; }
-    return a >= 2 && (wd.b - wd.t) <= h * 0.08;
+    // v7.4.1: كلمة عرضها أكبر بكتير من عدد حروفها = زبالة معدية الفراغ بين ورقتين (زي «so» عرضها 170 بكسل)
+    var wh = wd.b - wd.t;
+    return a >= 2 && wh <= h * 0.08 && (wd.r - wd.l) <= Math.max(wh, 8) * (wd.text.length + 1) * 1.1;
   }
   /** أعمدة الأوراق: [[x0, x1], ...] بالبكسل — فاضية لو مفيش ورقتين واضحين على الأقل. */
   function columns(words, w, h) {
@@ -466,9 +491,12 @@ var BatchParser = (function () {
       var a = Math.max(0, Math.floor(wd.l)), b = Math.min(w - 1, Math.ceil(wd.r));
       for (x = a; x <= b; x++) cov[x]++;
     }
-    var minGap = Math.max(6, Math.round(w * 0.012)), runs = [], s = -1, lastEnd = -1;
+    var minGap = Math.max(6, Math.round(w * 0.012)), runs = [], s = -1, lastEnd = -1, mc = 0;
+    for (x = 0; x < w; x++) mc = Math.max(mc, cov[x]);
+    // v7.4.1: كلمة واحدة غلط في الفراغ متلزقش الورقتين (لو في سطور كتير)
+    var lim = mc >= 15 ? 1 : 0;
     for (x = 0; x <= w; x++) {
-      var on = x < w && cov[x] > 0;
+      var on = x < w && cov[x] > lim;
       if (on && s < 0) {
         if (runs.length && x - lastEnd - 1 < minGap) { s = runs.pop()[0]; } else s = x;
       } else if (!on && s >= 0) { runs.push([s, x - 1]); lastEnd = x - 1; s = -1; }
@@ -536,7 +564,7 @@ var BatchParser = (function () {
 
   return { Line: Line, Result: Result, read: read, combine: combine, single: single, parseRows: parseRows, meta: meta,
     messyNumbers: messyNumbers, letters: letters, fuzzy: fuzzy, rowsOf: rowsOf, sum: sum,
-    Word: Word, columns: columns, dateReads: dateReads, sureDate: sureDate, batchNo: batchNo, tidOf: tidOf };
+    Word: Word, columns: columns, vote: vote, dateReads: dateReads, sureDate: sureDate, batchNo: batchNo, tidOf: tidOf };
 })();
 if (typeof module !== 'undefined') module.exports = BatchParser;
 // قراية الباتش في نسخة الموقع — نفس Ocr.java: قرايتين (أبيض وأسود PSM 4، وبعدين رمادي PSM 6 لو مش متأكد)
@@ -735,15 +763,50 @@ if (typeof module !== 'undefined') module.exports = BatchParser;
     });
   }
   /** v7.4: كل ورقة لوحدها، والجمع زي A2R (sumBatchSheets): لازم كل الأوراق تتقرا وإلا الخانات تفضل فاضية. */
-  function readSlips(wk, blob, gw, cols, until, my) {
+  // v7.4.1: كلمات القراية الأولى (الصورة كلها) اللي جوه عمود الورقة → قراية زيادة ببلاش
+  function wordsRead(words, c) {
+    var ls = [], i, wd, cx;
+    for (i = 0; i < words.length; i++) {
+      wd = words[i]; cx = (wd.l + wd.r) / 2;
+      if (cx >= c[0] && cx < c[1]) ls.push(new BP.Line(wd.text, wd.l, wd.t, wd.r, wd.b));
+    }
+    return ls.length >= 6 ? BP.read(ls) : null;
+  }
+  // v7.4.1: لو الورقة متقريتش بالقرايتين: قرايتين كمان بطريقة تانية + كلمات القراية الأولى، وتصويت
+  function retrySlip(wk, g, o, extra, until, my) {
+    var reads = [o.a, o.b, extra], bw = null;
+    var left = function () { return until - Date.now(); };
+    function more(px, psm) {
+      if (my !== seq || left() <= 0 || o.dead) return Promise.resolve();
+      return withTimeout(recognize(wk, px, g.w, g.h, psm), left()).then(function (ls) { reads.push(BP.read(ls)); }, function (e) {
+        if (String(e.message) === 'timeout') { killWorker(); o.dead = true; }
+      });
+    }
+    function done() { var v = BP.vote(reads); return v.count !== null && v.total !== null; }
+    if (done()) return Promise.resolve(BP.vote(reads));
+    bw = threshold(g.px, g.w, g.h);
+    return more(bw, 6).then(function () {
+      if (done()) return;
+      return more(g.px, 4);
+    }).then(function () { return BP.vote(reads); });
+  }
+  function readSlips(wk, blob, gw, cols, until, my, words) {
     var res = [], k = 0;
     function next() {
       if (k >= cols.length) return Promise.resolve(res);
-      var c = cols[k++];
+      var c = cols[k++], gg = null;
       return loadGray(blob, c[0] / gw, c[1] / gw).then(function (g) {
         if (my !== seq) throw new Error('cancelled');
+        gg = g;
         return readGray(wk, g, until, my);
-      }).then(function (o) { res.push(o.r); return next(); });
+      }).then(function (o) {
+        var r = o.r;
+        if (r.count !== null && r.total !== null) { res.push(r); return next(); }
+        return retrySlip(wk, gg, o, wordsRead(words || [], c), until, my).then(function (v) {
+          if (v.count !== null && v.total !== null) { r.count = v.count; r.total = v.total; r.cStr = v.cStr; r.tStr = v.tStr; }
+          res.push(r); return next();
+        });
+      });
     }
     return next();
   }
@@ -792,7 +855,7 @@ if (typeof module !== 'undefined') module.exports = BatchParser;
       var cols = o.cols;
       if (cols.length >= 2 && my === seq) {
         // ورقتين أو أكتر جنب بعض: القراية الكاملة مش نافعة (Tesseract بيلزق السطور) → كل ورقة لوحدها
-        return readSlips(wk0, blob, g.w, cols, until, my).then(function (rs) { out = multiResult(rs); }, function (e) {
+        return readSlips(wk0, blob, g.w, cols, until, my, o.words).then(function (rs) { out = multiResult(rs); }, function (e) {
           var m = String(e && e.message || e);
           if (m === 'cancelled') throw e;
           var r = new BP.Result(null, null); r.slips = cols.length; r.missing = cols.length; r.hasText = o.a.hasText; r.batchClosed = o.a.batchClosed;
