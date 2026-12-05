@@ -115,6 +115,13 @@ input{-webkit-user-select:text;user-select:text}
 .th{display:inline-block;vertical-align:top;width:100px;height:134px;background:#fff;border:2px solid #1976D2;border-radius:8px;position:relative;margin:5px;overflow:hidden}
 .th .ti{position:absolute;top:0;left:0;right:0;bottom:0;background-color:#fff;background-repeat:no-repeat;background-position:center center;-webkit-background-size:contain;background-size:contain}
 .th .x{position:absolute;top:3px;right:3px;background:#d32f2f;color:#fff;border-radius:13px;width:26px;height:26px;font-size:14px;text-align:center;line-height:26px;font-weight:bold}
+.th .us{position:absolute;top:34px;left:3px;right:3px;background:#d32f2f;color:#fff;border-radius:6px;font-size:11px;font-weight:bold;text-align:center;line-height:18px}
+.stm{margin:8px 10px 4px;padding:8px 10px;border-radius:10px;border:1px solid rgba(128,128,128,.35);font-size:13px}
+.stm .bar{height:8px;border-radius:4px;background:rgba(128,128,128,.25);margin-top:5px;overflow:hidden}
+.stm .bar div{height:8px;border-radius:4px}
+.stm .s{font-size:12px;margin-top:4px;opacity:.9}
+.stm .ioh{margin-top:6px;font-size:12px;padding:6px 8px;border-radius:8px;background:rgba(245,124,0,.15);color:#E65100;position:relative;padding-left:26px}
+.stm .ioh span{position:absolute;left:6px;top:4px;font-weight:bold;cursor:pointer}
 .th .n{position:absolute;bottom:3px;left:3px;background:#0D47A1;color:#fff;border-radius:8px;padding:0 7px;font-size:12px;font-weight:bold}
 .th.plus{border-style:dashed;background:#EAF6FF;color:#1976D2;font-size:44px;line-height:130px;font-weight:bold}
 #busy,#dlg{position:absolute;top:0;left:0;right:0;bottom:0;display:none;z-index:9}
@@ -594,8 +601,72 @@ input{-webkit-user-select:text;user-select:text}
     if (mem[k] && mem[k].u) try { URLx.revokeObjectURL(mem[k].u); } catch (e) { /* ignore */ }
     delete mem[k];
   }
-  function putFile(k, b, cb) { memSet(k, b); stPut(k, b, cb); }
-  function delFile(k) { memDel(k); stDel(k); }
+  // v7.3: الصور اللي ماتحفظتش (المساحة اتملت) — بتفضل في الذاكرة، وبنحاول نحفظها تاني لما حاجة تتمسح
+  var unsaved = {}, sz = {}, retryT = null, retrying = false;
+  function putFile(k, b, cb) {
+    memSet(k, b);
+    stPut(k, b, function (ok) {
+      if (ok) { delete unsaved[k]; sz[k] = (b && b.size) || 0; }
+      else { unsaved[k] = 1; if (!tmpKey(k)) call('A2RStoreFail', k); } // نسخ الشغل المؤقتة (_photo/_small/q/) مبتطلعش رسالة
+      if (cb) cb(ok);
+    });
+  }
+  function delFile(k) { memDel(k); stDel(k); delete sz[k]; if (unsaved[k]) delete unsaved[k]; else retrySoon(); }
+  function tmpKey(k) { return k.charAt(0) === '_' || k.indexOf('q/') === 0; }
+  function unsavedKeys() { var l = [], k; for (k in unsaved) if (unsaved.hasOwnProperty(k)) { if (mem[k]) l.push(k); else delete unsaved[k]; } return l; }
+  function retrySoon() { if (!unsavedKeys().length) return; if (retryT) clearTimeout(retryT); retryT = setTimeout(function () { retryT = null; retryUnsaved(); }, 700); }
+  function retryUnsaved(cb) {
+    var l = unsavedKeys(), ok = 0, bad = 0, i = 0;
+    if (!l.length || retrying) { if (cb) cb({ ok: 0, left: l.length }); return; }
+    retrying = true;
+    (function one() {
+      if (i >= l.length) {
+        retrying = false;
+        var res = { ok: ok, left: bad };
+        if (ok) call('A2RStoreRetried', res);
+        if (cb) cb(res);
+        return;
+      }
+      var k = l[i++], m = mem[k];
+      if (!m || !unsaved[k]) { one(); return; }
+      stPut(k, m.b, function (y) {
+        if (y) { if (!tmpKey(k)) ok++; delete unsaved[k]; sz[k] = (m.b && m.b.size) || 0; } else if (!tmpKey(k)) bad++;
+        one();
+      });
+    })();
+  }
+  var persisted = null;
+  function lsBytes() {
+    var n = 0, i, k;
+    try { var ls = W.localStorage; for (i = 0; i < ls.length; i++) { k = ls.key(i); if (k && k.indexOf('a2rcamw.f.') !== 0) n += ((ls.getItem(k) || '').length + k.length) * 2; } } catch (e) { /* ignore */ }
+    return n;
+  }
+  function usage(arch, cb) {
+    var own = lsBytes(), ar = 0, set = {}, i, k;
+    for (i = 0; arch && i < arch.length; i++) if (arch[i]) set[arch[i]] = 1;
+    for (k in sz) if (sz.hasOwnProperty(k)) { own += sz[k]; if (set[k]) ar += sz[k]; }
+    var base = { own: own, arch: ar, est: false, usage: own, quota: 0 };
+    var done = false;
+    function fin(o) { if (done) return; done = true; cb(o); }
+    try {
+      if (navigator.storage && navigator.storage.estimate) {
+        later(function () { fin(base); }, 2500);
+        navigator.storage.estimate().then(function (e) {
+          if (e && e.quota) fin({ own: own, arch: ar, est: true, usage: Math.max(e.usage || 0, 0), quota: e.quota });
+          else fin(base);
+        }, function () { fin(base); });
+        return;
+      }
+    } catch (e1) { /* ignore */ }
+    fin(base);
+  }
+  W.A2RStore = {
+    isUnsaved: function (k) { return !!(k && unsaved[k] && mem[k]); },
+    count: function () { var l = unsavedKeys(), n = 0, i; for (i = 0; i < l.length; i++) if (!tmpKey(l[i])) n++; return n; },
+    retry: function (cb) { retryUnsaved(cb); },
+    usage: usage,
+    persisted: function () { return persisted; }
+  };
 
   function loadAll(done) {
     var fin = false;
@@ -609,7 +680,7 @@ input{-webkit-user-select:text;user-select:text}
           k = ls.key(i);
           if (k && k.indexOf('a2rcamw.f.') === 0) {
             var n = k.substring(10);
-            try { mem[n] = { b: b64ToBlob(ls.getItem(k)), u: null }; if (n.indexOf('q/') === 0) qkeys.push(n); } catch (e) { /* ignore */ }
+            try { mem[n] = { b: b64ToBlob(ls.getItem(k)), u: null }; sz[n] = (ls.getItem(k) || '').length * 2; if (n.indexOf('q/') === 0) qkeys.push(n); } catch (e) { /* ignore */ }
           }
         }
       } catch (e) { /* ignore */ }
@@ -630,14 +701,14 @@ input{-webkit-user-select:text;user-select:text}
           var c = cur.result;
           if (!c) { end(); return; }
           var k = String(c.key);
-          mem[k] = { b: c.value, u: null };
+          mem[k] = { b: c.value, u: null }; sz[k] = (c.value && c.value.size) || 0;
           if (k.indexOf('q/') === 0) qkeys.push(k);
           c['continue']();
         };
         cur.onerror = function () { end(); };
       } catch (e) { end(); }
     };
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(function (p) { persisted = !!p; }, function () { persisted = false; }); } catch (e) { /* ignore */ }
   }
 
   // ---------------- شغل في الخلفية واحد ورا التاني (زي الـworker في الـJava) ----------------
@@ -1499,7 +1570,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 2.2';
+  var WEB_VER = 'web 2.3';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -1805,7 +1876,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'b7e2f94a6c13';
+  var A2R_BUILD = 'c3e81a5f72d4';
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -3036,12 +3107,28 @@ function camFillStats(rgba, w, h, q) {
     }
     return true;
   }
+  // v7.3: لون اللي جوه الشكل ولون اللي برّه (ورق أبيض/رمادي = نفس اللون؛ خشب/مكتب بيج = لون تاني)
+  var ci = [0, 0, 0, 0], co = [0, 0, 0, 0];
   for (j = 0; j < h; j += 2) for (i = 0; i < w; i += 2) {
-    if (inside((i + 0.5) / w, (j + 0.5) / h)) continue;
+    var pp = (j * w + i) * 4, rr = rgba[pp], gg = rgba[pp + 1], bb = rgba[pp + 2], mm = (rr + gg + bb) / 3;
+    var isIn = inside((i + 0.5) / w, (j + 0.5) / h), cc = isIn ? ci : co;
+    if (mm >= 60) { cc[0]++; cc[1] += (rr - mm) / mm * 100; cc[2] += (gg - mm) / mm * 100; cc[3] += (bb - mm) / mm * 100; }
+    if (isIn) continue;
     var k2 = j * w + i; ot++;
     if (isP(k2)) ob++; else if (L[k2] < inkT) oi++;
   }
-  return { paper: paper, sides: sides, out: ot, outBright: ot ? ob / ot : 0, outInk: ot ? oi / ot : 0 };
+  var cdist = 0, touch = 0;
+  if (q && ci[0] && co[0]) {
+    cdist = Math.sqrt(Math.pow(ci[1] / ci[0] - co[1] / co[0], 2) + Math.pow(ci[2] / ci[0] - co[2] / co[0], 2) + Math.pow(ci[3] / ci[0] - co[3] / co[0], 2));
+  }
+  if (q) {
+    var tt = 0.035, e2;
+    for (e2 = 0; e2 < 4; e2++) {
+      var P = q[e2], Q = q[(e2 + 1) % 4];
+      if ((P.y < tt && Q.y < tt) || (P.y > 1 - tt && Q.y > 1 - tt) || (P.x < tt && Q.x < tt) || (P.x > 1 - tt && Q.x > 1 - tt)) touch++;
+    }
+  }
+  return { paper: paper, sides: sides, out: ot, outBright: ot ? ob / ot : 0, outInk: ot ? oi / ot : 0, cdist: cdist, touch: touch };
 }
 
   function fillsFrame(st, q) {
@@ -3049,6 +3136,10 @@ function camFillStats(rgba, w, h, q) {
     for (k = 0; k < 4; k++) if (sd[k] >= 0.35) c++;
     if (m < 0.5 || c < 3) return false;
     if (!q) return true;
+    // v7.3: ورقة واضحة على مكتب/خشب فاتح (مش لامسة حرف الصورة وصغيرة) → ناخد الورقة، مش الصورة كلها
+    if (st.touch < 1 && area(q) < 0.6) return false;
+    // v7.3: لون اللي برّه غير لون الورقة (بيج/خشب) → ده مكتب مش ورق
+    if (st.cdist >= 12) return false;
     // اللي برّه الشكل اللي اتحدد ورق فاتح وعليه كتابة → الشكل قاطع جزء من الورقة نفسها
     return st.outBright >= 0.5 && (st.outInk >= 0.012 || area(q) >= 0.85);
   }
@@ -3167,7 +3258,7 @@ function camFillStats(rgba, w, h, q) {
       } catch (e2) { /* ignore */ }
     }
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('مفيش مساحة كفاية لحفظ البيانات'); } }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { stFull(true); } }
   function sess(id) { var i; for (i = 0; i < S.sessions.length; i++) if (S.sessions[i].id === id) return S.sessions[i]; return null; }
   function cur() { return S.cur ? sess(S.cur) : null; }
   function sentToday(kind) {
@@ -3197,6 +3288,90 @@ function camFillStats(rgba, w, h, q) {
     dlgCb = cb; $('dlg').style.display = 'block';
   }
   window.A2RUI = { ask: ask, toast: toast, busy: busy };
+  // ---------------- v7.3: المساحة (الموقع بس — في التطبيق A2RStore مش موجود فمفيش حاجة بتتغير) ----------------
+  var stFullT = 0, stFullP = false;
+  function ST() { return window.A2RStore || null; }
+  function stUn(f) { try { var x = ST(); return !!(x && f && x.isUnsaved(f)); } catch (e) { return false; } }
+  function itUn(it) { return !!it && (stUn(it.f) || stUn(it.t) || stUn(it.o)); }
+  function sessUn(s) {
+    if (!s || !ST()) return false;
+    if (s.kind === 'batch') return itUn(s.batch) || itUn(s.sys);
+    var i; for (i = 0; s.files && i < s.files.length; i++) if (itUn(s.files[i])) return true;
+    return false;
+  }
+  function later0(f) { setTimeout(f, 60); }
+  function stFull(meta) {
+    var t = now();
+    if (stFullP || t - stFullT < 4000) return;
+    stFullT = t;
+    later0(stRefresh);
+    if ($('dlg').style.display === 'block') { toast('المساحة اتملت — فيه حاجات مااتحفظتش'); return; }
+    stFullP = true;
+    ask('<b>المساحة اتملت — ' + (meta ? 'الشغل ده مااتحفظش' : 'الصورة دي مااتحفظتش') + '.</b><br>امسح شغل قديم من «ملفاتي» أو الأرشيف وجرّب تاني.' +
+      '<br><small>' + (meta ? 'شغلك لسه موجود طول ما الصفحة مفتوحة، وبعد ما تمسح حاجة هيتحفظ مع أول حركة — متقفلش الصفحة قبلها.' : 'الصورة لسه موجودة طول ما الصفحة مفتوحة، ولما تمسح حاجة هتتحفظ لوحدها — متقفلش الصفحة قبلها.') + '</small>', 'افتح ملفاتي', 'تمام', function (y) {
+      stFullP = false;
+      if (y) goHome();
+    });
+  }
+  window.A2RStoreFail = function () { stFull(false); };
+  window.A2RStoreRetried = function (r) {
+    if (r && r.ok) toast(r.left ? 'اتحفظ جزء من الصور، ولسه فيه صور مش محفوظة' : 'الصور اللي ماكانتش محفوظة اتحفظت ✓');
+    later0(stRefresh);
+  };
+  // بيعيد رسم الشاشة الحالية علشان علامة «مش محفوظة» تظهر/تختفي
+  function stRefresh() {
+    try {
+      if (S.screen === 'receipts' && V.screen === 'receipts') showRecList();
+      else if (S.screen === 'batch' && V.screen === 'batch') batchWarn(cur());
+      else if (S.screen === 'home' && V.screen === 'home') renderFiles();
+    } catch (e) { /* ignore */ }
+  }
+  function stRetry() { var x = ST(); try { if (x && x.count()) x.retry(); } catch (e) { /* ignore */ } }
+  function fmtB(n) {
+    if (n >= 1073741824) return (Math.round(n / 107374182.4) / 10) + ' جيجا';
+    if (n >= 1048576) return (n >= 104857600 ? Math.round(n / 1048576) : Math.round(n / 104857.6) / 10) + ' ميجا';
+    return Math.max(1, Math.round(n / 1024)) + ' كيلو';
+  }
+  function archNames() { var l = [], i, o; for (i = 0; i < S.archive.length; i++) { o = S.archive[i]; l.push(o.f, o.t, o.o || ''); } return l; }
+  function isIOS() { var u = navigator.userAgent || ''; return /iP(hone|ad|od)/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1); }
+  function iosHintX(ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); try { localStorage.setItem('a2rcamw.iosHint', '1'); } catch (e) { /* ignore */ } var e2 = $('ioh'); if (e2) e2.style.display = 'none'; }
+  window.iosHintX = iosHintX;
+  function meterFill() {
+    var x = ST(), e = $('stm'); if (!x || !e) return;
+    x.usage(archNames(), function (u) {
+      var e3 = $('stm'); if (!e3) return;
+      var h = '', pct = 0, col = '#2E9E4A';
+      if (u.est && u.quota) {
+        pct = Math.min(100, Math.round(u.usage / u.quota * 100));
+        if (pct > 90) col = '#d32f2f'; else if (pct >= 70) col = '#F57C00';
+        h += '<div class="t">المساحة: ' + fmtB(u.usage) + ' من ' + fmtB(u.quota) + ' (' + pct + '%)</div>' +
+          '<div class="bar"><div style="width:' + Math.max(2, pct) + '%;background:' + col + '"></div></div>';
+      } else h += '<div class="t">المساحة المستخدمة: ' + fmtB(u.own) + '</div>';
+      if (u.arch) h += '<div class="s">منها الأرشيف: ' + fmtB(u.arch) + '</div>';
+      if (pct > 90) h += '<div class="s" style="color:#d32f2f;font-weight:bold">المساحة قربت تخلص — امسح شغل قديم</div>';
+      var un = unCount();
+      if (un) h += '<div class="s" style="color:#d32f2f;font-weight:bold">' + un + (un === 1 ? ' صورة مش محفوظة' : ' صور مش محفوظة') + ' — امسح حاجة قديمة علشان تتحفظ</div>';
+      var hint = false;
+      try { hint = isIOS() && !navigator.standalone && localStorage.getItem('a2rcamw.iosHint') !== '1' && x.persisted() !== true; } catch (e5) { hint = false; }
+      if (hint) h += '<div id="ioh" class="ioh">على الآيفون: ضيف الموقع للشاشة الرئيسية علشان ملفاتك ما تتمسحش<span onclick="iosHintX(event)">&#10005;</span></div>';
+      e3.innerHTML = h;
+    });
+  }
+  function unCount() {
+    var n = 0, i, j, s;
+    for (i = 0; i < S.sessions.length; i++) {
+      s = S.sessions[i];
+      if (s.kind === 'batch') { if (itUn(s.batch)) n++; if (itUn(s.sys)) n++; }
+      else for (j = 0; s.files && j < s.files.length; j++) if (itUn(s.files[j])) n++;
+    }
+    return n;
+  }
+  function stPreWarn() {
+    var x = ST(); if (!x) return;
+    x.usage([], function (u) {
+      if (u.est && u.quota && u.usage / u.quota > 0.9) toast('خد بالك: المساحة قربت تتملي (' + Math.round(u.usage / u.quota * 100) + '%) — امسح شغل قديم من «ملفاتي»');
+    });
+  }
   function dlgClose(v) { $('dlg').style.display = 'none'; var c = dlgCb; dlgCb = null; if (c) c(v); }
   $('dlgYes').onclick = function () { dlgClose(true); };
   $('dlgNo').onclick = function () { dlgClose(false); };
@@ -3212,6 +3387,7 @@ function camFillStats(rgba, w, h, q) {
       '<div class="r">' + ic('pin', ac) + esc(p.unit) + '</div>' +
       '<div class="r">' + ic('cal', ac, 's') + '<span class="d">' + todayDate() + '</span> <span class="dn">تاريخ التليفون، اتأكد إنه صح</span></div>';
     tileSt('stB', sentToday('batch')); tileSt('stR', sentToday('receipt'));
+    stRetry();
     renderFiles();
     show('home');
   }
@@ -3235,6 +3411,7 @@ function camFillStats(rgba, w, h, q) {
         th = (s.files && s.files.length) ? '<div class="th2" style="background-image:url(' + RU('w/' + s.files[0].t) + ')"></div>' : '<div class="th2 pdf">' + ic('pdf', TC('#d32f2f')) + '</div>';
       }
       sub = s.sent ? ('اتبعت ✓ ' + when(s.sentAt || s.created) + ' - اضغط للتعديل') : (s.wasSent ? ('اتبعت قبل كده ✓ واتعدّل - ' + when(s.created) + ' - ابعته تاني') : ('لسه متبعتش - ' + when(s.created) + ' - اضغط للتعديل'));
+      if (sessUn(s)) sub += '<br><b style="color:#d32f2f">فيه صور مش محفوظة (المساحة اتملت)</b>';
       h += '<div class="fc2" onclick="openSession(\'' + s.id + '\')">' + th +
         '<div class="a">' + ti + '</div><div class="b">' + sub + '</div>' +
         '<button class="dl" onclick="delSession(event,\'' + s.id + '\')">' + ic('del', TC('#d32f2f')) + '</button><div style="clear:both"></div></div>';
@@ -3242,7 +3419,8 @@ function camFillStats(rgba, w, h, q) {
     var na = S.archive.length;
     if (na) h += '<div class="fc2 arc" onclick="openArch()"><div class="th2 pdf">' + ic('arch', TC('#1976D2')) + '</div>' +
       '<div class="a">الأرشيف (' + na + ')</div><div class="b">الصور اللي اتشالت أو اتبدّلت — بتتمسح بإيدك بس</div><div style="clear:both"></div></div>';
-    $('files').innerHTML = h ? '<div class="mf">ملفاتي</div>' + h : '';
+    $('files').innerHTML = (h ? '<div class="mf">ملفاتي</div>' + h : '') + (ST() ? '<div id="stm" class="stm"></div>' : '');
+    meterFill();
   }
   function delSession(ev, id) {
     if (ev && ev.stopPropagation) ev.stopPropagation();
@@ -3312,6 +3490,7 @@ function camFillStats(rgba, w, h, q) {
     else { s.batch = null; s.fields = { c: '', p: '', l: '', t: '' }; }
     S.sessions.push(s); S.cur = s.id; save();
     chooseSource(kind === 'receipt');
+    stPreWarn(); // v7.3
   }
   function openSession(id) {
     var s = sess(id); if (!s) return;
@@ -3849,16 +4028,24 @@ function camFillStats(rgba, w, h, q) {
     try { if (A.tagContent) c = parseFloat(A.tagContent(s.name, s.unit, s.date)) || 1; } catch (e) { /* ignore */ }
     return c;
   }
+  function batchWarn(s) {
+    if (!s || !s.batch) return;
+    var w = [];
+    if (s.sent) w.push('الباتش ده اتبعت قبل كده');
+    else if (sentToday('batch')) w.push('تنبيه: اتبعت باتش النهارده قبل كده (مش بيمنع الإرسال)');
+    // v7.3
+    if (itUn(s.batch)) w.push('<b style="color:#d32f2f">صورة الباتش مش محفوظة — المساحة اتملت. امسح شغل قديم وهتتحفظ لوحدها</b>');
+    if (itUn(s.sys)) w.push('<b style="color:#d32f2f">صورة السيستم مش محفوظة — المساحة اتملت</b>');
+    $('bwarn').innerHTML = w.join('<br>'); $('bwarn').style.display = w.length ? 'block' : 'none';
+  }
   function showBatch() {
     var s = cur(); if (!s || !s.batch) { goHome(); return; }
     S.screen = 'batch'; save();
     var f = s.fields || {};
     $('fCnt').value = f.c || ''; $('fPia').value = f.p || ''; $('fCol').value = f.l || ''; $('fTot').value = f.t || '';
     $('bInfo').textContent = s.date;
-    var w = [];
-    if (s.sent) w.push('الباتش ده اتبعت قبل كده');
-    else if (sentToday('batch')) w.push('تنبيه: اتبعت باتش النهارده قبل كده (مش بيمنع الإرسال)');
-    $('bwarn').innerHTML = w.join('<br>'); $('bwarn').style.display = w.length ? 'block' : 'none';
+    stRetry();
+    batchWarn(s);
     fldErr('fCnt', false); fldErr('fTot', false);
     ocrRender(s);
     show('batch');
@@ -4147,13 +4334,19 @@ function camFillStats(rgba, w, h, q) {
   function showReceipts() {
     var s = cur(); if (!s) { goHome(); return; }
     S.screen = 'receipts'; S.pickTg = ''; save();
+    stRetry();
+    showRecList();
+  }
+  function showRecList() {
+    var s = cur(); if (!s) return;
     var h = '', i, it;
     for (i = 0; i < s.files.length; i++) {
       it = s.files[i];
       h += '<div class="th" data-i="' + i + '" onclick="pageMenu(' + i + ')"><div class="ti" style="background-image:url(' + RU('w/' + it.t) + ')"></div>' +
         '<div class="x" onclick="event.stopPropagation();delRec(' + i + ')">&#10005;</div><div class="n">' + (i + 1) + '</div>' +
         (s.files.length > 1 ? '<div class="dh" onclick="event.stopPropagation()">&#8801;</div>' : '') +
-        (it.fl ? '<div class="fl">' + esc(fShort(it.fl, it.u)) + '</div>' : '') + '</div>';
+        (it.fl ? '<div class="fl">' + esc(fShort(it.fl, it.u)) + '</div>' : '') +
+        (itUn(it) ? '<div class="us">مش محفوظة</div>' : '') + '</div>';
     }
     h += '<div class="th plus" onclick="chooseSource(true)">+</div>';
     $('recList').innerHTML = h;
@@ -4165,7 +4358,7 @@ function camFillStats(rgba, w, h, q) {
     $('recSend').textContent = (s.sent || s.wasSent) ? 'إرسال PDF تاني' : 'إرسال PDF واتساب';
     $('recPv').parentNode.style.display = s.files.length ? '' : 'none';
     V.pdfCompact = false; // v7.2: الإرسال من هنا دايماً بالأصل
-    show('receipts');
+    if (V.screen !== 'receipts') show('receipts');
   }
   function delRec(i) {
     var s = cur(); if (!s) return;
