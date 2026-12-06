@@ -199,6 +199,19 @@ input{-webkit-user-select:text;user-select:text}
 .lbk img{width:26px;height:26px}
 /* زرار صورة السيستم في شريط الباتش (اختياري) */
 .bar .sysb{padding:0 8px;min-width:58px;line-height:normal;text-align:center}
+/* v7.6: زرار السيستم بنفس شكله، مكانه بقى في صف الزراير تحت (اختياري) */
+.trow .sysb{display:block;width:100%;height:48px;border:0;border-radius:12px;background:#0D47A1;color:#fff;padding:0;line-height:normal;text-align:center;font-family:sans-serif}
+.btn.addb b{font-size:20px}
+.wadj .wr{margin:8px 0 2px;font-size:13px;font-weight:bold;color:#0D47A1}
+.wadj .chw{white-space:nowrap;overflow-x:auto;overflow-y:hidden;line-height:40px;-webkit-overflow-scrolling:touch}
+.wadj .chw .fc{margin-left:5px}
+#dlg .b.tall{top:3%;max-height:94%;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.wadj .ar2{display:table;width:100%;margin:4px 0}
+.wadj .ar2>span{display:table-cell;vertical-align:middle;font-size:13px}
+.wadj .ar2 .al{width:58px}
+.wadj .ar2 .av{width:38px;text-align:center;color:#0D47A1}
+.wadj input[type=range]{width:100%}
+.wadj .bt2 button{margin:3px 2px}
 .sysb .si{position:relative;display:block;width:28px;height:26px;margin:5px auto 0}
 .sysb .si img{width:26px;height:26px;display:block}
 .sysb .sk{display:none;position:absolute;left:-6px;bottom:-3px;width:15px;height:15px;line-height:15px;border-radius:8px;background:#25A244;color:#fff;font-size:10px;font-weight:bold;text-align:center;border:1px solid #fff}
@@ -319,7 +332,7 @@ input{-webkit-user-select:text;user-select:text}
 </div>
 
 <div id="batch" class="scr">
-  <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>الباتش <small id="bInfo"></small><button class="bl sysb" id="sysBtn" onclick="sysTap()"><span class="si"><img id="sysIc" alt=""><span class="sk" id="sysOk">&#10003;</span></span><span class="sl">السيستم</span></button></div>
+  <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>الباتش <small id="bInfo"></small></div>
   <div class="stage" id="bstage"><img id="bimg" alt=""><img id="tagimg" alt=""><div class="hint" id="bHintW"><span id="bHint">اسحب ورقة البيانات لمكانها</span></div></div>
   <div class="foot" id="bfoot">
     <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">ورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
@@ -334,7 +347,8 @@ input{-webkit-user-select:text;user-select:text}
       <div><div class="lab">المجمّعة</div><input id="fCol" class="fld" type="tel" oninput="saveFields()"></div>
       <div><div class="lab">الإجمالي</div><input id="fTot" class="fld" type="text" oninput="saveFields()"></div>
     </div>
-    <div class="trow"><div><button class="btn alt" onclick="retakeBatch()">إعادة التصوير</button></div><div><button class="btn out" id="addB" onclick="addBatch()">&#65291; ضيف باتش</button></div><div><button class="btn grn" onclick="sendBatch()">إرسال واتساب</button></div></div>
+    <div class="trow"><div><button class="btn addb" id="addB" onclick="addBatch()"><b>&#65291;</b> ضيف باتش</button></div><div><button class="sysb" id="sysBtn" onclick="sysTap()"><span class="si"><img id="sysIc" alt=""><span class="sk" id="sysOk">&#10003;</span></span><span class="sl">السيستم</span></button></div><div><button class="btn out" id="wAdjB" onclick="wAdjOpen()">اظبط الصورة</button></div></div>
+    <div class="trow"><div><button class="btn alt" onclick="retakeBatch()">إعادة التصوير</button></div><div><button class="btn grn" onclick="sendBatch()">إرسال واتساب</button></div></div>
   </div>
 </div>
 
@@ -560,7 +574,49 @@ input{-webkit-user-select:text;user-select:text}
       var x = Math.floor((Wt - rw) / 2) + g, y = (top ? b2 : 0) + g + r * (Hs + g);
       for (i = r * per; i < Math.min(n, (r + 1) * per); i++) { out[i] = [x, y, wi[i], Hs]; x += wi[i] + g; }
     }
-    return { w: Wt, h: Hh, r: out };
+    return { w: Wt, h: Hh, r: out, g: g };
+  }
+  // v7.6: الجزء الأبيض الفاضي تحت ورقة الباتش (بعد آخر سطر) بيتشال قبل ما الصور تتحط جنب بعض — بحد أقصى 35% من الصورة
+  // (نفس حساب Img.blankKeep في الـJava بالظبط: نسخة صغيرة أطول ضلع 400، سطر فاضي = نقط غامقة ≤ 0.4%، وبيفضل 3% هامش)
+  function blankKeepRows(px, w, h) {
+    var y, x, i, dark, lim = Math.max(1, Math.floor(w * 0.004)), blank = 0;
+    for (y = h - 1; y >= 0; y--) {
+      dark = 0;
+      for (x = 0; x < w; x++) { i = (y * w + x) * 4; if (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114 < 160000) dark++; }
+      if (dark > lim) break;
+      blank++;
+    }
+    var cut = blank - Math.round(h * 0.03);
+    if (cut < Math.round(h * 0.04)) return 1;
+    return Math.max(0.65, 1 - cut / h);
+  }
+  function blankKeep(im) {
+    try {
+      var w0 = im.naturalWidth, h0 = im.naturalHeight, k = Math.min(1, 400 / Math.max(w0, h0));
+      var w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+      var c = drawScaled(im, w0, h0, w, h), d = c.getContext('2d').getImageData(0, 0, w, h).data;
+      c.width = 1; c.height = 1;
+      return blankKeepRows(d, w, h);
+    } catch (e) { return 1; }
+  }
+  // بيرجّع الأجزاء اللي بتفضل [[من، لحد]، ...] (نفس Img.cropRows في الـJava) — لو الورقة تحت/فوق الباتشات بمسافة، الأبيض اللي بينهم بيتشال
+  function cropRows(pa, Hd, ty0, ty1) {
+    if (!pa || pa.length < 3) return null;
+    var g = +pa[2] || 4, p0 = +pa[0], p1 = +pa[1];
+    var top = Math.floor(Math.max(0, Math.min(p0, ty0) - g)), bot = Math.ceil(Math.min(Hd, Math.max(p1, ty1) + g));
+    if (bot - top < 16) return null;
+    var sg;
+    if (ty1 > ty0 && ty0 > p1 + 2 * g) sg = [[top, Math.ceil(p1 + g)], [Math.floor(ty0), bot]];
+    else if (ty1 > ty0 && ty1 < p0 - 2 * g) sg = [[top, Math.ceil(ty1)], [Math.floor(p0 - g), bot]];
+    else sg = [[top, bot]];
+    if (sg.length === 1 && top <= 0 && bot >= Hd) return null;
+    return sg;
+  }
+  function paperArea(L) {
+    var y0 = 1e9, y1 = 0, j, g = 4;
+    for (j = 0; j < L.r.length; j++) { y0 = Math.min(y0, L.r[j][1]); y1 = Math.max(y1, L.r[j][1] + L.r[j][3]); }
+    if (L.g) g = L.g;
+    return [y0, y1, g];
   }
   function jpegQ() { return light() ? 85 : 92; }
   function now() { return new Date().getTime(); }
@@ -1606,7 +1662,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 2.5';
+  var WEB_VER = 'web 2.6';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -1721,9 +1777,21 @@ input{-webkit-user-select:text;user-select:text}
             var Wd = im.naturalWidth, Hd = im.naturalHeight, c = canvas(Wd, Hd), g = c.getContext('2d');
             g.drawImage(im, 0, 0);
             freeImg(u);
+            var ty0 = 1e9, ty1 = -1e9;
             if (a.on !== false) {
               var t = tagAtWidth(Wd * a.s, a.name, a.unit, a.date, true, null, a.s);
-              g.drawImage(t, a.cx * Wd - t.width / 2, a.cy * Wd - t.height / 2);
+              ty0 = a.cy * Wd - t.height / 2; ty1 = ty0 + t.height;
+              g.drawImage(t, a.cx * Wd - t.width / 2, ty0);
+            }
+            // v7.6 (الصورة المجمعة بس): الأبيض اللي ملهوش لازمة فوق/تحت الباتشات والورقة بيتقص
+            var cr = cropRows(a.pa, Hd, ty0, ty1);
+            if (cr) {
+              var hh = 0, yy = 0, q;
+              for (q = 0; q < cr.length; q++) hh += cr[q][1] - cr[q][0];
+              var c2 = canvas(Wd, hh), g2 = c2.getContext('2d');
+              g2.fillStyle = '#fff'; g2.fillRect(0, 0, Wd, hh);
+              for (q = 0; q < cr.length; q++) { g2.drawImage(c, 0, cr[q][0], Wd, cr[q][1] - cr[q][0], 0, yy, Wd, cr[q][1] - cr[q][0]); yy += cr[q][1] - cr[q][0]; }
+              c.width = 1; c.height = 1; c = c2;
             }
             toJpeg(c, 95, function (jb) {
               if (!jb) { call('onComposed', { ok: false, err: 'save' }); next(); return; }
@@ -1760,7 +1828,7 @@ input{-webkit-user-select:text;user-select:text}
         function draw() {
           // الوضع العادي = المقاس الأصلي (بحد الأمان MAX_PIX/ORIG_SIDE)، الخفيف = 1600
           var ws = [], hs = [], j, L, tries = 0, maxPix = MAX_PIX, ms = maxSide();
-          for (j = 0; j < n; j++) { ws.push(ims[j].naturalWidth); hs.push(ims[j].naturalHeight); }
+          for (j = 0; j < n; j++) { ws.push(ims[j].naturalWidth); hs.push(Math.max(1, Math.round(ims[j].naturalHeight * blankKeep(ims[j])))); }
           L = mergeLayout(ws, hs, +a.band || 0, maxPix, ms, !!a.top);
           while (tries < 5 && Math.max(L.w, L.h) > LIGHT_SIDE && !canvasOk(L.w, L.h)) { maxPix /= 2; L = mergeLayout(ws, hs, +a.band || 0, maxPix, ms, !!a.top); tries++; }
           try {
@@ -1779,7 +1847,7 @@ input{-webkit-user-select:text;user-select:text}
               var k = Math.min(1, 260 / Math.max(L.w, L.h));
               var tc = drawScaled(c, L.w, L.h, Math.max(1, Math.round(L.w * k)), Math.max(1, Math.round(L.h * k)));
               toJpeg(tc, 75, function (tb) {
-                var left = tb ? 2 : 1, o = { ok: true, file: name, thumb: tn, w: L.w, h: L.h, seq: a.seq || 0 };
+                var left = tb ? 2 : 1, o = { ok: true, file: name, thumb: tn, w: L.w, h: L.h, seq: a.seq || 0, pa: paperArea(L) };
                 function saved(ok) { if (!ok) o.warn = 'store'; if (--left > 0) return; c.width = 1; c.height = 1; call('onMerged', o); next(); }
                 putFile(name, jb, saved);
                 if (tb) putFile(tn, tb, saved);
@@ -1967,7 +2035,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'b154cfc6223b';
+  var A2R_BUILD = '53d0f0d7408e';
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -3376,6 +3444,7 @@ function camFillStats(rgba, w, h, q) {
   function ask(msg, yes, no, cb) {
     $('dlgT').innerHTML = msg; $('dlgYes').textContent = yes; $('dlgNo').textContent = no;
     $('dlgNo').parentNode.style.display = no ? '' : 'none';
+    var bx = document.querySelector('#dlg .b'); if (bx) bx.className = 'b';
     dlgCb = cb; $('dlg').style.display = 'block';
   }
   window.A2RUI = { ask: ask, toast: toast, busy: busy };
@@ -3654,6 +3723,7 @@ function camFillStats(rgba, w, h, q) {
   }
   window.onPhotoCancel = function () { busy(); backToSession(); };
   window.onPhotoFail = function (r) {
+    if (V.bulk && V.bulk.wh) { wFail(); return; }
     if (V.bulk) { V.bulk.i++; S.flow = null; save(); bulkNext(); return; }
     busy();
     if (r && r.err === 'reopen') { toast('معرفتش أفتح الإيصال ده — صوّره تاني'); backToSession(); return; }
@@ -3676,7 +3746,7 @@ function camFillStats(rgba, w, h, q) {
         S.flow.a = pre.a || 0; S.flow.c = pre.c || 0; S.flow.b = pre.b || 0; S.flow.s = pre.s || 0;
       }
     }
-    if (V.bulk) { save(); bulkStep(); return; }
+    if (V.bulk) { save(); if (V.bulk.wh) wStep(); else bulkStep(); return; }
     save();
     if (S.flow.quad && pre.direct) { toResult(); return; }
     startCrop(!S.flow.quad);
@@ -4033,7 +4103,7 @@ function camFillStats(rgba, w, h, q) {
       im.src = RU('prev?t=' + r.t);
       return;
     }
-    if (V.bulk) { bulkDone(r); return; }
+    if (V.bulk) { if (V.bulk.wh) wDone(r); else bulkDone(r); return; }
     busy();
     if (!r.ok) { toast('الذاكرة مكفتش أو حصلت مشكلة، جرّب تاني'); return; }
     var s = cur(); if (!s) { goHome(); return; }
@@ -4366,7 +4436,7 @@ function camFillStats(rgba, w, h, q) {
   // s.parts = صور الباتشات (كل واحدة بقصها وفلترها وأصلها وقرايتها). s.batch = الصورة المجمعة اللي بتتبعت.
   // s.parts بيتعمل بس لما يتضاف باتش تاني — بباتش واحد الشاشة زي ما هي بالظبط.
   function partItem(b) {
-    return { f: b.f, t: b.t, w: b.w, h: b.h, o: b.o || '', q: b.q || null, fl: b.fl || '', u: b.u || '', r: b.r || 0, a: b.a || 0, c: b.c || 0, b: b.b || 0, s: b.s || 0 };
+    return { f: b.f, t: b.t, w: b.w, h: b.h, o: b.o || '', q: b.q || null, fl: b.fl || '', u: b.u || '', r: b.r || 0, a: b.a || 0, c: b.c || 0, b: b.b || 0, s: b.s || 0, w0: b.w0 || null };
   }
   function partByF(s, f) { var i; for (i = 0; s.parts && i < s.parts.length; i++) if (s.parts[i].f === f) return s.parts[i]; return null; }
   function ocrKeep(r) {
@@ -4459,7 +4529,7 @@ function camFillStats(rgba, w, h, q) {
     }
     var old = s.batch;
     if (old && old.m0 && old.f !== r.file && A) A.del(old.f);
-    s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: old ? old.on !== false : true, m0: 1 };
+    s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: old ? old.on !== false : true, m0: 1, pa: r.pa && r.pa.length === 3 ? r.pa : null };
     s.batch.pos = defTagPos(s.batch, tagAspect(s));
     save();
     if (cur() === s && (!j.quiet || V.screen === 'batch')) showBatch();
@@ -4654,7 +4724,7 @@ function camFillStats(rgba, w, h, q) {
   // ---------------- صورة السيستم (اختيارية) ----------------
   function sysIcon(s) {
     var on = !!(s && s.sys);
-    $('sysBtn').className = 'bl sysb' + (on ? ' on' : '');
+    $('sysBtn').className = 'sysb' + (on ? ' on' : '');
     $('sysIc').src = icSrc(on ? 'pcf' : 'pc', TC(on ? '#4FC3F7' : '#90A9C9'));
   }
   function sysTap() { var s = cur(); if (!s || s.kind !== 'batch') return; chooseSource(false, 'sys'); }
@@ -4718,7 +4788,8 @@ function camFillStats(rgba, w, h, q) {
       V.sendSys = !!sysF;
       A.composeBatch(JSON.stringify({ file: s.batch.f, outName: 'باتش ' + unitFile(s.unit) + ' ' + s.dm + '.jpg',
         sys: sysF, sysName: 'سيستم ' + unitFile(s.unit) + ' ' + s.dm + '.jpg',
-        cx: s.batch.pos.cx, cy: s.batch.pos.cy, s: s.batch.pos.s, on: !!s.batch.on, name: s.name, unit: s.unit, date: s.date }));
+        cx: s.batch.pos.cx, cy: s.batch.pos.cy, s: s.batch.pos.s, on: !!s.batch.on, name: s.name, unit: s.unit, date: s.date,
+        pa: s.batch.m0 && s.batch.pa ? s.batch.pa : null }));
     };
     var go2 = function () {
       if (!s.batch.on) ask('ورقة البيانات مقفولة — الباتش هيتبعت من غيرها. تكمل؟', 'كمّل', 'رجوع', function (y) { if (y) go(); });
@@ -4931,6 +5002,127 @@ function camFillStats(rgba, w, h, q) {
     var b = V.bulk; V.bulk = null; S.flow = null; save(); busy();
     showReceipts();
     toast(b.ok === b.n ? 'اتطبق «' + fShort(b.f) + '» على كل الصور ✓' : 'اتطبق على ' + b.ok + ' من ' + b.n + ' — الباقي فضل زي ما هو');
+  }
+  // ---------------- v7.6 «اظبط الصورة»: ظبط الصورة كلها مرة واحدة ----------------
+  // بيتعمل على كل باتش من أصله (القص بتاع كل واحد بيفضل): فلتر واحد للكل، لف 90°، إضاءة/تباين/حدة، قص الهوامش البيضاء.
+  // الأصول بتفضل زي ما هي — و«رجّع زي الأول» بيرجّع إعدادات كل باتش اللي كانت قبل أول ظبط.
+  function wItems(s) { return s.parts ? s.parts : (s.batch ? [s.batch] : []); }
+  function wHasO(it) { return !!(it && it.o && (!A.exists || A.exists(it.o))); }
+  function wClamp(v, a, b) { v = Math.round(v * 100) / 100; return v < a ? a : (v > b ? b : v); }
+  function wAdjOpen() {
+    var s = cur(); if (!s || !s.batch) return;
+    if (!A || !A.reopen) { toast('الظبط محتاج آخر نسخة من التطبيق'); return; }
+    saveFields();
+    var its = wItems(s), n = 0, w0 = false, i;
+    for (i = 0; i < its.length; i++) { if (wHasO(its[i])) n++; if (its[i].w0) w0 = true; }
+    if (!n) { toast('الصورة دي مفيهاش أصل — صوّرها تاني'); return; }
+    V.wa = { fl: '', rot: 0, b: 0, c: 0, s: 0, trim: !!S.trim };
+    var h = '<div class="wadj"><div class="dt">اظبط الصورة كلها' + (s.parts ? ' (' + s.parts.length + ' باتش)' : '') + '</div>' +
+      '<div class="wr">الفلتر' + (s.parts ? ' — واحد لكل الباتشات' : '') + '</div><div class="chw" id="wChips"></div>' +
+      '<div class="bt2"><button class="fc" id="wRot" onclick="wRotTap()"></button><button class="fc" id="wTrim" onclick="wTrimTap()">قص الهوامش البيضاء</button></div>' +
+      '<div class="ar2"><span class="al">الإضاءة</span><span><input type="range" min="-1" max="1" step="0.05" value="0" oninput="wSl(\'b\',this.value)"></span><span class="av" id="wBv">0</span></div>' +
+      '<div class="ar2"><span class="al">التباين</span><span><input type="range" min="-0.5" max="1" step="0.05" value="0" oninput="wSl(\'c\',this.value)"></span><span class="av" id="wCv">0</span></div>' +
+      '<div class="ar2"><span class="al">الحدة</span><span><input type="range" min="0" max="1" step="0.05" value="0" oninput="wSl(\'s\',this.value)"></span><span class="av" id="wSv">0</span></div>' +
+      (w0 ? '<div class="bt2"><button class="fc" onclick="wReset()">&#8634; رجّع زي الأول</button></div>' : '') +
+      (n < its.length ? '<div style="font-size:12px;color:#d32f2f">' + (its.length - n) + ' باتش مفيهوش أصل — هيفضل زي ما هو</div>' : '') +
+      '<div style="font-size:12px;color:#607d8b">القص بتاع كل باتش بيفضل زي ما هو، والأصل محفوظ</div></div>';
+    ask(h, 'طبّق', 'إلغاء', function (y) { if (y) wStart(false); });
+    var bx = document.querySelector('#dlg .b'); if (bx) bx.className = 'b tall';
+    wDraw();
+  }
+  function wDraw() {
+    var w = V.wa; if (!w) return;
+    var e = $('wChips');
+    if (e) e.innerHTML = '<button class="fc' + (!w.fl ? ' on' : '') + '" onclick="wPick(\'\')">زي ما هو</button>' + chipsHtml(w.fl, 'wPick', '');
+    e = $('wRot'); if (e) { e.innerHTML = '&#8635; لف 90°' + (w.rot ? ' (' + (w.rot * 90) + '°)' : ''); e.className = 'fc' + (w.rot ? ' on' : ''); }
+    e = $('wTrim'); if (e) e.className = 'fc' + (w.trim ? ' on' : '');
+    e = $('wBv'); if (e) e.textContent = pct(w.b);
+    e = $('wCv'); if (e) e.textContent = pct(w.c);
+    e = $('wSv'); if (e) e.textContent = pct(w.s);
+  }
+  function wPick(f) { if (!V.wa) return; var sc = $('wChips') ? $('wChips').scrollLeft : 0; V.wa.fl = f; wDraw(); if ($('wChips')) $('wChips').scrollLeft = sc; }
+  function wRotTap() { if (!V.wa) return; V.wa.rot = (V.wa.rot + 1) % 4; wDraw(); }
+  function wTrimTap() { if (!V.wa) return; V.wa.trim = !V.wa.trim; wDraw(); }
+  function wSl(k, v) { if (!V.wa) return; V.wa[k] = parseFloat(v) || 0; wDraw(); }
+  function wReset() {
+    $('dlg').style.display = 'none'; dlgCb = null;
+    ask('ترجّع الصورة زي ما كانت قبل الظبط؟', 'رجّعها', 'لا', function (y) { if (y) wStart(true); });
+  }
+  function wStart(reset) {
+    var s = cur(), w = V.wa || { fl: '', rot: 0, b: 0, c: 0, s: 0, trim: !!S.trim };
+    if (!s || !A || !A.reopen) return;
+    if (!reset && !w.fl && !w.rot && !w.b && !w.c && !w.s && w.trim === !!S.trim) { toast('مفيش تغيير'); return; }
+    var its = wItems(s), list = [], rotCh = false, i, it, base, tg;
+    for (i = 0; i < its.length; i++) {
+      it = its[i];
+      if (!wHasO(it)) continue;
+      base = it.w0 || { fl: it.fl || S.filter.batch, r: it.r || 0, b: it.b || 0, c: it.c || 0, s: it.s || 0 };
+      if (reset) {
+        if (!it.w0) continue;
+        tg = { fl: base.fl, r: base.r, b: base.b, c: base.c, s: base.s, trim: !!S.trim };
+      } else {
+        tg = { fl: w.fl || it.fl || S.filter.batch, r: ((it.r || 0) + w.rot) % 4, b: wClamp((it.b || 0) + w.b, -1, 1),
+          c: wClamp((it.c || 0) + w.c, -0.5, 1), s: wClamp((it.s || 0) + w.s, 0, 1), trim: !!w.trim };
+      }
+      if (tg.r !== (it.r || 0)) rotCh = true;
+      list.push({ i: i, f: it.f, tg: tg, w0: reset ? null : base });
+    }
+    if (!list.length) { toast('مفيش حاجة تترجع'); return; }
+    V.bulk = { wh: 1, sid: s.id, list: list, k: 0, ok: 0, reset: !!reset, rotCh: rotCh };
+    wNext();
+  }
+  function wNext() {
+    var b = V.bulk, s = sess(b.sid);
+    if (!s || b.k >= b.list.length) { wEnd(); return; }
+    var L = b.list[b.k], it = wItems(s)[L.i];
+    if (!it || it.f !== L.f) { b.k++; wNext(); return; }
+    busy('بيظبط الصورة... ' + (b.k + 1) + ' من ' + b.list.length);
+    S.flow = { stage: 'await', sid: s.id, tg: '', edit: L.i, q: it.q, o: true, rot: L.tg.r, fl: L.tg.fl,
+      a: it.a || 0, c: L.tg.c, b: L.tg.b, s: L.tg.s };
+    save();
+    A.reopen(it.o);
+  }
+  function wStep() {
+    var f = S.flow, L = V.bulk.list[V.bulk.k];
+    var o = adjArgs({ preview: false, kind: 'batch', filter: f.fl, quad: quadArr(f.quad), rot: f.rot || 0, keep: true, src: f.src && /_o\.jpg$/.test(f.src) ? f.src : '' }, f);
+    o.trim = !!L.tg.trim;
+    A.process(JSON.stringify(o));
+  }
+  function wDone(r) {
+    var b = V.bulk, s = sess(b.sid), L = b.list[b.k];
+    if (r && r.ok && s) {
+      var its = wItems(s), old = its[L.i];
+      if (old && old.f === L.f) {
+        var nw = { f: r.file, t: r.thumb, w: r.w, h: r.h, o: r.orig || old.o, q: old.q, fl: L.tg.fl, u: r.used || '', r: L.tg.r,
+          a: old.a || 0, c: L.tg.c, b: L.tg.b, s: L.tg.s, w0: b.reset ? null : (old.w0 || L.w0) };
+        if (s.parts) {
+          var p = partItem(nw);
+          p.ocr = L.tg.r !== (old.r || 0) ? { st: 'run' } : old.ocr;
+          s.parts[L.i] = p;
+        } else {
+          var k, rc = L.tg.r !== (old.r || 0);
+          for (k in nw) if (nw.hasOwnProperty(k)) old[k] = nw[k];
+          if (rc || !old.pos) old.pos = defTagPos(old, tagAspect(s));
+        }
+        if (A && L.f !== r.file) A.del(L.f);
+        b.ok++;
+      } else if (A && r.file) A.del(r.file);
+    }
+    b.k++; S.flow = null; save();
+    wNext();
+  }
+  function wFail() { var b = V.bulk; b.k++; S.flow = null; save(); wNext(); }
+  function wEnd() {
+    var b = V.bulk, s = sess(b.sid); V.bulk = null; S.flow = null; save(); busy();
+    if (!s) { goHome(); return; }
+    if (!b.ok) { toast('معرفتش أظبط الصورة — جرّب تاني'); showBatch(); return; }
+    var msg = (b.reset ? 'الصورة رجعت زي الأول ✓' : 'الصورة اتظبطت ✓') + (b.ok < b.list.length ? ' (' + b.ok + ' من ' + b.list.length + ')' : '');
+    s.sent = false;
+    if (s.parts) { partsChanged(s, msg); return; }
+    save();
+    showBatch();
+    if (b.rotCh) { ocrReset(s); s.ocr = { st: 'run' }; save(); showBatch(); ocrStart(s); }
+    toast(msg);
   }
   // ---------------- v7: الأرشيف (الصور اللي اتشالت أو اتبدّلت — بتتمسح بالإيد بس) ----------------
   function archAdd(s, it, kind, why) {
@@ -5477,7 +5669,8 @@ function camFillStats(rgba, w, h, q) {
     chooseSource: chooseSource, sheetPick: sheetPick, sheetCancel: sheetCancel, openMenu: openMenu, closeMenu: closeMenu, changeAccount: changeAccount, setupBack: setupBack,
     openSettings: openSettings, openLog: openLogFrom, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ,
     setTrim: setTrim, adjToggle: adjToggle, adjZero: adjZero, adjReset: adjReset, adjTxt: adjTxt, openArch: openArch, archView: archView, archRestore: archRestore,
-    archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo };
+    archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
+    wAdjOpen: wAdjOpen, wPick: wPick, wRotTap: wRotTap, wTrimTap: wTrimTap, wSl: wSl, wReset: wReset };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;
   for (k in G) if (G.hasOwnProperty(k)) window[k] = G[k];
