@@ -763,7 +763,7 @@ jobs:
                                   File out = new File(dir, outName);
                                   boolean ok = Img.composeBatch(new File(workDir(), file), out,
                                           (float) a.getDouble("cx"), (float) a.getDouble("cy"), (float) a.getDouble("s"),
-                                          a.optBoolean("on", true), a.getString("name"), a.getString("unit"), a.getString("date"));
+                                          a.optBoolean("on", true), a.getString("name"), a.getString("unit"), a.getString("date"), paOf(a));
                                   if (!ok) throw new Exception("compose");
                                   scan(out);
                                   o.put("ok", true);
@@ -782,6 +782,17 @@ jobs:
                               call("onComposed", o);
                           }
                       });
+                  }
+
+                  /** v7.6: مكان الباتشات في الصورة المجمعة (للقص وقت الإرسال) — null لو مش موجود. */
+                  private int[] paOf(JSONObject a) {
+                      try {
+                          JSONArray x = a.optJSONArray("pa");
+                          if (x == null || x.length() < 3) return null;
+                          return new int[]{x.getInt(0), x.getInt(1), x.getInt(2)};
+                      } catch (Exception e) {
+                          return null;
+                      }
                   }
 
                   /** v7.5 «ضيف باتش»: يحط صور الباتشات جنب بعض في صورة واحدة. النتيجة في onMerged. */
@@ -815,6 +826,7 @@ jobs:
                                   o.put("thumb", th.getName());
                                   o.put("w", wh[0]);
                                   o.put("h", wh[1]);
+                                  if (wh.length >= 5) { JSONArray pa = new JSONArray(); pa.put(wh[2]); pa.put(wh[3]); pa.put(wh[4]); o.put("pa", pa); }
                                   o.put("seq", a.optInt("seq", 0));
                               } catch (Throwable t) {
                                   try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
@@ -2386,6 +2398,7 @@ jobs:
           import android.graphics.Color;
           import android.graphics.Matrix;
           import android.graphics.Paint;
+          import android.graphics.Rect;
           import android.graphics.RectF;
           import android.graphics.Typeface;
           import android.media.ExifInterface;
@@ -2798,16 +2811,54 @@ jobs:
                           x += wi[i] + g;
                       }
                   }
-                  return new int[]{Wt, Hh};
+                  return new int[]{Wt, Hh, g};
+              }
+
+              // v7.6: الأبيض الفاضي تحت ورقة الباتش (بعد آخر سطر) — نفس blankKeep في الموقع بالظبط (بحد أقصى 35%، وبيفضل 3% هامش)
+              static double blankKeepRows(int[] px, int w, int h) {
+                  int lim = Math.max(1, (int) Math.floor(w * 0.004)), blank = 0;
+                  for (int y = h - 1; y >= 0; y--) {
+                      int dark = 0;
+                      for (int x = 0; x < w; x++) {
+                          int c = px[y * w + x];
+                          if (((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114 < 160000) dark++;
+                      }
+                      if (dark > lim) break;
+                      blank++;
+                  }
+                  int cut = blank - (int) Math.round(h * 0.03);
+                  if (cut < Math.round(h * 0.04)) return 1;
+                  return Math.max(0.65, 1 - cut / (double) h);
+              }
+
+              static double blankKeep(File f, int w0, int h0) {
+                  Bitmap b = null, s2 = null;
+                  try {
+                      double k = Math.min(1.0, 400.0 / Math.max(w0, h0));
+                      int w = Math.max(1, (int) Math.round(w0 * k)), h = Math.max(1, (int) Math.round(h0 * k));
+                      b = decode(f, 400, false);
+                      if (b == null) return 1;
+                      s2 = (b.getWidth() == w && b.getHeight() == h) ? b : Bitmap.createScaledBitmap(b, w, h, true);
+                      int[] px = new int[w * h];
+                      s2.getPixels(px, 0, w, 0, 0, w, h);
+                      return blankKeepRows(px, w, h);
+                  } catch (Throwable t) {
+                      return 1;
+                  } finally {
+                      if (s2 != null && s2 != b) s2.recycle();
+                      if (b != null) b.recycle();
+                  }
               }
 
               static int[] mergeBatch(File[] src, File out, File thumb, double band, boolean top, double maxPix, double maxSide, int q) {
                   int n = src.length;
                   int[] ws = new int[n], hs = new int[n];
+                  double[] keep = new double[n];
                   for (int i = 0; i < n; i++) {
                       int[] z = size(src[i]);
                       if (z[0] <= 0 || z[1] <= 0) return null;
-                      ws[i] = z[0]; hs[i] = z[1];
+                      keep[i] = blankKeep(src[i], z[0], z[1]);
+                      ws[i] = z[0]; hs[i] = Math.max(1, (int) Math.round(z[1] * keep[i]));
                   }
                   for (int tries = 0; tries < 4; tries++) {
                       int[] X = new int[n], Y = new int[n], WW = new int[n], HH = new int[n];
@@ -2822,7 +2873,8 @@ jobs:
                           for (int i = 0; i < n; i++) {
                               Bitmap b = decode(src[i], Math.max(WW[i], HH[i]) + 2, false);
                               if (b == null) { c.recycle(); return null; }
-                              cv.drawBitmap(b, null, new RectF(X[i], Y[i], X[i] + WW[i], Y[i] + HH[i]), p);
+                              int sh = Math.max(1, Math.min(b.getHeight(), (int) Math.round(b.getHeight() * keep[i])));
+                              cv.drawBitmap(b, new Rect(0, 0, b.getWidth(), sh), new RectF(X[i], Y[i], X[i] + WW[i], Y[i] + HH[i]), p);
                               b.recycle();
                           }
                           if (!saveJpeg(c, out, q)) { c.recycle(); return null; }
@@ -2831,7 +2883,9 @@ jobs:
                           saveJpeg(t, thumb, 75);
                           if (t != c) t.recycle();
                           c.recycle();
-                          return wh;
+                          int y0 = Integer.MAX_VALUE, y1 = 0;
+                          for (int i = 0; i < n; i++) { y0 = Math.min(y0, Y[i]); y1 = Math.max(y1, Y[i] + HH[i]); }
+                          return new int[]{wh[0], wh[1], y0, y1, wh[2]};
                       } catch (OutOfMemoryError e) {
                           if (c != null) c.recycle();
                           System.gc();
@@ -2844,16 +2898,60 @@ jobs:
               /** الباتش + الورقة فوق الصورة في مكانها (cx, cy, s نسب من عرض الصورة زي TagPos في A2R). */
               static boolean composeBatch(File src, File out, float cx, float cy, float s, boolean on,
                                           String name, String unit, String date) {
+                  return composeBatch(src, out, cx, cy, s, on, name, unit, date, null);
+              }
+
+              /** v7.6: pa = {أول سطر في الباتشات، آخر سطر، الهامش} للصورة المجمعة بس — الأبيض الزيادة فوق/تحت الباتشات والورقة بيتقص. */
+              static int[][] cropRows(int[] pa, int Hd, double ty0, double ty1) {
+                  if (pa == null || pa.length < 3) return null;
+                  double g = pa[2] > 0 ? pa[2] : 4, p0 = pa[0], p1 = pa[1];
+                  int top = (int) Math.floor(Math.max(0, Math.min(p0, ty0) - g));
+                  int bot = (int) Math.ceil(Math.min(Hd, Math.max(p1, ty1) + g));
+                  if (bot - top < 16) return null;
+                  int[][] sg;
+                  if (ty1 > ty0 && ty0 > p1 + 2 * g) sg = new int[][]{{top, (int) Math.ceil(p1 + g)}, {(int) Math.floor(ty0), bot}};
+                  else if (ty1 > ty0 && ty1 < p0 - 2 * g) sg = new int[][]{{top, (int) Math.ceil(ty1)}, {(int) Math.floor(p0 - g), bot}};
+                  else sg = new int[][]{{top, bot}};
+                  if (sg.length == 1 && top <= 0 && bot >= Hd) return null;
+                  return sg;
+              }
+
+              static boolean composeBatch(File src, File out, float cx, float cy, float s, boolean on,
+                                          String name, String unit, String date, int[] pa) {
                   Bitmap b = decode(src, 100000, true);
                   if (b == null) return false;
                   try {
+                      double ty0 = 1e9, ty1 = -1e9;
                       if (on) {
                           float W = b.getWidth();
                           Bitmap t = tagAtWidth(W * s, name, unit, date, true, null, s);
                           Canvas c = new Canvas(b);
                           Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-                          c.drawBitmap(t, cx * W - t.getWidth() / 2f, cy * W - t.getHeight() / 2f, p);
+                          ty0 = cy * W - t.getHeight() / 2f;
+                          ty1 = ty0 + t.getHeight();
+                          c.drawBitmap(t, cx * W - t.getWidth() / 2f, (float) ty0, p);
                           t.recycle();
+                      }
+                      int[][] cr = cropRows(pa, b.getHeight(), ty0, ty1);
+                      if (cr != null) {
+                          Bitmap c2 = null;
+                          try {
+                              int hh = 0, yy = 0, W2 = b.getWidth();
+                              for (int[] r : cr) hh += r[1] - r[0];
+                              c2 = Bitmap.createBitmap(W2, hh, Bitmap.Config.ARGB_8888);
+                              Canvas cc = new Canvas(c2);
+                              cc.drawColor(Color.WHITE);
+                              for (int[] r : cr) {
+                                  cc.drawBitmap(b, new Rect(0, r[0], W2, r[1]), new Rect(0, yy, W2, yy + r[1] - r[0]), null);
+                                  yy += r[1] - r[0];
+                              }
+                          } catch (OutOfMemoryError e) {
+                              if (c2 != null) c2.recycle();
+                              c2 = null; // الذاكرة مكفتش → بتتحفظ من غير قص
+                          }
+                          if (c2 != null) {
+                              try { return saveJpeg(c2, out, 95); } finally { c2.recycle(); }
+                          }
                       }
                       return saveJpeg(b, out, 95);
                   } finally {
