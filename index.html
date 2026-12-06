@@ -218,6 +218,9 @@ input{-webkit-user-select:text;user-select:text}
 .sysb.on .sk{display:block}
 .sysb .sl{display:block;font-size:10px;font-weight:normal;color:#90A9C9;margin-top:1px}
 .sysb.on .sl{color:#B3E5FC;font-weight:bold}
+/* v7.6.1: كلمة وأيقونة السيستم واضحين في صف الزراير */
+.trow .sysb .sl{color:#fff;font-size:13px;font-weight:bold}
+.trow .sysb.on .sl{color:#B3E5FC}
 #sheet .o.off{color:#b0bccb}
 #sheet .o.off img{opacity:.35}
 #sstage img{position:absolute}
@@ -1662,7 +1665,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 2.6';
+  var WEB_VER = 'web 2.6.1';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -2035,7 +2038,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '53d0f0d7408e';
+  var A2R_BUILD = '7c61e2a9d4b3';
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -4725,7 +4728,7 @@ function camFillStats(rgba, w, h, q) {
   function sysIcon(s) {
     var on = !!(s && s.sys);
     $('sysBtn').className = 'sysb' + (on ? ' on' : '');
-    $('sysIc').src = icSrc(on ? 'pcf' : 'pc', TC(on ? '#4FC3F7' : '#90A9C9'));
+    $('sysIc').src = icSrc(on ? 'pcf' : 'pc', on ? TC('#4FC3F7') : '#FFFFFF'); // v7.6.1: أيقونة واضحة (أبيض) على الزرار الغامق
   }
   function sysTap() { var s = cur(); if (!s || s.kind !== 'batch') return; chooseSource(false, 'sys'); }
   function sysView() {
