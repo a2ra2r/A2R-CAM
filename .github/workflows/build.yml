@@ -1416,6 +1416,70 @@ jobs:
                   return o;
               }
 
+              /** v7.8: نسخة رمادي متنضفة من الظل (للقراية بس، مش بتتحفظ): لون الورق في كل بلاطة (أفتح 20%) بيتنعّم ويتقسم عليه. */
+              static byte[] shadowClean(byte[] g, int w, int h) {
+                  int bs = Math.max(16, Math.round(Math.max(w, h) / 40f));
+                  int gw = (w + bs - 1) / bs, gh = (h + bs - 1) / bs;
+                  float[] bg = new float[gw * gh];
+                  int[] hist = new int[256];
+                  for (int gy = 0; gy < gh; gy++) {
+                      for (int gx = 0; gx < gw; gx++) {
+                          int x0 = gx * bs, y0 = gy * bs, x1 = Math.min(w, x0 + bs), y1 = Math.min(h, y0 + bs), n = 0;
+                          java.util.Arrays.fill(hist, 0);
+                          for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) { hist[g[y * w + x] & 0xFF]++; n++; }
+                          int tg = (int) (n * 0.8f), acc = 0, thr = 255;
+                          for (int t = 0; t < 256; t++) { acc += hist[t]; if (acc >= tg) { thr = t; break; } }
+                          long s2 = 0, n2 = 0;
+                          for (int t = thr; t < 256; t++) { s2 += (long) t * hist[t]; n2 += hist[t]; }
+                          bg[gy * gw + gx] = n2 > 0 ? (float) s2 / n2 : 255f;
+                      }
+                  }
+                  for (int pass = 0; pass < 2; pass++) {
+                      float[] o = new float[bg.length];
+                      for (int yy = 0; yy < gh; yy++) for (int xx = 0; xx < gw; xx++) {
+                          float s3 = 0;
+                          for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++)
+                              s3 += bg[Math.max(0, Math.min(gh - 1, yy + dy)) * gw + Math.max(0, Math.min(gw - 1, xx + dx))];
+                          o[yy * gw + xx] = s3 / 9f;
+                      }
+                      bg = o;
+                  }
+                  int[] lut = new int[256];
+                  for (int i = 0; i < 256; i++) lut[i] = Math.max(0, Math.min(255, (int) Math.round(255 * Math.pow(Math.min(1.0, i / 238.0), 1.25))));
+                  byte[] out = new byte[w * h];
+                  for (int y = 0; y < h; y++) {
+                      float fy = Math.max(0f, Math.min(gh - 1f, (y + 0.5f) / bs - 0.5f));
+                      int ya = (int) fy, yb = Math.min(gh - 1, ya + 1);
+                      float ty = fy - ya;
+                      for (int x = 0; x < w; x++) {
+                          float fx = Math.max(0f, Math.min(gw - 1f, (x + 0.5f) / bs - 0.5f));
+                          int xa = (int) fx, xb = Math.min(gw - 1, xa + 1);
+                          float tx = fx - xa;
+                          float p = (bg[ya * gw + xa] * (1 - tx) + bg[ya * gw + xb] * tx) * (1 - ty) + (bg[yb * gw + xa] * (1 - tx) + bg[yb * gw + xb] * tx) * ty;
+                          float v = (g[y * w + x] & 0xFF) * 255f / (p < 40f ? 40f : p);
+                          out[y * w + x] = (byte) lut[v > 255f ? 255 : (int) v];
+                      }
+                  }
+                  return out;
+              }
+
+              /** v7.8: القراية التانية بتملا الخانات الفاضية بس (العدد/الإجمالي). لو الأولى مقرتش نص خالص بناخد التانية كلها. */
+              static BatchParser.Result fillEmpty(BatchParser.Result a, BatchParser.Result b) {
+                  if (b == null) return a;
+                  if (a == null) return b;
+                  if (a.count != null && a.total != null) return a;
+                  if (b.count == null && b.total == null) return a;
+                  if (!a.hasText && a.count == null && a.total == null) return b;
+                  if (a.parts != b.parts) return a;
+                  if (a.count == null && b.count != null) { a.count = b.count; a.cStr = b.cStr; }
+                  if (a.total == null && b.total != null) { a.total = b.total; a.tStr = b.tStr; }
+                  if (a.date == null && b.date != null) a.date = b.date;
+                  if (a.batchNo == null && b.batchNo != null) a.batchNo = b.batchNo;
+                  if (a.tid == null && b.tid != null) a.tid = b.tid;
+                  a.batchClosed = a.batchClosed || b.batchClosed;
+                  return a;
+              }
+
               /** سطر التاريخ لوحده بتكبير ×2 (PSM 7) — تأكيد لما التاريخ يتقرا مرة واحدة بس. */
               private static List<String> dateLine(TessBaseAPI api, Gray g, List<BatchParser.Line> lines) {
                   BatchParser.Line ln = null;
@@ -1533,6 +1597,18 @@ jobs:
                                       r.slips = o.cols.size(); r.missing = o.cols.size();
                                       r.hasText = o.a.hasText; r.batchClosed = o.a.batchClosed;
                                       out = r;
+                                  }
+                              } else if (out != null && (out.count == null || out.total == null) && !o.dead && my == seq
+                                      && until - System.currentTimeMillis() > 4000) {
+                                  // v7.8: ورقة واحدة والعدد أو الإجمالي فاتوا → قراية تانية من نسخة متنضفة من الظل (للقراية بس)
+                                  try {
+                                      Gray gc = new Gray();
+                                      gc.px = shadowClean(g.px, g.w, g.h); gc.w = g.w; gc.h = g.h;
+                                      GH o2 = readGray(api, gc, until, my, false);
+                                      out = fillEmpty(out, o2.r);
+                                      Log.i(TAG, "shadow pass c=" + out.count + " t=" + out.total);
+                                  } catch (Throwable t2) {
+                                      Log.w(TAG, "shadow pass failed: " + t2);
                                   }
                               }
                           } catch (Throwable t) {
