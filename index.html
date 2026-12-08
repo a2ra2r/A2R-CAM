@@ -1706,7 +1706,7 @@ input{-webkit-user-select:text;user-select:text}
     if (ocrState === 1) return;
     ocrState = 1;
     var sc = D.createElement('script');
-    sc.src = 'ocr/ocr.js?v=4';
+    sc.src = 'ocr/ocr.js?v=5';
     sc.onload = function () { ocrState = W.A2ROCR ? 2 : 3; flush(); };
     sc.onerror = function () { ocrState = 3; flush(); };
     D.getElementsByTagName('head')[0].appendChild(sc);
@@ -2088,7 +2088,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '78589c1ae336';
+  var A2R_BUILD = '54a02cb32ee1';
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -5382,6 +5382,15 @@ function camFillStats(rgba, w, h, q) {
         try { x.drawImage(tg, c.ox + pp.cx * dw - ww / 2, c.oy + pp.cy * dw - th0 / 2, ww, th0); } catch (e) { /* ignore */ }
       }
     }
+    // v7.8: لقطة من الصورة قبل الإطار علشان المكبّر في وضع «الكل» (الصورة متركّبة على الشاشة)
+    var lsnap = null;
+    if (P.drag != null && P.drag >= 0 && !src) {
+      try {
+        lsnap = P.lcv || (P.lcv = document.createElement('canvas'));
+        if (lsnap.width !== cv.width || lsnap.height !== cv.height) { lsnap.width = cv.width; lsnap.height = cv.height; }
+        lsnap.getContext('2d').drawImage(cv, 0, 0);
+      } catch (e3) { lsnap = null; }
+    }
     var pts = wpCropPts();
     x.save();
     x.beginPath(); x.rect(c.ox, c.oy, dw, dh);
@@ -5399,7 +5408,29 @@ function camFillStats(rgba, w, h, q) {
       x.fillStyle = P.drag === i ? 'rgba(37,162,68,0.95)' : '#FFD600'; x.fill();
       x.lineWidth = 3; x.strokeStyle = '#04284f'; x.stroke();
     }
+    if (P.drag != null && P.drag >= 0 && pts[P.drag]) wpLoupe(x, pts[P.drag], src, W, H, lsnap, sw, sh, dpr);
     wpBusyHint();
+  }
+  // v7.8: مكبّر «اظبط الصورة» زي مكبّر قص الباتش — الصباع مبيغطيش الركن. للعرض بس.
+  function wpLoupe(x, p, src, W, H, snap, sw, sh, dpr) {
+    var c = V.wp.cc, R = 56, zoom = 2.6, sx, sy, ssz, img;
+    var lx = p[0] < sw / 2 ? sw - R - 10 : R + 10, ly = R + 60;
+    if (p[1] < sh / 2 && Math.abs(p[0] - lx) < R * 2) ly = sh - R - 50;
+    if (src) {
+      img = src; sx = (p[0] - c.ox) / c.dw * W; sy = (p[1] - c.oy) / c.dh * H; ssz = (R * 2) / (zoom * c.dw / W);
+    } else if (snap) {
+      img = snap; sx = p[0] * dpr; sy = p[1] * dpr; ssz = (R * 2) * dpr / zoom;
+    } else return;
+    try {
+      x.save();
+      x.beginPath(); x.arc(lx, ly, R, 0, Math.PI * 2); x.closePath();
+      x.fillStyle = '#000'; x.fill(); x.clip();
+      x.drawImage(img, sx - ssz / 2, sy - ssz / 2, ssz, ssz, lx - R, ly - R, R * 2, R * 2);
+      x.restore();
+    } catch (e) { try { x.restore(); } catch (e2) { /* ignore */ } }
+    x.beginPath(); x.arc(lx, ly, R, 0, Math.PI * 2); x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke();
+    x.beginPath(); x.moveTo(lx - 10, ly); x.lineTo(lx + 10, ly); x.moveTo(lx, ly - 10); x.lineTo(lx, ly + 10);
+    x.lineWidth = 2; x.strokeStyle = '#FFD600'; x.stroke();
   }
   /** الأركان على الشاشة: باتش واحد = القص بتاعه، «الكل» = الإطار (أول ما يفتح = الصورة كلها من غير مكان الورقة). */
   function wpCropPts() {
