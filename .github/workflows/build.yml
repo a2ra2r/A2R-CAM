@@ -114,6 +114,10 @@ jobs:
 
               <!-- الكاميرا بتتفتح بتطبيق الكاميرا نفسه (Intent) فمش محتاجين إذن CAMERA -->
               <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="22" />
+              <!-- تحديث التطبيق من GitHub (بيدوّر على نسخة جديدة وينزّلها) -->
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
               <uses-feature android:name="android.hardware.camera" android:required="false" />
 
               <supports-screens android:smallScreens="true" android:normalScreens="true"
@@ -228,6 +232,7 @@ jobs:
               private final ExecutorService worker = Executors.newSingleThreadExecutor();
               private final Handler ui = new Handler(Looper.getMainLooper());
               private volatile File previewFile = null;
+              private Updater upd; // تحديث التطبيق من GitHub
 
               static File publicBase() {
                   try {
@@ -362,6 +367,8 @@ jobs:
                       html = "<html><body>error</body></html>";
                   }
                   web.loadDataWithBaseURL(BASE + "index.html", html, "text/html", "utf-8", null);
+                  upd = new Updater(this);
+                  if (b == null) upd.check(false); // فتحة جديدة بس (مش لما الكاميرا تقفل التطبيق ويرجع)
               }
 
               private WebResourceResponse file(File f, String mime) {
@@ -413,6 +420,9 @@ jobs:
                       // ignore
                   }
               }
+
+              /** للتحديث: نداء دالة في الصفحة من غير بيانات. */
+              void callJs(String fn) { call(fn, null); }
 
               /** نداء دالة في الصفحة ومعاها JSON (بيتأجل لحد ما الصفحة تجهز — مهم بعد ما الكاميرا تقفل التطبيق). */
               private void call(final String fn, final JSONObject data) {
@@ -543,6 +553,7 @@ jobs:
               protected void onResume() {
                   super.onResume();
                   if (pageReady) runJs("window.onResumeApp&&onResumeApp()");
+                  if (upd != null) upd.onResume();
               }
 
               @Override
@@ -1077,6 +1088,24 @@ jobs:
                                           android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                               } catch (Throwable t) { /* ignore */ }
                           }
+                      });
+                  }
+
+                  /** «دوّر على تحديث» من الإعدادات */
+                  @JavascriptInterface
+                  public void checkUpdate() {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() { if (upd != null) upd.check(true); }
+                      });
+                  }
+
+                  /** الصفحة بتناديها لما تكون على الشاشة الرئيسية ويكون في تحديث */
+                  @JavascriptInterface
+                  public void updShow() {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() { if (upd != null) upd.showDialog(); }
                       });
                   }
 
@@ -2357,6 +2386,7 @@ jobs:
                   if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
                   if (n.endsWith(".png")) return "image/png";
                   if (n.endsWith(".pdf")) return "application/pdf";
+                  if (n.endsWith(".apk")) return "application/vnd.android.package-archive";
                   return "application/octet-stream";
               }
 
@@ -2389,6 +2419,503 @@ jobs:
               public int update(Uri uri, ContentValues v, String s, String[] a) { return 0; }
           }
           EOF_7
+          cat > app/src/main/java/com/a2r/cam/Updater.java <<'EOF_UPD'
+          package com.a2r.cam;
+
+          import android.app.AlertDialog;
+          import android.app.ProgressDialog;
+          import android.content.DialogInterface;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageInfo;
+          import android.net.ConnectivityManager;
+          import android.net.NetworkInfo;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.widget.Toast;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.InetAddress;
+          import java.net.Socket;
+          import java.net.URL;
+
+          import javax.net.ssl.HttpsURLConnection;
+          import javax.net.ssl.SSLContext;
+          import javax.net.ssl.SSLSocket;
+          import javax.net.ssl.SSLSocketFactory;
+
+          /**
+           * تحديث التطبيق من GitHub (آخر Release في نفس الريبو).
+           * - بيدوّر بهدوء أول ما التطبيق يفتح (وكل ~6 ساعات وهو مفتوح) — طلب واحد بس.
+           * - لو في نسخة أحدث فيها APK: «في تحديث جديد vX — حدّث دلوقتي» (حدّث / بعدين) — مبيقفلش الشغل ومبيثبتش لوحده.
+           * - «حدّث»: بينزّل الـAPK بنسبة، وبعدين بيفتح شاشة التثبيت بتاعة أندرويد. لو التنزيل فشل (زي أندرويد 4 وTLS) بيفتح اللينك في المتصفح.
+           */
+          public class Updater {
+              static final String OWNER = "a2ra2r";
+              static final String REPO = "A2R-CAM";
+              static final String API = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest";
+              static final String WEB = "https://github.com/" + OWNER + "/" + REPO + "/releases/latest";
+              static final String APK_NAME = "A2R-CAM.apk"; // اسم الملف في الـRelease (من build.yml)
+              static final long EVERY = 6L * 60 * 60 * 1000;
+              static final String MIME = "application/vnd.android.package-archive";
+
+              private final MainActivity act;
+              private final SharedPreferences sp;
+              private volatile boolean busy = false;
+              private boolean skip = false;          // «بعدين» = لحد الفتحة الجاية
+              private long lastCheck = 0;
+              // آخر نسخة لقيناها
+              private String tag = null, apkUrl = null, pageUrl = null;
+              private long apkSize = -1;
+              private File pendingInstall = null;    // مستني إذن «تثبيت تطبيقات غير معروفة» (أندرويد 8+)
+              private volatile boolean cancelDl = false;
+
+              Updater(MainActivity a) {
+                  act = a;
+                  sp = a.getSharedPreferences("upd", MainActivity.MODE_PRIVATE);
+                  cleanOld();
+              }
+
+              // ---------------- النسخة ----------------
+              String curName() {
+                  try {
+                      PackageInfo pi = act.getPackageManager().getPackageInfo(act.getPackageName(), 0);
+                      return pi.versionName == null ? "" : pi.versionName;
+                  } catch (Throwable t) {
+                      return "";
+                  }
+              }
+
+              int curCode() {
+                  try {
+                      return act.getPackageManager().getPackageInfo(act.getPackageName(), 0).versionCode;
+                  } catch (Throwable t) {
+                      return 0;
+                  }
+              }
+
+              /** الأرقام بس من النسخة: "v0.57" → [0, 57]. */
+              static int[] nums(String s) {
+                  if (s == null) return new int[0];
+                  String[] p = s.replaceAll("[^0-9]+", " ").trim().split(" ");
+                  if (p.length == 1 && p[0].length() == 0) return new int[0];
+                  int[] r = new int[p.length];
+                  for (int i = 0; i < p.length; i++) {
+                      try { r[i] = Integer.parseInt(p[i]); } catch (Exception e) { r[i] = 0; }
+                  }
+                  return r;
+              }
+
+              /** مقارنة رقمية جزء بجزء (v0.10 أحدث من v0.9). >0 لو a أحدث من b. */
+              static int compare(String a, String b) {
+                  int[] x = nums(a), y = nums(b);
+                  int n = Math.max(x.length, y.length);
+                  for (int i = 0; i < n; i++) {
+                      int u = i < x.length ? x[i] : 0, v = i < y.length ? y[i] : 0;
+                      if (u != v) return u < v ? -1 : 1;
+                  }
+                  return 0;
+              }
+
+              /** النسخة اللي على GitHub أحدث من المتثبتة؟ (versionName = "0.N" والتاج = "v0.N") */
+              static boolean newer(String remoteTag, String curName, int curCode) {
+                  if (remoteTag == null || nums(remoteTag).length == 0) return false;
+                  if (curName != null && nums(curName).length > 0) return compare(remoteTag, curName) > 0;
+                  int[] r = nums(remoteTag);
+                  return r[r.length - 1] > curCode;
+              }
+
+              // ---------------- الشبكة ----------------
+              private boolean online() {
+                  try {
+                      ConnectivityManager cm = (ConnectivityManager) act.getSystemService(MainActivity.CONNECTIVITY_SERVICE);
+                      NetworkInfo ni = cm == null ? null : cm.getActiveNetworkInfo();
+                      return ni != null && ni.isConnected();
+                  } catch (Throwable t) {
+                      return true; // مش عارفين — نجرّب
+                  }
+              }
+
+              /** أندرويد 4.1–4.4: TLS 1.2 موجود بس مش شغال تلقائي، وGitHub محتاجه. */
+              static class Tls12 extends SSLSocketFactory {
+                  private final SSLSocketFactory d;
+                  Tls12(SSLSocketFactory d) { this.d = d; }
+                  private Socket fix(Socket s) {
+                      if (s instanceof SSLSocket) {
+                          try {
+                              SSLSocket ss = (SSLSocket) s;
+                              java.util.ArrayList<String> want = new java.util.ArrayList<String>();
+                              String[] sup = ss.getSupportedProtocols();
+                              for (String p : sup) if ("TLSv1.2".equals(p) || "TLSv1.1".equals(p) || "TLSv1".equals(p)) want.add(p);
+                              if (!want.isEmpty()) ss.setEnabledProtocols(want.toArray(new String[want.size()]));
+                          } catch (Throwable t) {
+                              // ignore
+                          }
+                      }
+                      return s;
+                  }
+                  @Override public String[] getDefaultCipherSuites() { return d.getDefaultCipherSuites(); }
+                  @Override public String[] getSupportedCipherSuites() { return d.getSupportedCipherSuites(); }
+                  @Override public Socket createSocket(Socket s, String h, int p, boolean ac) throws java.io.IOException { return fix(d.createSocket(s, h, p, ac)); }
+                  @Override public Socket createSocket(String h, int p) throws java.io.IOException { return fix(d.createSocket(h, p)); }
+                  @Override public Socket createSocket(String h, int p, InetAddress la, int lp) throws java.io.IOException { return fix(d.createSocket(h, p, la, lp)); }
+                  @Override public Socket createSocket(InetAddress h, int p) throws java.io.IOException { return fix(d.createSocket(h, p)); }
+                  @Override public Socket createSocket(InetAddress h, int p, InetAddress la, int lp) throws java.io.IOException { return fix(d.createSocket(h, p, la, lp)); }
+              }
+
+              private static SSLSocketFactory tlsFactory = null;
+
+              static HttpURLConnection open(String url) throws Exception {
+                  HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                  if (Build.VERSION.SDK_INT < 21 && c instanceof HttpsURLConnection) {
+                      try {
+                          if (tlsFactory == null) {
+                              SSLContext ctx = SSLContext.getInstance("TLSv1.2");
+                              ctx.init(null, null, null);
+                              tlsFactory = new Tls12(ctx.getSocketFactory());
+                          }
+                          ((HttpsURLConnection) c).setSSLSocketFactory(tlsFactory);
+                      } catch (Throwable t) {
+                          // نكمل بالعادي
+                      }
+                  }
+                  c.setConnectTimeout(15000);
+                  c.setReadTimeout(20000);
+                  c.setRequestProperty("User-Agent", "A2R-CAM-Updater");
+                  return c;
+              }
+
+              private static String readAll(InputStream in) throws Exception {
+                  ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                  byte[] b = new byte[8192];
+                  int r;
+                  int total = 0;
+                  while ((r = in.read(b)) > 0) {
+                      bo.write(b, 0, r);
+                      total += r;
+                      if (total > 2 * 1024 * 1024) break; // حماية للذاكرة
+                  }
+                  in.close();
+                  return new String(bo.toByteArray(), "UTF-8");
+              }
+
+              /** بيرجع true لو عرف آخر نسخة (حتى لو مفيش APK). */
+              private boolean fetchLatest() {
+                  tag = null; apkUrl = null; pageUrl = null; apkSize = -1;
+                  HttpURLConnection c = null;
+                  try {
+                      c = open(API);
+                      c.setRequestProperty("Accept", "application/vnd.github+json");
+                      if (c.getResponseCode() == 200) {
+                          JSONObject o = new JSONObject(readAll(c.getInputStream()));
+                          if (o.optBoolean("draft") || o.optBoolean("prerelease")) return false;
+                          tag = o.optString("tag_name", null);
+                          pageUrl = o.optString("html_url", WEB);
+                          JSONArray as = o.optJSONArray("assets");
+                          if (as != null) {
+                              for (int i = 0; i < as.length(); i++) {
+                                  JSONObject a = as.optJSONObject(i);
+                                  if (a == null) continue;
+                                  String n = a.optString("name", "");
+                                  if (n.toLowerCase().endsWith(".apk")) {
+                                      apkUrl = a.optString("browser_download_url", null);
+                                      apkSize = a.optLong("size", -1);
+                                      if (APK_NAME.equals(n)) break;
+                                  }
+                              }
+                          }
+                          return tag != null;
+                      }
+                  } catch (Throwable t) {
+                      // نجرّب الطريقة التانية
+                  } finally {
+                      try { if (c != null) c.disconnect(); } catch (Throwable t) { /* ignore */ }
+                  }
+                  // احتياطي: صفحة releases/latest بتحوّل على /releases/tag/vX
+                  try {
+                      c = open(WEB);
+                      c.setInstanceFollowRedirects(false);
+                      int code = c.getResponseCode();
+                      String loc = c.getHeaderField("Location");
+                      if (code >= 300 && code < 400 && loc != null) {
+                          int k = loc.indexOf("/releases/tag/");
+                          if (k >= 0) {
+                              tag = Uri.decode(loc.substring(k + 14));
+                              pageUrl = loc;
+                              // الـAPK اسمه ثابت في الـworkflow
+                              apkUrl = "https://github.com/" + OWNER + "/" + REPO + "/releases/download/" + Uri.encode(tag) + "/" + APK_NAME;
+                              return true;
+                          }
+                      }
+                  } catch (Throwable t) {
+                      // ignore
+                  } finally {
+                      try { if (c != null) c.disconnect(); } catch (Throwable t) { /* ignore */ }
+                  }
+                  return false;
+              }
+
+              // ---------------- الفحص ----------------
+              /** manual = من زرار «دوّر على تحديث» في الإعدادات. */
+              void check(final boolean manual) {
+                  if (busy) { if (manual) toast("بيدوّر على تحديث…"); return; }
+                  if (!manual && skip) return;
+                  if (!online()) { if (manual) toast("مفيش نت — جرّب تاني لما النت يشتغل"); return; }
+                  busy = true;
+                  lastCheck = System.currentTimeMillis();
+                  if (manual) toast("بيدوّر على تحديث…");
+                  new Thread(new Runnable() {
+                      @Override
+                      public void run() {
+                          final boolean ok = fetchLatest();
+                          final boolean nw = ok && apkUrl != null && newer(tag, curName(), curCode());
+                          act.runOnUiThread(new Runnable() {
+                              @Override
+                              public void run() {
+                                  busy = false;
+                                  if (act.isFinishing()) return;
+                                  if (nw) {
+                                      if (manual) showDialog(); else act.callJs("A2RUpdAsk"); // الصفحة بتقرر: الشاشة الرئيسية بس
+                                  } else if (manual) {
+                                      if (!ok) msg("مقدرتش أوصل لـGitHub دلوقتي. جرّب تاني بعدين.");
+                                      else msg("إنت على آخر نسخة v" + curName());
+                                  }
+                              }
+                          });
+                      }
+                  }, "a2r-upd").start();
+              }
+
+              /** من onResume: كل ~6 ساعات وهو مفتوح + نكمل التثبيت بعد إذن «مصادر غير معروفة». */
+              void onResume() {
+                  if (pendingInstall != null) {
+                      File f = pendingInstall;
+                      if (Build.VERSION.SDK_INT < 26 || act.getPackageManager().canRequestPackageInstalls()) {
+                          pendingInstall = null;
+                          install(f);
+                      } else {
+                          pendingInstall = null;
+                          toast("لازم تسمح بتثبيت التحديث من الإعدادات علشان يتحدّث");
+                      }
+                      return;
+                  }
+                  if (lastCheck > 0 && System.currentTimeMillis() - lastCheck > EVERY) check(false);
+              }
+
+              /** الصفحة بتناديها لما تكون على الشاشة الرئيسية (مش وسط شغل). */
+              void showDialog() {
+                  if (tag == null || apkUrl == null || act.isFinishing()) return;
+                  if (skip) return;
+                  String v = tag.startsWith("v") ? tag : "v" + tag;
+                  try {
+                      new AlertDialog.Builder(act)
+                              .setTitle("في تحديث جديد " + v)
+                              .setMessage("حدّث دلوقتي؟\nشغلك وبياناتك مش هيتمسحوا.\nإنت دلوقتي على v" + curName())
+                              .setPositiveButton("حدّث", new DialogInterface.OnClickListener() {
+                                  @Override
+                                  public void onClick(DialogInterface d, int w) { download(); }
+                              })
+                              .setNegativeButton("بعدين", new DialogInterface.OnClickListener() {
+                                  @Override
+                                  public void onClick(DialogInterface d, int w) { skip = true; }
+                              })
+                              .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                                  @Override
+                                  public void onCancel(DialogInterface d) { skip = true; }
+                              })
+                              .show();
+                  } catch (Throwable t) {
+                      // ignore
+                  }
+              }
+
+              private void msg(String m) {
+                  try {
+                      new AlertDialog.Builder(act).setMessage(m).setPositiveButton("تمام", null).show();
+                  } catch (Throwable t) {
+                      toast(m);
+                  }
+              }
+
+              private void toast(String t) {
+                  try { Toast.makeText(act, t, Toast.LENGTH_SHORT).show(); } catch (Throwable e) { /* ignore */ }
+              }
+
+              // ---------------- التنزيل والتثبيت ----------------
+              /** أندرويد أقل من 7: ملف عادي في الكاش الخارجي (شاشة التثبيت تقدر تقراه). 7+: كاش التطبيق + Files (content://). */
+              private File dlDir() {
+                  File d = null;
+                  if (Build.VERSION.SDK_INT < 24) d = act.getExternalCacheDir();
+                  if (d == null) d = act.getCacheDir();
+                  d = new File(d, "upd");
+                  d.mkdirs();
+                  return d;
+              }
+
+              private void cleanOld() {
+                  try {
+                      File[] ds = {act.getExternalCacheDir(), act.getCacheDir()};
+                      for (File d : ds) {
+                          if (d == null) continue;
+                          File[] l = new File(d, "upd").listFiles();
+                          if (l != null) for (File f : l) f.delete();
+                      }
+                  } catch (Throwable t) {
+                      // ignore
+                  }
+              }
+
+              private void download() {
+                  if (apkUrl == null) return;
+                  final String url = apkUrl;
+                  final String tg = tag;
+                  cancelDl = false;
+                  final ProgressDialog pd = new ProgressDialog(act);
+                  pd.setTitle("بينزّل التحديث " + (tg.startsWith("v") ? tg : "v" + tg));
+                  pd.setMessage("استنى لحد ما يخلص…");
+                  pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+                  pd.setIndeterminate(apkSize <= 0);
+                  pd.setMax(100);
+                  pd.setCancelable(false);
+                  pd.setButton(DialogInterface.BUTTON_NEGATIVE, "إلغاء", new DialogInterface.OnClickListener() {
+                      @Override
+                      public void onClick(DialogInterface d, int w) { cancelDl = true; }
+                  });
+                  try { pd.show(); } catch (Throwable t) { /* ignore */ }
+                  new Thread(new Runnable() {
+                      @Override
+                      public void run() {
+                          File out = new File(dlDir(), "A2R-CAM-" + tg.replaceAll("[^A-Za-z0-9._-]", "") + ".apk");
+                          String err = null;
+                          HttpURLConnection c = null;
+                          InputStream in = null;
+                          OutputStream os = null;
+                          try {
+                              c = open(url);
+                              c.setInstanceFollowRedirects(true);
+                              c.setReadTimeout(30000);
+                              int code = c.getResponseCode();
+                              if (code != 200) throw new Exception("HTTP " + code);
+                              long len = c.getContentLength();
+                              if (len <= 0) len = apkSize;
+                              in = c.getInputStream();
+                              os = new FileOutputStream(out);
+                              byte[] b = new byte[32768];
+                              long got = 0;
+                              int r, lastP = -1;
+                              while ((r = in.read(b)) > 0) {
+                                  if (cancelDl) throw new InterruptedException();
+                                  os.write(b, 0, r);
+                                  got += r;
+                                  if (len > 0) {
+                                      final int p = (int) Math.min(100, got * 100 / len);
+                                      if (p != lastP) {
+                                          lastP = p;
+                                          act.runOnUiThread(new Runnable() {
+                                              @Override
+                                              public void run() { try { pd.setIndeterminate(false); pd.setProgress(p); } catch (Throwable t) { /* ignore */ } }
+                                          });
+                                      }
+                                  }
+                              }
+                              os.flush();
+                              os.close(); os = null;
+                              if (len > 0 && got != len) throw new Exception("size");
+                              if (!validApk(out)) throw new Exception("apk");
+                          } catch (InterruptedException ie) {
+                              err = "cancel";
+                          } catch (Throwable t) {
+                              err = String.valueOf(t);
+                          } finally {
+                              try { if (os != null) os.close(); } catch (Throwable t) { /* ignore */ }
+                              try { if (in != null) in.close(); } catch (Throwable t) { /* ignore */ }
+                              try { if (c != null) c.disconnect(); } catch (Throwable t) { /* ignore */ }
+                          }
+                          final String e = err;
+                          final File f = out;
+                          act.runOnUiThread(new Runnable() {
+                              @Override
+                              public void run() {
+                                  try { pd.dismiss(); } catch (Throwable t) { /* ignore */ }
+                                  if (e == null) { install(f); return; }
+                                  f.delete();
+                                  if ("cancel".equals(e)) return;
+                                  toast("التنزيل مكملش — هفتحلك لينك التحديث في المتصفح");
+                                  openBrowser(url);
+                              }
+                          });
+                      }
+                  }, "a2r-upd-dl").start();
+              }
+
+              /** الملف APK سليم ولنفس التطبيق ونسخته أحدث؟ */
+              private boolean validApk(File f) {
+                  try {
+                      if (f.length() < 100 * 1024) return false;
+                      PackageInfo pi = act.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
+                      if (pi == null) return false;
+                      if (!act.getPackageName().equals(pi.packageName)) return false;
+                      return pi.versionCode > curCode();
+                  } catch (Throwable t) {
+                      return false;
+                  }
+              }
+
+              private void install(File f) {
+                  try {
+                      if (!f.exists()) { toast("ملف التحديث مش موجود — جرّب تاني"); return; }
+                      if (Build.VERSION.SDK_INT >= 26 && !act.getPackageManager().canRequestPackageInstalls()) {
+                          pendingInstall = f;
+                          toast("اسمح لـA2R-CAM بتثبيت التحديثات وارجع");
+                          Intent s = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                  Uri.parse("package:" + act.getPackageName()));
+                          act.startActivity(s);
+                          return;
+                      }
+                      Intent i = new Intent(Intent.ACTION_VIEW);
+                      Uri u;
+                      if (Build.VERSION.SDK_INT >= 24) {
+                          u = Files.uriFor(act, f);
+                          if (u == null) throw new Exception("uri");
+                          i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      } else {
+                          try { f.setReadable(true, false); f.getParentFile().setExecutable(true, false); f.getParentFile().setReadable(true, false); } catch (Throwable t) { /* ignore */ }
+                          u = Uri.fromFile(f);
+                      }
+                      i.setDataAndType(u, MIME);
+                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      act.startActivity(i);
+                  } catch (Throwable t) {
+                      toast("مقدرتش أفتح التثبيت — هفتحلك اللينك في المتصفح");
+                      openBrowser(apkUrl != null ? apkUrl : WEB);
+                  }
+              }
+
+              private void openBrowser(String url) {
+                  try {
+                      Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      act.startActivity(i);
+                  } catch (Throwable t) {
+                      try {
+                          Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(pageUrl != null ? pageUrl : WEB));
+                          i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          act.startActivity(i);
+                      } catch (Throwable t2) {
+                          msg("افتح اللينك ده من المتصفح ونزّل التحديث:\n" + WEB);
+                      }
+                  }
+              }
+          }
+          EOF_UPD
           cat > app/src/main/java/com/a2r/cam/Img.java <<'EOF_8'
           package com.a2r.cam;
 
