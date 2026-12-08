@@ -325,6 +325,7 @@ input{-webkit-user-select:text;user-select:text}
       <div class="note">«خفيفة»: صور أصغر وأسرع ومبتقفلش على الموبايلات الضعيفة والقديمة. «عالية»: أوضح بس محتاجة ذاكرة أكتر.</div></div>
     <div class="card"><div class="t2">سجل الإرسال</div><div class="note" id="stLog" style="margin-top:0"></div>
       <div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="openLog()">افتح السجل</button></div><div><button class="btn red sm" onclick="clearLog()">مسح السجل</button></div></div></div>
+    <div id="stUpd" style="display:none;margin:0 0 4px"><button class="btn out sm" onclick="appUpdCheck()">دوّر على تحديث</button></div>
     <div class="ver">A2R CAM __VER__</div>
   </div></div>
 </div>
@@ -3602,6 +3603,7 @@ function camFillStats(rgba, w, h, q) {
     stRetry();
     renderFiles();
     show('home');
+    if (V.updPend && window.Android) { V.updPend = 0; setTimeout(function () { try { window.Android.updShow(); } catch (e) { /* ignore */ } }, 600); }
   }
   function tileSt(id, sent) {
     var e = $(id);
@@ -6029,7 +6031,10 @@ function camFillStats(rgba, w, h, q) {
     $('stQ').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], light ? 'light' : 'high', 'setQ');
     $('stTrim').innerHTML = optRow([['on', 'شغال'], ['off', 'مقفول']], S.trim ? 'on' : 'off', 'setTrim');
     $('stLog').textContent = S.log.length ? (S.log.length + ' إرسال متسجل') : 'السجل فاضي';
+    $('stUpd').style.display = (window.Android && window.Android.checkUpdate) ? 'block' : 'none'; // تحديث التطبيق (APK) — مش في الموقع
   }
+  // تحديث تطبيق الأندرويد من GitHub (غير شريط تحديث الموقع)
+  function appUpdCheck() { try { window.Android.checkUpdate(); } catch (e) { /* ignore */ } }
   function setMode(m) { if (window.A2RTheme) window.A2RTheme.set(null, m); }
   function setTheme(p) { if (window.A2RTheme) window.A2RTheme.set(p, null); }
   // تغيير المظهر: الأيقونات والرسم بتتلوّن تاني والشاشة الحالية تتعرض من جديد
@@ -6155,7 +6160,7 @@ function camFillStats(rgba, w, h, q) {
     setTrim: setTrim, adjToggle: adjToggle, adjZero: adjZero, adjReset: adjReset, adjTxt: adjTxt, openArch: openArch, archView: archView, archRestore: archRestore,
     archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
     wAdjOpen: wAdjOpen, wpOk: wpOk, wpTab: wpTab, wpTgt: wpTgt, wpPick: wpPick, wpRot: wpRot, wpAng0: wpAng0, wpCropBack: wpCropBack,
-    wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpTrim: wpTrim };
+    wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpTrim: wpTrim, appUpdCheck: appUpdCheck };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;
   for (k in G) if (G.hasOwnProperty(k)) window[k] = G[k];
@@ -6169,6 +6174,11 @@ function camFillStats(rgba, w, h, q) {
     if (V.screen === 'crop' || V.screen === 'result') return false;
     if (S && S.flow && S.flow.stage === 'await') return false;
     return true;
+  };
+  // التطبيق لقى تحديث: يظهر في الشاشة الرئيسية بس (مش وسط شغل)، غير كده يستنى لحد ما يرجع للرئيسية
+  window.A2RUpdAsk = function () {
+    if (V.screen === 'home' && window.A2RCanReload()) { try { window.Android.updShow(); } catch (e) { /* ignore */ } }
+    else V.updPend = 1;
   };
   function boot() { load(); initUi(); resume(); }
   if (!window.Android && window.A2RW && window.A2RW.ready) window.A2RW.ready(boot); else boot();
