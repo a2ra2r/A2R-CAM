@@ -668,6 +668,65 @@ if (typeof module !== 'undefined') module.exports = BatchParser;
     }
     return out;
   }
+  /** v7.8: نسخة رمادي متنضفة من الظل (للقراية بس، مش بتتحفظ): لون الورق في كل بلاطة (أفتح 20%)
+   *  بيتنعّم ويتقسم عليه، فالظل والإضاءة المش متساوية بيروحوا والحبر يفضل غامق. */
+  function shadowClean(g, w, h) {
+    var bs = Math.max(16, Math.round(Math.max(w, h) / 40)), gw = Math.ceil(w / bs), gh = Math.ceil(h / bs);
+    var bg = new Float32Array(gw * gh), hist = new Int32Array(256), gx, gy, x, y, t, i;
+    for (gy = 0; gy < gh; gy++) {
+      for (gx = 0; gx < gw; gx++) {
+        var x0 = gx * bs, y0 = gy * bs, x1 = Math.min(w, x0 + bs), y1 = Math.min(h, y0 + bs), n = 0;
+        for (t = 0; t < 256; t++) hist[t] = 0;
+        for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) { hist[g[y * w + x]]++; n++; }
+        var tg = Math.floor(n * 0.8), acc = 0, thr = 255;
+        for (t = 0; t < 256; t++) { acc += hist[t]; if (acc >= tg) { thr = t; break; } }
+        var s2 = 0, n2 = 0;
+        for (t = thr; t < 256; t++) { s2 += t * hist[t]; n2 += hist[t]; }
+        bg[gy * gw + gx] = n2 ? s2 / n2 : 255;
+      }
+    }
+    function blur(a) {
+      var o = new Float32Array(a.length), xx, yy, dx, dy, s3;
+      for (yy = 0; yy < gh; yy++) for (xx = 0; xx < gw; xx++) {
+        s3 = 0;
+        for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) {
+          s3 += a[Math.max(0, Math.min(gh - 1, yy + dy)) * gw + Math.max(0, Math.min(gw - 1, xx + dx))];
+        }
+        o[yy * gw + xx] = s3 / 9;
+      }
+      return o;
+    }
+    bg = blur(blur(bg));
+    var lut = new Uint8Array(256);
+    for (i = 0; i < 256; i++) lut[i] = Math.max(0, Math.min(255, Math.round(255 * Math.pow(Math.min(1, i / 238), 1.25))));
+    var out = new Uint8Array(w * h);
+    for (y = 0; y < h; y++) {
+      var fy = Math.max(0, Math.min(gh - 1, (y + 0.5) / bs - 0.5)), ya = Math.floor(fy), yb = Math.min(gh - 1, ya + 1), ty = fy - ya;
+      for (x = 0; x < w; x++) {
+        var fx = Math.max(0, Math.min(gw - 1, (x + 0.5) / bs - 0.5)), xa = Math.floor(fx), xb = Math.min(gw - 1, xa + 1), tx = fx - xa;
+        var p = (bg[ya * gw + xa] * (1 - tx) + bg[ya * gw + xb] * tx) * (1 - ty) + (bg[yb * gw + xa] * (1 - tx) + bg[yb * gw + xb] * tx) * ty;
+        var v = g[y * w + x] * 255 / (p < 40 ? 40 : p);
+        out[y * w + x] = lut[v > 255 ? 255 : (v | 0)];
+      }
+    }
+    return out;
+  }
+  /** v7.8: القراية التانية بتملا الخانات الفاضية بس (العدد/الإجمالي). لو الأولى مقرتش نص خالص بناخد التانية كلها. */
+  function fillEmpty(a, b) {
+    if (!b) return a;
+    if (!a) return b;
+    if (a.count !== null && a.total !== null) return a;
+    if (b.count === null && b.total === null) return a;
+    if (!a.hasText && a.count === null && a.total === null) return b;
+    if ((a.parts || 1) !== (b.parts || 1)) return a;
+    if (a.count === null && b.count !== null) { a.count = b.count; a.cStr = b.cStr; }
+    if (a.total === null && b.total !== null) { a.total = b.total; a.tStr = b.tStr; }
+    if (a.date === null && b.date !== null && b.date !== undefined) a.date = b.date;
+    if (!a.batchNo && b.batchNo) a.batchNo = b.batchNo;
+    if (!a.tid && b.tid) a.tid = b.tid;
+    a.batchClosed = a.batchClosed || b.batchClosed;
+    return a;
+  }
   function toCanvas(px, w, h) {
     var c = document.createElement('canvas'); c.width = w; c.height = h;
     var g = c.getContext('2d'), id = g.createImageData(w, h), d = id.data, i;
@@ -867,6 +926,15 @@ if (typeof module !== 'undefined') module.exports = BatchParser;
           if (m === 'timeout') killWorker();
         });
       }
+      // v7.8: ورقة واحدة والعدد أو الإجمالي فاتوا → قراية تانية من نسخة متنضفة من الظل (للقراية بس)
+      if (out !== null && (out.count === null || out.total === null) && !o.dead && my === seq && until - Date.now() > 4000) {
+        var gc = { px: shadowClean(g.px, g.w, g.h), w: g.w, h: g.h };
+        return readGray(wk0, gc, until, my).then(function (o2) {
+          if (my === seq && o2 && o2.r) out = fillEmpty(out, o2.r);
+        }, function (e) {
+          if (String(e && e.message || e) === 'timeout') killWorker();
+        });
+      }
     })['catch'](function (e) {
       err = String(e && e.message || e);
       if (err === 'timeout') killWorker();
@@ -877,5 +945,5 @@ if (typeof module !== 'undefined') module.exports = BatchParser;
       cb(out, err, ms);
     });
   }
-  W.A2ROCR = { read: read, cancel: function () { seq++; } };
+  W.A2ROCR = { read: read, cancel: function () { seq++; }, _shadowClean: shadowClean, _fillEmpty: fillEmpty };
 })();
