@@ -216,10 +216,16 @@ jobs:
           import java.util.List;
           import java.util.concurrent.ExecutorService;
           import java.util.concurrent.Executors;
+          import java.util.zip.Deflater;
+          import java.util.zip.ZipEntry;
+          import java.util.zip.ZipInputStream;
+          import java.util.zip.ZipOutputStream;
 
           public class MainActivity extends Activity {
               private static final int REQ_CAM = 11;
               private static final int REQ_GAL = 12;
+              private static final int REQ_BK_SAVE = 21; // v0.47: النسخة الاحتياطية ZIP — مكان الحفظ
+              private static final int REQ_BK_OPEN = 22; // v0.47: النسخة الاحتياطية ZIP — اختيار الملف للاسترجاع
               private static final int MAX_SIDE = 2400;   // أقصى ضلع لصورة الكاميرا بعد التجهيز
               private static final int LIGHT_SIDE = 1600; // جودة «خفيفة» للموبايلات الضعيفة
               private static final int SMALL_SIDE = 1000; // نسخة المعاينة والتحديد التلقائي
@@ -233,6 +239,8 @@ jobs:
               private final Handler ui = new Handler(Looper.getMainLooper());
               private volatile File previewFile = null;
               private Updater upd; // تحديث التطبيق من GitHub
+              private volatile String bkState = null;      // بيانات الصفحة اللي هتتحط في الـZIP (مستنية مكان الحفظ)
+              private volatile String restoreState = null; // بيانات الصفحة اللي اتقرت من الـZIP (الصفحة بتاخدها وتدمجها)
 
               static File publicBase() {
                   try {
@@ -490,6 +498,7 @@ jobs:
               @Override
               protected void onActivityResult(int req, final int res, final Intent data) {
                   super.onActivityResult(req, res, data);
+                  if (req == REQ_BK_SAVE || req == REQ_BK_OPEN) { bkResult(req, res, data); return; }
                   if (req != REQ_CAM && req != REQ_GAL) return;
                   if (res != RESULT_OK) {
                       call("onPhotoCancel", null);
@@ -578,6 +587,241 @@ jobs:
                   float[] q = new float[8];
                   for (int i = 0; i < 8; i++) q[i] = (float) a.getDouble(i);
                   return q;
+              }
+
+              // ---------------- v0.47: نسخة احتياطية ZIP بإيدك («ملفاتي» + الأرشيف + السجل + الإعدادات) ----------------
+              // الملف: a2r-cam-backup.json (أول حاجة) + w/<اسم الصورة> لكل صور الشغل. بيشتغل من أندرويد 4.1.
+              static final String BK_JSON = "a2r-cam-backup.json";
+
+              private String bkName() {
+                  return "A2R-CAM-backup-" + new java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(new java.util.Date()) + ".zip";
+              }
+
+              private static File downloadsDir() {
+                  try { return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS); } catch (Throwable t) { return null; }
+              }
+
+              /** بيكتب الـZIP. بيرجّع عدد الصور. */
+              private int writeZip(OutputStream os, String json) throws Exception {
+                  ZipOutputStream zo = new ZipOutputStream(new java.io.BufferedOutputStream(os, 65536));
+                  int n = 0;
+                  try {
+                      zo.setLevel(Deflater.DEFAULT_COMPRESSION);
+                      zo.putNextEntry(new ZipEntry(BK_JSON));
+                      zo.write(json.getBytes("UTF-8"));
+                      zo.closeEntry();
+                      zo.setLevel(Deflater.NO_COMPRESSION); // الصور JPG متضغطة أصلاً — من غير ضغط تاني (أسرع على الموبايلات الضعيفة)
+                      File[] l = workDir().listFiles();
+                      if (l != null) {
+                          java.util.Arrays.sort(l);
+                          byte[] buf = new byte[65536];
+                          for (File f : l) {
+                              if (!f.isFile() || !safeName(f.getName()) || f.getName().endsWith(".rtmp")) continue;
+                              InputStream in = new FileInputStream(f);
+                              try {
+                                  zo.putNextEntry(new ZipEntry("w/" + f.getName()));
+                                  int r;
+                                  while ((r = in.read(buf)) > 0) zo.write(buf, 0, r);
+                                  zo.closeEntry();
+                                  n++;
+                              } finally {
+                                  try { in.close(); } catch (Throwable t) { /* ignore */ }
+                              }
+                          }
+                      }
+                      zo.finish();
+                  } finally {
+                      try { zo.close(); } catch (Throwable t) { /* ignore */ }
+                  }
+                  return n;
+              }
+
+              private void bkDone(boolean ok, String err, int n, String where) {
+                  JSONObject o = new JSONObject();
+                  try { o.put("ok", ok); o.put("err", err == null ? "" : err); o.put("n", n); o.put("where", where == null ? "" : where); } catch (Exception e) { /* ignore */ }
+                  call("onBackupDone", o);
+              }
+
+              /** أندرويد 4.1–4.3 (أو لو مفيش اختيار مكان): بيتحفظ في Download على طول. */
+              private void bkToDownloads(final String json) {
+                  worker.execute(new Runnable() {
+                      @Override
+                      public void run() {
+                          File d = downloadsDir();
+                          File f = null, tmp = null;
+                          try {
+                              if (d == null || !Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) throw new Exception("nodir");
+                              d.mkdirs();
+                              f = new File(d, bkName());
+                              tmp = new File(d, f.getName() + ".part");
+                              int n;
+                              OutputStream os = new FileOutputStream(tmp);
+                              try { n = writeZip(os, json); } finally { try { os.close(); } catch (Throwable t) { /* ignore */ } }
+                              if (!tmp.renameTo(f)) throw new Exception("rename");
+                              scan(f);
+                              bkDone(true, null, n, "Download/" + f.getName());
+                          } catch (Throwable t) {
+                              if (tmp != null) tmp.delete();
+                              bkShare(json, String.valueOf(t));
+                          }
+                      }
+                  });
+              }
+
+              /** آخر حل: الملف بيتعمل جوه التطبيق ويتبعت بـ«مشاركة» (واتساب/درايف/...). */
+              private void bkShare(final String json, final String why) {
+                  worker.execute(new Runnable() {
+                      @Override
+                      public void run() {
+                          try {
+                              File d = getExternalCacheDir();
+                              if (d == null) d = getCacheDir();
+                              d = new File(d, "bk");
+                              d.mkdirs();
+                              File[] old = d.listFiles();
+                              if (old != null) for (File x : old) x.delete();
+                              final File f = new File(d, bkName());
+                              int n;
+                              OutputStream os = new FileOutputStream(f);
+                              try { n = writeZip(os, json); } finally { try { os.close(); } catch (Throwable t) { /* ignore */ } }
+                              final int nn = n;
+                              ui.post(new Runnable() {
+                                  @Override
+                                  public void run() {
+                                      try {
+                                          Intent i = new Intent(Intent.ACTION_SEND);
+                                          i.setType("application/zip");
+                                          i.putExtra(Intent.EXTRA_STREAM, shareUri(f));
+                                          i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                          startActivity(Intent.createChooser(i, "احفظ النسخة الاحتياطية"));
+                                          bkDone(true, null, nn, "share");
+                                      } catch (Throwable t) {
+                                          bkDone(false, "share", 0, null);
+                                      }
+                                  }
+                              });
+                          } catch (Throwable t) {
+                              bkDone(false, why == null ? String.valueOf(t) : why, 0, null);
+                          }
+                      }
+                  });
+              }
+
+              private void bkResult(final int req, int res, final Intent data) {
+                  final Uri u = (res == RESULT_OK && data != null) ? data.getData() : null;
+                  if (req == REQ_BK_SAVE) {
+                      final String json = bkState;
+                      bkState = null;
+                      if (u == null || json == null) { bkDone(false, "cancel", 0, null); return; }
+                      call("onBackupBusy", null);
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() {
+                              OutputStream os = null;
+                              try {
+                                  os = getContentResolver().openOutputStream(u, "w");
+                                  if (os == null) throw new Exception("open");
+                                  int n = writeZip(os, json);
+                                  os = null;
+                                  bkDone(true, null, n, "picked");
+                              } catch (Throwable t) {
+                                  try { if (os != null) os.close(); } catch (Throwable e) { /* ignore */ }
+                                  try { if (Build.VERSION.SDK_INT >= 19) android.provider.DocumentsContract.deleteDocument(getContentResolver(), u); } catch (Throwable e) { /* ignore */ }
+                                  bkDone(false, String.valueOf(t), 0, null);
+                              }
+                          }
+                      });
+                      return;
+                  }
+                  if (u == null) { restoreDone(false, "cancel", 0, 0); return; }
+                  restoreFrom(u, null);
+              }
+
+              private void restoreDone(boolean ok, String err, int added, int skipped) {
+                  JSONObject o = new JSONObject();
+                  try { o.put("ok", ok); o.put("err", err == null ? "" : err); o.put("added", added); o.put("skipped", skipped); } catch (Exception e) { /* ignore */ }
+                  call("onRestoreData", o);
+              }
+
+              /** بيقرا الـZIP: الصور اللي مش موجودة بس بتتضاف (مفيش حاجة بتتكتب فوق حاجة)، والبيانات بتستنى الصفحة تدمجها. */
+              private void restoreFrom(final Uri u, final File file) {
+                  call("onBackupBusy", null);
+                  worker.execute(new Runnable() {
+                      @Override
+                      public void run() {
+                          InputStream raw = null;
+                          ZipInputStream zi = null;
+                          int added = 0, skipped = 0, count = 0;
+                          String json = null;
+                          File tmp = null;
+                          try {
+                              raw = file != null ? new FileInputStream(file) : getContentResolver().openInputStream(u);
+                              if (raw == null) throw new Exception("open");
+                              zi = new ZipInputStream(new java.io.BufferedInputStream(raw, 65536));
+                              ZipEntry e;
+                              byte[] buf = new byte[65536];
+                              while ((e = zi.getNextEntry()) != null) {
+                                  if (++count > 50000) throw new Exception("count");
+                                  String nm = e.getName();
+                                  if (json == null) {
+                                      // أول حاجة لازم تكون بيانات CAM — غير كده الملف مش نسخة احتياطية
+                                      if (!BK_JSON.equals(nm)) throw new Exception("notbackup");
+                                      ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                                      int r;
+                                      while ((r = zi.read(buf)) > 0) {
+                                          bo.write(buf, 0, r);
+                                          if (bo.size() > 40 * 1024 * 1024) throw new Exception("big");
+                                      }
+                                      json = new String(bo.toByteArray(), "UTF-8");
+                                      if (json.indexOf("\"a2rcam\"") < 0) throw new Exception("notbackup");
+                                      continue;
+                                  }
+                                  if (e.isDirectory() || !nm.startsWith("w/")) continue;
+                                  String n = nm.substring(2);
+                                  if (!safeName(n) || n.endsWith(".rtmp")) continue;
+                                  File dst = new File(workDir(), n);
+                                  if (dst.exists()) { skipped++; continue; } // موجودة أصلاً — مبنكتبش فوقها
+                                  tmp = new File(workDir(), n + ".rtmp");
+                                  OutputStream os = new FileOutputStream(tmp);
+                                  try {
+                                      int r;
+                                      while ((r = zi.read(buf)) > 0) os.write(buf, 0, r);
+                                  } finally {
+                                      try { os.close(); } catch (Throwable t) { /* ignore */ }
+                                  }
+                                  if (!tmp.renameTo(dst)) throw new Exception("space");
+                                  tmp = null;
+                                  added++;
+                              }
+                              if (json == null) throw new Exception("notbackup");
+                              restoreState = json;
+                              restoreDone(true, null, added, skipped);
+                          } catch (Throwable t) {
+                              if (tmp != null) tmp.delete();
+                              String m = String.valueOf(t.getMessage());
+                              String why;
+                              if ("notbackup".equals(m)) why = "notbackup";
+                              else if (t instanceof java.util.zip.ZipException) why = "corrupt";
+                              else if (m.indexOf("ENOSPC") >= 0 || m.indexOf("space") >= 0) why = "space";
+                              else why = m;
+                              restoreDone(false, why, added, skipped);
+                          } finally {
+                              try { if (zi != null) zi.close(); else if (raw != null) raw.close(); } catch (Throwable t) { /* ignore */ }
+                          }
+                      }
+                  });
+              }
+
+              /** أحدث نسخة احتياطية في Download (لأندرويد قديم من غير منتقي ملفات). */
+              private File newestBackup() {
+                  File d = downloadsDir();
+                  File[] l = d == null ? null : d.listFiles();
+                  File best = null;
+                  if (l != null) for (File f : l) {
+                      String n = f.getName();
+                      if (f.isFile() && n.startsWith("A2R-CAM-backup") && n.endsWith(".zip") && (best == null || f.lastModified() > best.lastModified())) best = f;
+                  }
+                  return best;
               }
 
               private class Bridge {
@@ -1106,6 +1350,69 @@ jobs:
                       ui.post(new Runnable() {
                           @Override
                           public void run() { if (upd != null) upd.showDialog(); }
+                      });
+                  }
+
+                  // ---------------- v0.47: النسخة الاحتياطية ZIP ----------------
+                  @JavascriptInterface
+                  public void backupZip(final String json) {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() {
+                              if (Build.VERSION.SDK_INT >= 19) {
+                                  try {
+                                      Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                                      i.addCategory(Intent.CATEGORY_OPENABLE);
+                                      i.setType("application/zip");
+                                      i.putExtra(Intent.EXTRA_TITLE, bkName());
+                                      if (!getPackageManager().queryIntentActivities(i, 0).isEmpty()) {
+                                          bkState = json;
+                                          startActivityForResult(i, REQ_BK_SAVE);
+                                          return;
+                                      }
+                                  } catch (Throwable t) { /* نكمل بالطريقة التانية */ }
+                                  if (Build.VERSION.SDK_INT >= 23) { bkShare(json, null); return; }
+                              }
+                              bkToDownloads(json);
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void restoreZip() {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() {
+                              try {
+                                  Intent i = new Intent(Build.VERSION.SDK_INT >= 19 ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_GET_CONTENT);
+                                  i.addCategory(Intent.CATEGORY_OPENABLE);
+                                  i.setType("*/*");
+                                  if (!getPackageManager().queryIntentActivities(i, 0).isEmpty()) {
+                                      startActivityForResult(Intent.createChooser(i, "اختار ملف النسخة الاحتياطية (ZIP)"), REQ_BK_OPEN);
+                                      return;
+                                  }
+                              } catch (Throwable t) { /* نكمل بالطريقة التانية */ }
+                              File f = newestBackup();
+                              if (f == null) { restoreDone(false, "nofile", 0, 0); return; }
+                              restoreFrom(null, f);
+                          }
+                      });
+                  }
+
+                  /** الصفحة بتاخد البيانات اللي اتقرت من الـZIP (مرة واحدة). */
+                  @JavascriptInterface
+                  public String restoreTake() {
+                      String s = restoreState;
+                      restoreState = null;
+                      return s == null ? "" : s;
+                  }
+
+                  /** v0.47: الضغطة الطويلة المخفية على «دوّر على تحديث» — أحدث نسخة تجريبية (لأحمد بس). */
+                  @JavascriptInterface
+                  public void checkPreUpdate() {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() { if (upd != null) upd.checkPre(); }
                       });
                   }
 
@@ -2539,6 +2846,8 @@ jobs:
               static final String REPO = "A2R-CAM";
               static final String API = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest";
               static final String WEB = "https://github.com/" + OWNER + "/" + REPO + "/releases/latest";
+              // v0.47: قايمة النسخ (فيها التجريبي) — للضغطة الطويلة المخفية بس. التحديث العادي بيقرا releases/latest (GitHub بيستبعد التجريبي منها)
+              static final String API_LIST = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases?per_page=30";
               static final String APK_NAME = "A2R-CAM.apk"; // اسم الملف في الـRelease (من build.yml)
               static final long EVERY = 6L * 60 * 60 * 1000;
               static final String MIME = "application/vnd.android.package-archive";
@@ -2551,6 +2860,9 @@ jobs:
               // آخر نسخة لقيناها
               private String tag = null, apkUrl = null, pageUrl = null;
               private long apkSize = -1;
+              // أحدث نسخة تجريبية (منفصلة عن آخر نسخة منشورة علشان «في تحديث جديد» العادي عمره ما يعرض التجريبي)
+              private String preTag = null, preUrl = null;
+              private long preSize = -1;
               private File pendingInstall = null;    // مستني إذن «تثبيت تطبيقات غير معروفة» (أندرويد 8+)
               private volatile boolean cancelDl = false;
 
@@ -2739,6 +3051,86 @@ jobs:
                   return false;
               }
 
+              /** v0.47: أحدث نسخة تجريبية فيها APK وأحدث من المتثبتة. بيرجع true لو قدر يقرا القايمة (حتى لو مفيش). */
+              private boolean fetchPre() {
+                  preTag = null; preUrl = null; preSize = -1;
+                  HttpURLConnection c = null;
+                  try {
+                      c = open(API_LIST);
+                      c.setRequestProperty("Accept", "application/vnd.github+json");
+                      if (c.getResponseCode() != 200) return false;
+                      JSONArray arr = new JSONArray(readAll(c.getInputStream()));
+                      String cn = curName();
+                      int cc = curCode();
+                      for (int i = 0; i < arr.length(); i++) {
+                          JSONObject o = arr.optJSONObject(i);
+                          if (o == null || !o.optBoolean("prerelease") || o.optBoolean("draft")) continue;
+                          String t = o.optString("tag_name", null);
+                          if (t == null || !newer(t, cn, cc)) continue;
+                          String u = null;
+                          long sz = -1;
+                          JSONArray as = o.optJSONArray("assets");
+                          if (as != null) {
+                              for (int k = 0; k < as.length(); k++) {
+                                  JSONObject a = as.optJSONObject(k);
+                                  if (a == null) continue;
+                                  String n = a.optString("name", "");
+                                  if (!n.toLowerCase().endsWith(".apk")) continue;
+                                  u = a.optString("browser_download_url", null);
+                                  sz = a.optLong("size", -1);
+                                  if (APK_NAME.equals(n)) break;
+                              }
+                          }
+                          if (u == null || u.length() == 0) continue;
+                          if (preTag == null || compare(t, preTag) > 0) { preTag = t; preUrl = u; preSize = sz; }
+                      }
+                      return true;
+                  } catch (Throwable t) {
+                      return false;
+                  } finally {
+                      try { if (c != null) c.disconnect(); } catch (Throwable t) { /* ignore */ }
+                  }
+              }
+
+              /** v0.47: من الضغطة الطويلة المخفية — مبيظهرش لوحده أبداً، ومبيغيّرش التحديث العادي. */
+              void checkPre() {
+                  if (busy) { toast("بيدوّر على تحديث…"); return; }
+                  if (!online()) { toast("مفيش نت — جرّب تاني لما النت يشتغل"); return; }
+                  busy = true;
+                  toast("بيدوّر على نسخة تجريبية…");
+                  new Thread(new Runnable() {
+                      @Override
+                      public void run() {
+                          final boolean ok = fetchPre();
+                          act.runOnUiThread(new Runnable() {
+                              @Override
+                              public void run() {
+                                  busy = false;
+                                  if (act.isFinishing()) return;
+                                  if (!ok) { msg("مقدرتش أوصل لـGitHub دلوقتي. جرّب تاني بعدين."); return; }
+                                  if (preUrl == null) { msg("مفيش نسخة تجريبية أحدث"); return; }
+                                  final String u = preUrl, t = preTag;
+                                  final long sz = preSize;
+                                  String v = t.startsWith("v") ? t : "v" + t;
+                                  try {
+                                      new AlertDialog.Builder(act)
+                                              .setTitle("نسخة تجريبية " + v + " — جرّبها؟")
+                                              .setMessage("دي نسخة لسه مش منشورة للموظفين.\nشغلك وبياناتك مش هيتمسحوا.\nإنت دلوقتي على v" + curName())
+                                              .setPositiveButton("جرّبها", new DialogInterface.OnClickListener() {
+                                                  @Override
+                                                  public void onClick(DialogInterface d, int w) { dl(u, t, sz); }
+                                              })
+                                              .setNegativeButton("لأ", null)
+                                              .show();
+                                  } catch (Throwable e) {
+                                      // ignore
+                                  }
+                              }
+                          });
+                      }
+                  }, "a2r-upd-pre").start();
+              }
+
               // ---------------- الفحص ----------------
               /** manual = من زرار «دوّر على تحديث» في الإعدادات. */
               void check(final boolean manual) {
@@ -2849,16 +3241,17 @@ jobs:
                   }
               }
 
-              private void download() {
-                  if (apkUrl == null) return;
-                  final String url = apkUrl;
-                  final String tg = tag;
+              private void download() { dl(apkUrl, tag, apkSize); }
+
+              /** التنزيل والتثبيت (نفس الطريقة للنسخة المنشورة والتجريبية). */
+              private void dl(final String url, final String tg, final long size0) {
+                  if (url == null || tg == null) return;
                   cancelDl = false;
                   final ProgressDialog pd = new ProgressDialog(act);
                   pd.setTitle("بينزّل التحديث " + (tg.startsWith("v") ? tg : "v" + tg));
                   pd.setMessage("استنى لحد ما يخلص…");
                   pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-                  pd.setIndeterminate(apkSize <= 0);
+                  pd.setIndeterminate(size0 <= 0);
                   pd.setMax(100);
                   pd.setCancelable(false);
                   pd.setButton(DialogInterface.BUTTON_NEGATIVE, "إلغاء", new DialogInterface.OnClickListener() {
@@ -2881,7 +3274,7 @@ jobs:
                               int code = c.getResponseCode();
                               if (code != 200) throw new Exception("HTTP " + code);
                               long len = c.getContentLength();
-                              if (len <= 0) len = apkSize;
+                              if (len <= 0) len = size0;
                               in = c.getInputStream();
                               os = new FileOutputStream(out);
                               byte[] b = new byte[32768];
@@ -4584,3 +4977,24 @@ jobs:
           tag_name: v0.${{ github.run_number }}
           name: A2R-CAM v0.${{ github.run_number }}
           files: A2R-CAM.apk
+          # v0.47: النسخة الجديدة بتطلع «تجريبي» (Pre-release): التحديث اللي جوه التطبيق مبيشوفهاش لحد ما أحمد
+          # يجرّبها وينشرها بإيده (Edit release → يشيل Pre-release ويعلّم Set as the latest release).
+          prerelease: true
+          make_latest: false
+
+      - name: Keep only recent releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # بيفضل: آخر 5 نسخ تجريبية + آخر نسختين منشورتين (الحالية + اللي قبلها للرجوع).
+          # النسخة المنشورة الحالية (Latest) عمرها ما بتتمسح. لو حصل أي خطأ هنا البناء نفسه مبيفشلش.
+          gh release list --limit 200 --json tagName,createdAt,isPrerelease,isLatest,isDraft \
+            --jq '[.[] | select(.tagName | startswith("v0.")) | select(.isDraft | not)] | sort_by(.createdAt) | reverse
+                  | ([.[] | select(.isPrerelease)] | .[5:]) + ([.[] | select(.isPrerelease | not)] | .[2:])
+                  | .[] | select(.isLatest | not) | .tagName' > old_tags.txt || { echo "list failed — skipping cleanup"; exit 0; }
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            echo "Deleting old release $tag"
+            gh release delete "$tag" --cleanup-tag --yes || true
+          done < old_tags.txt
