@@ -92,8 +92,9 @@ input{-webkit-user-select:text;user-select:text}
 .pvinfo button{border:1px solid #1976D2;background:#fff;color:#1976D2;border-radius:10px;font:bold 13px sans-serif;height:30px;padding:0 10px;margin-right:6px}
 .fc.on{background:#1976D2;color:#fff}
 .f4{display:table;width:100%;table-layout:fixed;border-collapse:separate;border-spacing:4px 2px}
-.f4>div{display:table-cell}
-.f4 .lab{margin:2px 0 2px;font-size:11px;text-align:center}
+.f4>div{display:table-cell;vertical-align:bottom}
+.f4 .lab{margin:2px 0 2px;font-size:12.5px;line-height:15px;text-align:center}
+.f4 .lab .req{color:#d32f2f;font-weight:bold;margin-right:2px}
 .f4 .fld{height:40px;font-size:15px;text-align:center;padding:0 2px;direction:ltr}
 .tagbar{height:40px;line-height:40px;padding:0 8px;font-size:13px;font-weight:bold;color:#0D47A1;white-space:nowrap}
 .tagbar button{height:32px;min-width:42px;border-radius:16px;border:2px solid #1976D2;background:#fff;color:#0D47A1;font-weight:bold;font-size:16px;margin:0 3px;vertical-align:middle;padding:0 8px}
@@ -107,13 +108,13 @@ input{-webkit-user-select:text;user-select:text}
 .bparts{display:none;white-space:nowrap;overflow-x:auto;overflow-y:hidden;padding:4px 6px 2px;-webkit-overflow-scrolling:touch}
 .bpc{display:inline-block;vertical-align:top;width:118px;height:92px;margin:0 3px;border:1.5px solid #1976D2;border-radius:12px;background:#fff;padding:4px;text-align:center;white-space:normal;overflow:hidden;position:relative}
 .bpc .bt{width:100%;height:44px;background:#EAF6FF center top/cover no-repeat;border-radius:6px}
-.bpc .bn{font-size:11.5px;font-weight:bold;color:#0D47A1;line-height:16px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bpc .bv{font-size:11px;color:#2E7D32;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bpc .bn{font-size:12px;font-weight:bold;color:#0D47A1;line-height:16px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bpc .bv{font-size:12px;color:#2E7D32;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bpc .bv.no{color:#d32f2f}.bpc .bv.wt{color:#1565C0}
 .bpc.addc{border-style:dashed;border-color:#4FC3F7;color:#0D47A1;font-weight:bold;font-size:14px;line-height:20px;padding-top:24px}
 .ocrn{display:none;color:#1565C0;font-size:12px;padding:2px 10px}
-.alerts{display:none;background:#FFEBEE;border:1.5px solid #FF5252;border-radius:10px;margin:4px 8px;padding:6px 10px;color:#B71C1C;font-size:12.5px;line-height:1.5}
-.alerts .al b{color:#FF1744}
+.alerts{display:none;background:#FFF3CD;border:1.5px solid #FFB300;border-radius:10px;margin:4px 8px;padding:6px 10px;color:#7a5b00;font-size:12.5px;line-height:1.5}
+.alerts .al b{color:#7a5b00}
 #dlg .dt{font-weight:bold;margin-bottom:8px}
 #dlg .dt .wi{color:#FB8C00}
 #dlg .di{text-align:right;font-size:14px;margin-bottom:8px;position:relative;padding-right:16px}
@@ -133,10 +134,11 @@ input{-webkit-user-select:text;user-select:text}
 .th.plus{border-style:dashed;background:#EAF6FF;color:#1976D2;font-size:44px;line-height:130px;font-weight:bold}
 #busy,#dlg{position:absolute;top:0;left:0;right:0;bottom:0;display:none;z-index:9}
 #busy{background:rgba(13,71,161,.78);color:#fff;font-size:19px;font-weight:bold;text-align:center}
-#busy div{position:absolute;top:45%;left:10px;right:10px}
+#busy>div{position:absolute;top:42%;left:10px;right:10px}
+#busy .bsp{display:block;width:36px;height:36px;margin:0 auto 14px;border:4px solid rgba(255,255,255,.35);border-top-color:rgba(255,255,255,.95);border-radius:50%;-webkit-animation:spn 1s linear infinite;animation:spn 1s linear infinite}
 #dlg{background:rgba(0,0,0,.55)}
 #dlg .b{background:#fff;border-radius:16px;width:310px;max-width:92%;margin:0 auto;position:relative;top:28%;padding:16px;font-size:16px;text-align:center;line-height:1.6}
-#toast{position:absolute;bottom:120px;left:20px;right:20px;background:#0D47A1;color:#fff;text-align:center;padding:10px;border-radius:12px;display:none;z-index:10;font-size:15px}
+#toast{position:absolute;top:72px;left:20px;right:20px;background:#0D47A1;color:#fff;text-align:center;padding:10px;border-radius:12px;display:none;z-index:10;font-size:15px}
 .it.lg{padding-left:12px;min-height:0}
 .it .tm{float:left;font-size:12px;color:#1565C0;font-weight:bold}
 .it .fn{direction:ltr;text-align:right;color:#7f97b8;font-size:11px;word-wrap:break-word}
@@ -160,11 +162,11 @@ input{-webkit-user-select:text;user-select:text}
 .who2 img{width:24px;height:24px;vertical-align:middle;margin-left:8px}
 .who2 .n{font-size:18px;font-weight:bold}
 .who2 .d{font-weight:bold;font-size:13px;direction:ltr;unicode-bidi:embed;margin-left:7px}
-.who2 .dn{font-size:10px;color:rgba(255,255,255,.8)}
+.who2 .dn{font-size:12px;color:rgba(255,255,255,.8)}
 .who2 .r img.s{width:18px;height:18px}
 .tile2{display:block;background:#fff;border-radius:18px;min-height:158px;text-align:center;padding:13px 8px;-webkit-box-shadow:0 1px 4px rgba(13,71,161,.18);box-shadow:0 1px 4px rgba(13,71,161,.18)}
 .tile2:active{opacity:.7}
-.tile2 .st{font-size:10px;color:#5b7aa6;height:18px;line-height:18px}
+.tile2 .st{font-size:12px;color:#5b7aa6;height:18px;line-height:18px}
 .tile2 .st img{width:16px;height:16px;vertical-align:middle;margin-left:4px}
 .tile2 .st.ok{color:#2E9E4A}
 .tile2 .ib{width:52px;height:52px;border-radius:16px;margin:10px auto;background:rgba(79,195,247,.14);border:1px solid rgba(25,118,210,.4)}
@@ -180,6 +182,7 @@ input{-webkit-user-select:text;user-select:text}
 .fc2 .b{font-size:12px;color:#5b7aa6;margin-top:3px;overflow:hidden}
 .fc2 .dl{position:absolute;left:4px;top:50%;margin-top:-22px;width:44px;height:44px;border:0;background:none;padding:0}
 .fc2 .dl img{width:24px;height:24px}
+@media (min-width:700px){#files .fc2{display:inline-block;vertical-align:top;width:47.8%;margin:0 1% 8px}}
 .ver2{text-align:center;color:#8a99ad;font-size:11px;margin:24px 0 10px}
 /* شاشة البداية زي A2R */
 #setup{background:#0A2350}
@@ -325,7 +328,10 @@ input{-webkit-user-select:text;user-select:text}
       <div class="note">«خفيفة»: صور أصغر وأسرع ومبتقفلش على الموبايلات الضعيفة والقديمة. «عالية»: أوضح بس محتاجة ذاكرة أكتر.</div></div>
     <div class="card"><div class="t2">سجل الإرسال</div><div class="note" id="stLog" style="margin-top:0"></div>
       <div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="openLog()">افتح السجل</button></div><div><button class="btn red sm" onclick="clearLog()">مسح السجل</button></div></div></div>
-    <div id="stUpd" style="display:none;margin:0 0 4px"><button class="btn out sm" onclick="appUpdCheck()">دوّر على تحديث</button></div>
+    <div class="card" id="stBk" style="display:none"><div class="t2">نسخة احتياطية</div>
+      <div class="note" style="margin-top:0">ملف ZIP فيه «ملفاتي» والأرشيف وسجل الإرسال والإعدادات. اعمله قبل ما تمسح التطبيق أو تغيّر الموبايل. الاسترجاع بيضيف اللي ناقص بس، ومفيش حاجة بتتكرر أو تتمسح.</div>
+      <div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="bkMake()">اعمل نسخة</button></div><div><button class="btn out sm" onclick="bkRestore()">رجّع نسخة</button></div></div></div>
+    <div id="stUpd" style="display:none;margin:0 0 4px"><button class="btn out sm" id="updBtn" onclick="appUpdTap()">دوّر على تحديث</button></div>
     <div class="ver">A2R CAM __VER__</div>
   </div></div>
 </div>
@@ -371,10 +377,10 @@ input{-webkit-user-select:text;user-select:text}
     <div class="alerts" id="balert"></div>
     <div class="ocrn" id="ocrN"></div>
     <div class="f4">
-      <div><div class="lab">عدد المعاملات</div><input id="fCnt" class="fld" type="tel" oninput="saveFields()"></div>
-      <div><div class="lab">القروش الفاصلة</div><input id="fPia" class="fld" type="tel" oninput="saveFields()"></div>
-      <div><div class="lab">المجمّعة</div><input id="fCol" class="fld" type="tel" oninput="saveFields()"></div>
-      <div><div class="lab">الإجمالي</div><input id="fTot" class="fld" type="text" oninput="saveFields()"></div>
+      <div><div class="lab">عدد المعاملات<b class="req">*</b></div><input id="fCnt" class="fld" type="tel" oninput="saveFields()"></div>
+      <div><div class="lab">القروش الفاصلة</div><input id="fPia" class="fld" type="tel" placeholder="0" oninput="saveFields()"></div>
+      <div><div class="lab">المجمّعة</div><input id="fCol" class="fld" type="tel" placeholder="0" oninput="saveFields()"></div>
+      <div><div class="lab">الإجمالي<b class="req">*</b></div><input id="fTot" class="fld" type="text" oninput="saveFields()"></div>
     </div>
     <div class="trow"><div><button class="btn addb" id="addB" onclick="addBatch()"><b>&#65291;</b> ضيف باتش</button></div><div><button class="sysb" id="sysBtn" onclick="sysTap()"><span class="si"><img id="sysIc" alt=""><span class="sk" id="sysOk">&#10003;</span></span><span class="sl">السيستم</span></button></div><div><button class="btn out" id="wAdjB" onclick="wAdjOpen()">اظبط الصورة</button></div></div>
     <div class="trow"><div><button class="btn alt" onclick="retakeBatch()">إعادة التصوير</button></div><div><button class="btn grn" onclick="sendBatch()">إرسال واتساب</button></div></div>
@@ -459,7 +465,7 @@ input{-webkit-user-select:text;user-select:text}
   <div class="o" onclick="closeMenu();openLog()">سجل الإرسال</div>
   <div class="o" onclick="closeMenu();changeAccount()">تغيير الحساب</div>
 </div></div>
-<div id="busy"><div id="busyT">جاري المعالجة...</div></div>
+<div id="busy"><div><i class="bsp"></i><span id="busyT">جاري المعالجة...</span></div></div>
 <div id="toast"></div>
 <div id="dlg"><div class="b"><div id="dlgT" style="margin-bottom:14px"></div><div class="trow" style="margin:0"><div><button class="btn alt" id="dlgNo">لا</button></div><div><button class="btn" id="dlgYes">نعم</button></div></div></div></div>
 
@@ -488,7 +494,7 @@ input{-webkit-user-select:text;user-select:text}
   var RGB = { '13,71,161': 'bar', '79,195,247': 'acc', '25,118,210': 'btn', '11,36,71': 'stage' };
   // الداكن: الخلفيات الفاتحة بتغمق والكتابة الغامقة بتفتح
   var DARK_BG = { '#fff': 'dSurf', '#ffffff': 'dSurf', '#eaf6ff': 'dBg', '#cfe3f7': 'dLine', '#0d47a1': 'dBar' };
-  var DARK_BG_FIX = { '#ffebee': '#3A1D20', '#fdecea': '#3A1D20', '#fff3cd': '#3A3214', '#b9c7d8': '#4A5566' };
+  var DARK_BG_FIX = { '#ffebee': '#3A1D20', '#fdecea': '#3A1D20', '#fff3cd': '#3A3214', '#ffb300': '#8C6D10', '#b9c7d8': '#4A5566' };
   var DARK_FG_FIX = { '#0d2a5c': '#E6EDF5', '#7a5b00': '#FFD54F', '#b71c1c': '#FF8A80', '#d32f2f': '#FF8A80', '#b0bccb': '#5D6B7C' };
   var DARK_FG_ACC = { '#0d47a1': 1, '#1976d2': 1, '#1565c0': 1 };
   var cfg = { p: 'cam', m: 'light' }, P = PAL.cam, dark = false, orig = null, st = null, cbs = [];
@@ -2088,7 +2094,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '54a02cb32ee1';
+  var A2R_BUILD = '7c1e4b9a0d47';
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -3452,14 +3458,47 @@ function camFillStats(rgba, w, h, q) {
   function ic(n, col, cls) { return '<img' + (cls ? ' class="' + cls + '"' : '') + ' alt="" src="' + icSrc(n, col) + '">'; }
 
   // ---------------- التخزين ----------------
+  // v0.47: حفظ آمن — نسخة سليمة احتياطية (KEY.bak). لو الحالة اتبوظت: بنرجع للنسخة الاحتياطية، والبايظة بتتحفظ في KEY.bad
+  // ومفيش حاجة سليمة بتتكتب فوقها بحالة فاضية. سجل الإرسال بقى في مفتاح لوحده (KEY.log) علشان كل حفظ مبيكتبوش من الأول.
+  var BAK = KEY + '.bak', BAD = KEY + '.bad', LOGK = KEY + '.log', LOG_MAX = 5000;
+  var bakT = 0, loadNote = '';
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function parseObj(raw) {
+    if (raw === null || raw === undefined || raw === '') return null;
+    var o = JSON.parse(raw); // بيرمي لو بايظ
+    if (!o || typeof o !== 'object' || o instanceof Array) throw new Error('shape');
+    return o;
+  }
   function load() {
-    try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { S = null; }
+    var raw = lsGet(KEY), braw, o = null, bad = false;
+    try { o = parseObj(raw); } catch (e) { bad = true; o = null; }
+    if (bad || (!o && raw)) {
+      // الحالة بايظة: نحتفظ بيها زي ما هي ونرجع لآخر نسخة سليمة
+      if (raw) lsSet(BAD, raw);
+      braw = lsGet(BAK);
+      try { o = parseObj(braw); } catch (e2) { o = null; }
+      if (o) { lsSet(KEY, braw); loadNote = 'restored'; } else loadNote = 'lost';
+    } else if (o && raw) {
+      lsSet(BAK, raw); // آخر نسخة سليمة اتقرت
+      bakT = now();
+    }
+    S = o;
     if (!S || typeof S !== 'object') S = {};
     if (!S.sessions) S.sessions = [];
     if (!S.filter) S.filter = { batch: 'adaptive', receipt: 'adaptive' };
     if (!S.filter.sys) S.filter.sys = 'original'; // صورة السيستم: زي ما اتصورت (زي A2R)
     S.filter.batch = fNorm(S.filter.batch); S.filter.receipt = fNorm(S.filter.receipt); S.filter.sys = fNorm(S.filter.sys);
-    if (!S.log) S.log = [];           // سجل الإرسال — بيتمسح بالإيد بس
+    // سجل الإرسال — بيتمسح بالإيد بس. من v0.47 في مفتاح لوحده؛ النسخ القديمة كانت جوه الحالة فبينتقل مرة واحدة
+    var lg = null, lraw = lsGet(LOGK);
+    try { lg = lraw ? JSON.parse(lraw) : null; } catch (e3) { lg = null; if (lraw) lsSet(LOGK + '.bad', lraw); }
+    if (!(lg instanceof Array)) lg = null;
+    var mig = S.log instanceof Array && S.log.length > 0;
+    if (mig) lg = lg ? mergeLog(lg, S.log) : S.log;
+    S.log = lg || [];
+    if (S.log.length > LOG_MAX) S.log.length = LOG_MAX;
+    // نقل السجل القديم: يتشال من الحالة بس بعد ما يتحفظ في مفتاحه
+    if (mig && saveLog(true) && !bad) lsSet(KEY, stateJson());
     if (!S.tagDef) S.tagDef = 'bottom'; // مكان ورقة البيانات الافتراضي على الباتش
     if (!S.archive) S.archive = [];   // v7: الأرشيف — الصور اللي اتشالت أو اتبدّلت (بتتمسح بالإيد بس)
     if (!S.profile) {
@@ -3470,7 +3509,36 @@ function camFillStats(rgba, w, h, q) {
       } catch (e2) { /* ignore */ }
     }
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { stFull(true); } }
+  function logKey(e) { return e ? (e.t + '|' + e.k + '|' + (e.f || '') + '|' + (e.d || '')) : ''; }
+  function mergeLog(a, b) {
+    var seen = {}, out = [], i, l = a.concat(b), k;
+    for (i = 0; i < l.length; i++) { k = logKey(l[i]); if (!l[i] || seen[k]) continue; seen[k] = 1; out.push(l[i]); }
+    out.sort(function (x, y) { return (y.t || 0) - (x.t || 0); });
+    if (out.length > LOG_MAX) out.length = LOG_MAX;
+    return out;
+  }
+  function stateJson() { return JSON.stringify(S, function (k, v) { return (this === S && k === 'log') ? undefined : v; }); }
+  function saveLog(quiet) {
+    if (S.log.length > LOG_MAX) S.log.length = LOG_MAX;
+    if (lsSet(LOGK, JSON.stringify(S.log))) return true;
+    if (!quiet) stFull(true);
+    return false;
+  }
+  function save() {
+    var j = stateJson();
+    try { localStorage.setItem(KEY, j); } catch (e) { stFull(true); return; }
+    // نسخة سليمة احتياطية كل دقيقة على الأكتر (ولو المساحة مكفتهاش، بنسيب القديمة ومش بنزعّل حد)
+    if (now() - bakT > 60000) { bakT = now(); if (!lsSet(BAK, j)) { /* ignore */ } }
+  }
+  // بعد ما الشاشة تجهز: لو الحالة كانت بايظة، نعرّف الموظف
+  function loadNoteShow() {
+    if (!loadNote) return;
+    var n = loadNote; loadNote = '';
+    setTimeout(function () {
+      if (n === 'restored') ask('<b>بيانات التطبيق كان فيها مشكلة</b><br>رجّعت آخر نسخة سليمة اتحفظت. لو فيه شغل آخر دقيقة ناقص، راجعه.', 'تمام', '', function () {});
+      else ask('<b>بيانات التطبيق كان فيها مشكلة ومقدرتش أقراها</b><br>النسخة البايظة اتحفظت زي ما هي ومتمسحتش. لو عندك نسخة احتياطية ZIP رجّعها من الإعدادات.', 'تمام', '', function () {});
+    }, 700);
+  }
   function sess(id) { var i; for (i = 0; i < S.sessions.length; i++) if (S.sessions[i].id === id) return S.sessions[i]; return null; }
   function cur() { return S.cur ? sess(S.cur) : null; }
   function sentToday(kind) {
@@ -5985,6 +6053,7 @@ function camFillStats(rgba, w, h, q) {
   function addLog(s, kind, detail, path, pages) {
     var fn = String(path || '').split('/').pop();
     S.log.unshift({ t: now(), k: kind, n: s.name, u: s.unit, d: detail, f: fn, p: pages || 0 });
+    saveLog(false);
   }
   function dayLabel(t) {
     var d = new Date(t), n = new Date();
@@ -6023,7 +6092,7 @@ function camFillStats(rgba, w, h, q) {
     if (!S.log.length) { toast('السجل فاضي'); return; }
     ask('مسح السجل؟<br><small>سجل الإرسال كله هيتمسح (الملفات نفسها مش هتتأثر)</small>', 'امسح', 'إلغاء', function (y) {
       if (!y) return;
-      S.log = []; save();
+      S.log = []; saveLog(false); save();
       if (V.screen === 'log') openLog(); else renderSettings();
       toast('السجل اتمسح');
     });
@@ -6063,9 +6132,113 @@ function camFillStats(rgba, w, h, q) {
     $('stTrim').innerHTML = optRow([['on', 'شغال'], ['off', 'مقفول']], S.trim ? 'on' : 'off', 'setTrim');
     $('stLog').textContent = S.log.length ? (S.log.length + ' إرسال متسجل') : 'السجل فاضي';
     $('stUpd').style.display = (window.Android && window.Android.checkUpdate) ? 'block' : 'none'; // تحديث التطبيق (APK) — مش في الموقع
+    $('stBk').style.display = (window.Android && window.Android.backupZip) ? 'block' : 'none';   // v0.47: النسخة الاحتياطية (التطبيق بس)
+    updLpInit();
   }
   // تحديث تطبيق الأندرويد من GitHub (غير شريط تحديث الموقع)
   function appUpdCheck() { try { window.Android.checkUpdate(); } catch (e) { /* ignore */ } }
+  // v0.47: ضغطة طويلة مخفية (ثانيتين) على «دوّر على تحديث» = أحدث نسخة تجريبية (لأحمد بس). الضغطة العادية زي ما هي.
+  function appUpdTap() { if (V.updLp) { V.updLp = 0; return; } appUpdCheck(); }
+  function updLpInit() {
+    var b = $('updBtn'), t = null;
+    if (!b || b.lpOn) return;
+    b.lpOn = 1;
+    function clr() { if (t) { clearTimeout(t); t = null; } }
+    function start() {
+      clr(); V.updLp = 0;
+      t = setTimeout(function () {
+        t = null; V.updLp = 1;
+        try { if (window.Android.buzz) window.Android.buzz(); } catch (e) { /* ignore */ }
+        try { if (window.Android.checkPreUpdate) window.Android.checkPreUpdate(); } catch (e2) { /* ignore */ }
+      }, 2000);
+    }
+    b.addEventListener('touchstart', start, false);
+    b.addEventListener('touchend', clr, false);
+    b.addEventListener('touchcancel', clr, false);
+    b.addEventListener('mousedown', start, false);
+    b.addEventListener('mouseup', clr, false);
+    b.addEventListener('mouseleave', clr, false);
+    b.oncontextmenu = function (e) { if (e && e.preventDefault) e.preventDefault(); return false; };
+  }
+
+  // ---------------- v0.47: نسخة احتياطية ZIP بإيدك ----------------
+  var BK_LS = ['a2rcam.theme', 'a2rcamw.light'];
+  function bkMake() {
+    if (!window.Android || !window.Android.backupZip) return;
+    var o = { a2rcam: 1, v: '__VER__', t: now(), state: JSON.parse(stateJson()), log: S.log, ls: {} }, i, v;
+    for (i = 0; i < BK_LS.length; i++) { v = lsGet(BK_LS[i]); if (v !== null) o.ls[BK_LS[i]] = v; }
+    try { window.Android.backupZip(JSON.stringify(o)); } catch (e) { toast('مقدرتش أعمل النسخة'); }
+  }
+  window.onBackupBusy = function () { busy('بيجهّز النسخة الاحتياطية...'); };
+  window.onBackupDone = function (r) {
+    busy();
+    if (!r || !r.ok) {
+      if (r && r.err === 'cancel') return;
+      ask('<b>النسخة الاحتياطية مااتعملتش</b><br>' + (r && /space|ENOSPC/.test(r.err || '') ? 'المساحة مش مكفية.' : 'جرّب تاني أو اختار مكان تاني.'), 'تمام', '', function () {});
+      return;
+    }
+    if (r.where === 'share') { toast('اختار هتحفظ النسخة فين (واتساب / درايف / الملفات)'); return; }
+    ask('<b>النسخة الاحتياطية اتعملت ✓</b><br>' + r.n + ' صورة' + (r.where && r.where !== 'picked' ? '<br><small>' + esc(r.where) + '</small>' : '') +
+      '<br><small>خليها في مكان أمان. لو مسحت التطبيق وسطّبته تاني، رجّعها من الإعدادات ← «رجّع نسخة».</small>', 'تمام', '', function () {});
+  };
+  function bkRestore() {
+    if (!window.Android || !window.Android.restoreZip) return;
+    try { window.Android.restoreZip(); } catch (e) { toast('مقدرتش أفتح الملف'); }
+  }
+  window.onRestoreData = function (r) {
+    busy();
+    if (!r || !r.ok) {
+      if (r && r.err === 'cancel') return;
+      var m = 'الملف ده مش نسخة احتياطية من A2R-CAM.';
+      if (r && r.err === 'nofile') m = 'ملقيتش نسخة احتياطية في Download.';
+      else if (r && r.err === 'space') m = 'المساحة مش مكفية — امسح حاجات من الموبايل وجرّب تاني.';
+      else if (r && r.err === 'corrupt') m = 'الملف بايظ أو مكملش.';
+      else if (r && r.err && r.err !== 'notbackup') m = 'مقدرتش أقرا الملف.';
+      ask('<b>الاسترجاع مكملش</b><br>' + m, 'تمام', '', function () {});
+      return;
+    }
+    var raw = '', o = null;
+    try { raw = window.Android.restoreTake(); o = JSON.parse(raw); } catch (e) { o = null; }
+    if (!o || o.a2rcam !== 1 || !o.state) { ask('<b>الاسترجاع مكملش</b><br>الملف ده مش نسخة احتياطية من A2R-CAM.', 'تمام', '', function () {}); return; }
+    var n = bkMerge(o);
+    save(); saveLog(false);
+    if (S.screen === 'settings') renderSettings();
+    ask('<b>الاسترجاع خلص ✓</b><br>' + n.s + ' شغل جديد في «ملفاتي»' + (n.a ? ' و' + n.a + ' صورة في الأرشيف' : '') + (n.l ? ' و' + n.l + ' في السجل' : '') +
+      (n.s + n.a + n.l === 0 ? '<br><small>كل اللي في النسخة كان موجود أصلاً.</small>' : ''), 'تمام', '', function () {});
+  };
+  /** الدمج: بيضيف اللي مش موجود بس (بالـid)، ومفيش حاجة موجودة بتتغير أو تتمسح. */
+  function bkMerge(o) {
+    var st = o.state || {}, i, ids = {}, x, out = { s: 0, a: 0, l: 0 };
+    var fresh = !S.profile && !S.sessions.length;
+    for (i = 0; i < S.sessions.length; i++) ids[S.sessions[i].id] = 1;
+    for (i = 0; st.sessions && i < st.sessions.length; i++) {
+      x = st.sessions[i];
+      if (!x || !x.id || ids[x.id]) continue;
+      ids[x.id] = 1; x.fresh = false; S.sessions.push(x); out.s++;
+    }
+    var af = {};
+    for (i = 0; i < S.archive.length; i++) af[S.archive[i].f] = 1;
+    for (i = 0; st.archive && i < st.archive.length; i++) {
+      x = st.archive[i];
+      if (!x || !x.f || af[x.f]) continue;
+      af[x.f] = 1; S.archive.push(x); out.a++;
+    }
+    if (o.log instanceof Array && o.log.length) {
+      var before = S.log.length;
+      S.log = mergeLog(S.log, o.log);
+      out.l = Math.max(0, S.log.length - before);
+    }
+    if (!S.profile && st.profile && st.profile.name) S.profile = st.profile;
+    if (fresh) {
+      // موبايل جديد أو التطبيق اتسطب من الأول: الإعدادات كمان بترجع
+      if (st.filter) S.filter = st.filter;
+      if (st.tagDef) S.tagDef = st.tagDef;
+      if (st.trim !== undefined) S.trim = st.trim;
+      var k;
+      for (k in (o.ls || {})) if (o.ls.hasOwnProperty(k) && lsGet(k) === null) lsSet(k, o.ls[k]);
+    }
+    return out;
+  }
   function setMode(m) { if (window.A2RTheme) window.A2RTheme.set(null, m); }
   function setTheme(p) { if (window.A2RTheme) window.A2RTheme.set(p, null); }
   // تغيير المظهر: الأيقونات والرسم بتتلوّن تاني والشاشة الحالية تتعرض من جديد
@@ -6191,7 +6364,8 @@ function camFillStats(rgba, w, h, q) {
     setTrim: setTrim, adjToggle: adjToggle, adjZero: adjZero, adjReset: adjReset, adjTxt: adjTxt, openArch: openArch, archView: archView, archRestore: archRestore,
     archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
     wAdjOpen: wAdjOpen, wpOk: wpOk, wpTab: wpTab, wpTgt: wpTgt, wpPick: wpPick, wpRot: wpRot, wpAng0: wpAng0, wpCropBack: wpCropBack,
-    wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpTrim: wpTrim, appUpdCheck: appUpdCheck };
+    wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpTrim: wpTrim, appUpdCheck: appUpdCheck,
+    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;
   for (k in G) if (G.hasOwnProperty(k)) window[k] = G[k];
@@ -6211,7 +6385,7 @@ function camFillStats(rgba, w, h, q) {
     if (V.screen === 'home' && window.A2RCanReload()) { try { window.Android.updShow(); } catch (e) { /* ignore */ } }
     else V.updPend = 1;
   };
-  function boot() { load(); initUi(); resume(); }
+  function boot() { load(); initUi(); resume(); loadNoteShow(); }
   if (!window.Android && window.A2RW && window.A2RW.ready) window.A2RW.ready(boot); else boot();
 })();
 </script>
