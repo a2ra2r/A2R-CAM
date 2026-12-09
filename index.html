@@ -293,6 +293,7 @@ input{-webkit-user-select:text;user-select:text}
     </div><div>
       <div class="tile2" onclick="newSession('receipt')"><div class="st" id="stR"></div><div class="ib" id="ibR"></div><div class="t">إيصالات الدفع</div></div>
     </div></div>
+    <div id="inst"></div>
     <div id="files"></div>
     <div class="ver2">__VER__</div>
   </div></div>
@@ -329,7 +330,7 @@ input{-webkit-user-select:text;user-select:text}
     <div class="card"><div class="t2">سجل الإرسال</div><div class="note" id="stLog" style="margin-top:0"></div>
       <div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="openLog()">افتح السجل</button></div><div><button class="btn red sm" onclick="clearLog()">مسح السجل</button></div></div></div>
     <div class="card" id="stBk" style="display:none"><div class="t2">نسخة احتياطية</div>
-      <div class="note" style="margin-top:0">ملف ZIP فيه «ملفاتي» والأرشيف وسجل الإرسال والإعدادات. اعمله قبل ما تمسح التطبيق أو تغيّر الموبايل. الاسترجاع بيضيف اللي ناقص بس، ومفيش حاجة بتتكرر أو تتمسح.</div>
+      <div class="note" style="margin-top:0" id="bkNote">ملف ZIP فيه «ملفاتي» والأرشيف وسجل الإرسال والإعدادات. اعمله قبل ما تمسح التطبيق أو تغيّر الموبايل. الاسترجاع بيضيف اللي ناقص بس، ومفيش حاجة بتتكرر أو تتمسح.</div>
       <div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="bkMake()">اعمل نسخة</button></div><div><button class="btn out sm" onclick="bkRestore()">رجّع نسخة</button></div></div></div>
     <div id="stUpd" style="display:none;margin:0 0 4px"><button class="btn out sm" id="updBtn" onclick="appUpdTap()">دوّر على تحديث</button></div>
     <div class="ver">A2R CAM __VER__</div>
@@ -372,6 +373,7 @@ input{-webkit-user-select:text;user-select:text}
   <div class="foot" id="bfoot">
     <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">ورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
     <div class="bparts" id="bparts"></div>
+    <div class="warn" id="bpend"></div>
     <div class="warn" id="bwarn"></div>
     <div class="ocri" id="ocrI"><span class="sp"></span>بيقرا الأرقام...</div>
     <div class="alerts" id="balert"></div>
@@ -422,7 +424,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <div id="receipts" class="scr">
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>إيصالات الدفع <small id="recInfo"></small></div>
-  <div class="body" id="recBody" style="bottom:166px"><div class="wrap" style="padding:4px"><div class="recst" id="recSt"></div><div class="grid" id="recList"></div></div></div>
+  <div class="body" id="recBody" style="bottom:166px"><div class="wrap" style="padding:4px"><div class="warn" id="recPend"></div><div class="recst" id="recSt"></div><div class="grid" id="recList"></div></div></div>
   <div class="foot">
     <div class="trow" id="recAll"><div><button class="btn out sm" onclick="applyAll()">تطبيق فلتر على كل الصور</button></div></div>
     <div class="trow"><div><button class="btn alt sm" onclick="shoot()">تصوير</button></div><div><button class="btn out sm" onclick="pickGallery(true)">من المعرض</button></div></div>
@@ -1721,7 +1723,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 2.7';
+  var WEB_VER = 'web 2.8';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -2015,6 +2017,334 @@ input{-webkit-user-select:text;user-select:text}
       });
     };
   }
+
+  // ---------------- v0.50: نسخة احتياطية ZIP من الموقع (نفس شكل ملف التطبيق بالظبط: a2r-cam-backup.json + w/<الصورة>) ----------------
+  // النسخة اللي بتتعمل من الموقع تترجع في التطبيق، واللي من التطبيق تترجع في الموقع. الاسترجاع بيضيف اللي ناقص بس.
+  var BK_JSON = 'a2r-cam-backup.json', bkState = null;
+  var CRC_T = null;
+  function crcTable() {
+    if (CRC_T) return CRC_T;
+    var t = new Array(256), n, c, k;
+    for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c >>> 0; }
+    CRC_T = t; return t;
+  }
+  function crc32(u8, crc) {
+    var t = crcTable(), c = (crc === undefined ? 0 : crc) ^ 0xFFFFFFFF, i, n = u8.length;
+    for (i = 0; i < n; i++) c = t[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function utf8(s) {
+    var b = unescape(encodeURIComponent(s)), a = new Uint8Array(b.length), i;
+    for (i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+    return a;
+  }
+  function unUtf8(u8) {
+    var s = '', i, CH = 8192;
+    for (i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, Array.prototype.slice.call(u8.subarray(i, Math.min(u8.length, i + CH))));
+    return decodeURIComponent(escape(s));
+  }
+  function le(a, o, v, n) { for (var i = 0; i < n; i++) { a[o + i] = v & 0xFF; v = v >>> 8; } }
+  function rd(a, o, n) { var v = 0, i; for (i = n - 1; i >= 0; i--) v = v * 256 + a[o + i]; return v; }
+  function dosTD(d) {
+    return { t: (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2),
+      d: ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() };
+  }
+  function bkSafe(n) { return !!n && n.length < 120 && /^[A-Za-z0-9_.\-]+$/.test(n) && n.indexOf('..') < 0 && !/\.rtmp$/.test(n); }
+  function bkName() {
+    var d = new Date();
+    function p(x) { return (x < 10 ? '0' : '') + x; }
+    return 'A2R-CAM-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.zip';
+  }
+  A.backupZip = function (json) {
+    call('onBackupBusy', null);
+    job(function (next) {
+      var names = [], k, parts = [], cd = [], off = 0, n = 0, td = dosTD(new Date()), i = 0;
+      for (k in mem) if (mem.hasOwnProperty(k) && !tmpKey(k) && bkSafe(k) && mem[k].b) names.push(k);
+      names.sort();
+      function entry(name, data, crc, size) {
+        var nb = utf8(name), h = new Uint8Array(30 + nb.length);
+        le(h, 0, 0x04034b50, 4); le(h, 4, 20, 2); le(h, 6, 0x0800, 2); le(h, 8, 0, 2); le(h, 10, td.t, 2); le(h, 12, td.d, 2);
+        le(h, 14, crc, 4); le(h, 18, size, 4); le(h, 22, size, 4); le(h, 26, nb.length, 2); le(h, 28, 0, 2); h.set(nb, 30);
+        var c = new Uint8Array(46 + nb.length);
+        le(c, 0, 0x02014b50, 4); le(c, 4, 20, 2); le(c, 6, 20, 2); le(c, 8, 0x0800, 2); le(c, 10, 0, 2); le(c, 12, td.t, 2); le(c, 14, td.d, 2);
+        le(c, 16, crc, 4); le(c, 20, size, 4); le(c, 24, size, 4); le(c, 28, nb.length, 2); le(c, 30, 0, 2); le(c, 32, 0, 2); le(c, 34, 0, 2);
+        le(c, 36, 0, 2); le(c, 38, 0, 4); le(c, 42, off, 4); c.set(nb, 46);
+        parts.push(h); parts.push(data); cd.push(c);
+        off += h.length + size;
+      }
+      function fail(e) { call('onBackupDone', { ok: false, err: String(e || 'err'), n: 0, where: '' }); next(); }
+      try {
+        var jb = utf8(json);
+        entry(BK_JSON, jb, crc32(jb), jb.length);
+      } catch (e0) { fail(e0); return; }
+      function one() {
+        if (i >= names.length) { fin(); return; }
+        var nm = names[i++], b = mem[nm] && mem[nm].b;
+        if (!b) { later(one, 0); return; }
+        readAB(b, function (ab) {
+          if (!ab) { later(one, 0); return; } // صورة مش مقروءة: بنكمل من غيرها
+          var u8 = new Uint8Array(ab);
+          entry('w/' + nm, b, crc32(u8), u8.length); n++;
+          u8 = null; ab = null;
+          later(one, 0);
+        });
+      }
+      function fin() {
+        try {
+          var cdLen = 0, j;
+          for (j = 0; j < cd.length; j++) { parts.push(cd[j]); cdLen += cd[j].length; }
+          var e = new Uint8Array(22);
+          le(e, 0, 0x06054b50, 4); le(e, 8, cd.length, 2); le(e, 10, cd.length, 2); le(e, 12, cdLen, 4); le(e, 16, off, 4);
+          parts.push(e);
+          var zb = mkBlob(parts, 'application/zip'), fn = bkName();
+          parts = null;
+          download({ b: zb, n: fn });
+          call('onBackupDone', { ok: true, err: '', n: n, where: 'اتنزّلت في التنزيلات (Download) باسم ' + fn });
+        } catch (e2) { fail(e2); return; }
+        next();
+      }
+      one();
+    });
+  };
+  A.restoreZip = function () {
+    var inp = D.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.zip,application/zip,application/x-zip-compressed,application/octet-stream';
+    inp.style.display = 'none';
+    inp.onchange = function () {
+      var f = inp.files && inp.files[0];
+      try { D.body.removeChild(inp); } catch (e) { /* ignore */ }
+      if (!f) { call('onRestoreData', { ok: false, err: 'cancel' }); return; }
+      call('onBackupBusy', null);
+      job(function (next) { unzipRestore(f, function (r) { call('onRestoreData', r); next(); }); });
+    };
+    D.body.appendChild(inp);
+    inp.click();
+  };
+  A.restoreTake = function () { var s = bkState; bkState = null; return s || ''; };
+  function rdSlice(f, a, b, cb) { readAB(f.slice(a, b), function (ab) { cb(ab ? new Uint8Array(ab) : null); }); }
+  function unzipRestore(f, cb) {
+    var size = f.size, added = 0, skipped = 0;
+    function bad(e) { cb({ ok: false, err: e || 'corrupt', added: added, skipped: skipped }); }
+    if (!size || size < 22) { bad('notbackup'); return; }
+    var t0 = Math.max(0, size - 65557);
+    rdSlice(f, t0, size, function (tail) {
+      if (!tail) { bad('read'); return; }
+      var p = -1, i;
+      for (i = tail.length - 22; i >= 0; i--) if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 5 && tail[i + 3] === 6) { p = i; break; }
+      if (p < 0) { bad('notbackup'); return; }
+      var cnt = rd(tail, p + 10, 2), cdSize = rd(tail, p + 12, 4), cdOff = rd(tail, p + 16, 4);
+      if (cnt === 0xFFFF || cdOff === 0xFFFFFFFF || cdOff + cdSize > size || cnt > 50000) { bad('corrupt'); return; }
+      rdSlice(f, cdOff, cdOff + cdSize, function (c) {
+        if (!c) { bad('read'); return; }
+        var es = [], q = 0, k;
+        for (k = 0; k < cnt; k++) {
+          if (q + 46 > c.length || rd(c, q, 4) !== 0x02014b50) { bad('corrupt'); return; }
+          var fl = rd(c, q + 8, 2), m = rd(c, q + 10, 2), cs = rd(c, q + 20, 4), us = rd(c, q + 24, 4);
+          var nl = rd(c, q + 28, 2), xl = rd(c, q + 30, 2), cl = rd(c, q + 32, 2), lo = rd(c, q + 42, 4);
+          var nm = '';
+          try { nm = unUtf8(c.subarray(q + 46, q + 46 + nl)); } catch (e) { nm = ''; }
+          es.push({ n: nm, m: m, cs: cs, us: us, lo: lo, enc: !!(fl & 1) });
+          q += 46 + nl + xl + cl;
+        }
+        es.sort(function (a, b) { return a.lo - b.lo; });
+        if (!es.length || es[0].n !== BK_JSON) { bad('notbackup'); return; }
+        var j = 0, json = null;
+        function data(e, cb2) {
+          if (e.enc || (e.m !== 0 && e.m !== 8)) { cb2(null); return; }
+          rdSlice(f, e.lo, e.lo + 30, function (h) {
+            if (!h || rd(h, 0, 4) !== 0x04034b50) { cb2(null); return; }
+            var st = e.lo + 30 + rd(h, 26, 2) + rd(h, 28, 2);
+            rdSlice(f, st, st + e.cs, function (u) {
+              if (!u || u.length !== e.cs) { cb2(null); return; }
+              if (e.m === 0) { cb2(u); return; }
+              var o = null;
+              try { o = inflateRaw(u, e.us); } catch (x) { o = null; }
+              cb2(o);
+            });
+          });
+        }
+        function one() {
+          if (j >= es.length) {
+            if (json === null) { bad('notbackup'); return; }
+            bkState = json;
+            cb({ ok: true, err: '', added: added, skipped: skipped });
+            return;
+          }
+          var e = es[j++];
+          if (j === 1) {
+            if (e.us > 40 * 1024 * 1024) { bad('big'); return; }
+            data(e, function (u) {
+              if (!u) { bad('corrupt'); return; }
+              try { json = unUtf8(u); } catch (x) { json = null; }
+              if (!json || json.indexOf('"a2rcam"') < 0) { bad('notbackup'); return; }
+              later(one, 0);
+            });
+            return;
+          }
+          if (e.n.indexOf('w/') !== 0) { later(one, 0); return; }
+          var n = e.n.substring(2);
+          if (!bkSafe(n)) { later(one, 0); return; }
+          if (mem[n]) { skipped++; later(one, 0); return; } // موجودة أصلاً — مبنكتبش فوقها
+          data(e, function (u) {
+            if (!u) { bad('corrupt'); return; }
+            var ty = /\.jpe?g$/i.test(n) ? 'image/jpeg' : (/\.png$/i.test(n) ? 'image/png' : (/\.pdf$/i.test(n) ? 'application/pdf' : ''));
+            var b = mkBlob([u], ty);
+            u = null;
+            putFile(n, b, function (ok) {
+              if (!ok) { delFile(n); bad('space'); return; }
+              added++;
+              later(one, 0);
+            });
+          });
+        }
+        one();
+      });
+    });
+  }
+  // فك ضغط deflate (لملف الـJSON اللي التطبيق بيضغطه) — ES5، من غير مكتبات
+  function inflateRaw(src, outLen) {
+    var out = new Uint8Array(outLen > 0 ? outLen : Math.max(1024, src.length * 4)), op = 0, ip = 0, bb = 0, bc = 0;
+    function need(n) { if (op + n <= out.length) return; var o2 = new Uint8Array(Math.max(out.length * 2, op + n)); o2.set(out); out = o2; }
+    function bits(n) {
+      while (bc < n) { if (ip >= src.length) throw new Error('eof'); bb |= src[ip++] << bc; bc += 8; }
+      var v = bb & ((1 << n) - 1); bb >>>= n; bc -= n; return v;
+    }
+    function build(lens, n) {
+      var cnt = new Uint16Array(16), offs = new Uint16Array(16), sym = new Uint16Array(n), i;
+      for (i = 0; i < n; i++) cnt[lens[i]]++;
+      cnt[0] = 0;
+      for (i = 1; i < 16; i++) offs[i] = offs[i - 1] + cnt[i - 1];
+      for (i = 0; i < n; i++) if (lens[i]) sym[offs[lens[i]]++] = i;
+      return { c: cnt, s: sym };
+    }
+    function dec(t) {
+      var code = 0, first = 0, idx = 0, l, c;
+      for (l = 1; l < 16; l++) {
+        code |= bits(1); c = t.c[l];
+        if (code - first < c) return t.s[idx + code - first];
+        idx += c; first += c; first <<= 1; code <<= 1;
+      }
+      throw new Error('code');
+    }
+    var LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+    var LE = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+    var DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+    var DE = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+    var CLO = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+    var fixL = null, fixD = null, last, type, i;
+    do {
+      last = bits(1); type = bits(2);
+      if (type === 0) {
+        bb = 0; bc = 0;
+        if (ip + 4 > src.length) throw new Error('eof');
+        var len = src[ip] | (src[ip + 1] << 8); ip += 4;
+        if (ip + len > src.length) throw new Error('eof');
+        need(len); out.set(src.subarray(ip, ip + len), op); op += len; ip += len;
+        continue;
+      }
+      var lt, dt;
+      if (type === 1) {
+        if (!fixL) {
+          var l1 = new Uint8Array(288), d1 = new Uint8Array(30);
+          for (i = 0; i < 144; i++) l1[i] = 8; for (; i < 256; i++) l1[i] = 9; for (; i < 280; i++) l1[i] = 7; for (; i < 288; i++) l1[i] = 8;
+          for (i = 0; i < 30; i++) d1[i] = 5;
+          fixL = build(l1, 288); fixD = build(d1, 30);
+        }
+        lt = fixL; dt = fixD;
+      } else if (type === 2) {
+        var hl = bits(5) + 257, hd = bits(5) + 1, hc = bits(4) + 4, cl = new Uint8Array(19), ls = new Uint8Array(hl + hd), ct, k = 0, s, r, pv;
+        for (i = 0; i < hc; i++) cl[CLO[i]] = bits(3);
+        ct = build(cl, 19);
+        while (k < hl + hd) {
+          s = dec(ct);
+          if (s < 16) ls[k++] = s;
+          else {
+            if (s === 16) { if (!k) throw new Error('rep'); pv = ls[k - 1]; r = 3 + bits(2); }
+            else if (s === 17) { pv = 0; r = 3 + bits(3); }
+            else { pv = 0; r = 11 + bits(7); }
+            if (k + r > hl + hd) throw new Error('rep');
+            while (r--) ls[k++] = pv;
+          }
+        }
+        lt = build(ls.subarray(0, hl), hl); dt = build(ls.subarray(hl), hd);
+      } else throw new Error('type');
+      for (;;) {
+        var sy = dec(lt);
+        if (sy < 256) { need(1); out[op++] = sy; }
+        else if (sy === 256) break;
+        else {
+          sy -= 257; if (sy >= 29) throw new Error('len');
+          var ln = LB[sy] + bits(LE[sy]), ds = dec(dt);
+          if (ds >= 30) throw new Error('dist');
+          var dist = DB[ds] + bits(DE[ds]);
+          if (dist > op) throw new Error('dist');
+          need(ln);
+          for (i = 0; i < ln; i++) { out[op] = out[op - dist]; op++; }
+        }
+      }
+    } while (!last);
+    return op === out.length ? out : out.subarray(0, op);
+  }
+  W.A2RInflate = inflateRaw; // للاختبار بس
+
+  // ---------------- v0.50: كارت «ثبّت A2R CAM» على الشاشة الرئيسية (الموقع بس) ----------------
+  var bip = null, IKEY = 'a2rcamw.inst', bootT = now();
+  function standalone() {
+    try {
+      if (navigator.standalone === true) return true;
+      if (W.matchMedia && (W.matchMedia('(display-mode: standalone)').matches || W.matchMedia('(display-mode: fullscreen)').matches || W.matchMedia('(display-mode: minimal-ui)').matches)) return true;
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+  function iosUA() { var u = navigator.userAgent || ''; return /iP(hone|ad|od)/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1); }
+  try {
+    W.addEventListener('beforeinstallprompt', function (e) { try { e.preventDefault(); } catch (x) { /* ignore */ } bip = e; call('A2RInstChanged', null); });
+    W.addEventListener('appinstalled', function () { bip = null; try { W.localStorage.setItem(IKEY, 'x'); } catch (x) { /* ignore */ } call('A2RInstChanged', null); });
+  } catch (e) { /* ignore */ }
+  A.instState = function () {
+    if (standalone()) return '';
+    var v = null;
+    try { v = W.localStorage.getItem(IKEY); } catch (e) { v = null; }
+    if (v === 'x') return '';
+    if (v && now() - (+v || 0) < 7 * 86400000) return ''; // «بعدين»: يرجع بعد أسبوع
+    if (bip) return 'prompt';
+    if (iosUA()) return 'ios';
+    return now() - bootT > 3500 ? 'menu' : ''; // المتصفح مدّاش زرار تثبيت: بنستنى شوية الأول
+  };
+  A.instGo = function () {
+    var e = bip; if (!e) return;
+    bip = null;
+    try {
+      e.prompt();
+      if (e.userChoice) e.userChoice.then(function (c) {
+        if (c && c.outcome === 'accepted') { try { W.localStorage.setItem(IKEY, 'x'); } catch (x) { /* ignore */ } }
+        call('A2RInstChanged', null);
+      }, function () { call('A2RInstChanged', null); });
+    } catch (x) { call('A2RInstChanged', null); }
+  };
+  A.instLater = function (done) { try { W.localStorage.setItem(IKEY, done ? 'x' : String(now())); } catch (e) { /* ignore */ } };
+  later(function () { call('A2RInstChanged', null); }, 3700);
+
+  // ---------------- v0.50: «دوّر على تحديث» في إعدادات الموقع ----------------
+  A.siteVer = function () { return WEB_VER; };
+  A.siteCheck = function (cb) {
+    if (!W.fetch || navigator.onLine === false) { cb('off'); return; }
+    var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now(), done = false;
+    function fin(v) { if (done) return; done = true; cb(v); }
+    later(function () { fin('off'); }, 12000);
+    try {
+      try { var r0 = W.A2RUpd && W.A2RUpd.reg(); if (r0) r0.update()['catch'](function () { /* ignore */ }); } catch (e0) { /* ignore */ }
+      fetch(u, { cache: 'no-store' }).then(function (r) { return r && r.ok ? r.text() : null; }).then(function (t) {
+        if (t === null) { fin('err'); return; }
+        var m = /var A2R_BUILD = '([0-9a-f]{8,})'/.exec(t || '');
+        if (!m) { fin('err'); return; }
+        fin(m[1] !== A2R_BUILD ? 'new' : 'same');
+      })['catch'](function () { fin('off'); });
+    } catch (e) { fin('err'); }
+  };
+  A.siteApply = function () { applyUpdate(); };
+
   W.A2RW = A;
 
   // ---------------- زرار الرجوع في المتصفح = زرار الرجوع في أندرويد ----------------
@@ -2094,7 +2424,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '7c1e4b9a0d47';
+  var A2R_BUILD = 'c4a1e0b95d50';
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -3396,6 +3726,7 @@ function camFillStats(rgba, w, h, q) {
 (function () {
   'use strict';
   var A = window.Android || window.A2RW || null;
+  var WEBP = !window.Android; // v0.50: نسخة الموقع (مش جوه التطبيق)
   var RU = window.A2RU || function (p) { return 'https://a2r.local/' + p; };
   var KEY = 'a2rcam.v1';
   // نفس فلاتر A2R بنفس الأسامي والترتيب (kFilterOrder)
@@ -3634,6 +3965,7 @@ function camFillStats(rgba, w, h, q) {
       if (un) h += '<div class="s" style="color:#d32f2f;font-weight:bold">' + un + (un === 1 ? ' صورة مش محفوظة' : ' صور مش محفوظة') + ' — امسح حاجة قديمة علشان تتحفظ</div>';
       var hint = false;
       try { hint = isIOS() && !navigator.standalone && localStorage.getItem('a2rcamw.iosHint') !== '1' && x.persisted() !== true; } catch (e5) { hint = false; }
+      try { if (hint && A && A.instState && A.instState() === 'ios') hint = false; } catch (e6) { /* كارت التثبيت ظاهر بنفس الكلام */ }
       if (hint) h += '<div id="ioh" class="ioh">على الآيفون: ضيف الموقع للشاشة الرئيسية علشان ملفاتك ما تتمسحش<span onclick="iosHintX(event)">&#10005;</span></div>';
       e3.innerHTML = h;
     });
@@ -3668,11 +4000,29 @@ function camFillStats(rgba, w, h, q) {
       '<div class="r">' + ic('pin', ac) + esc(p.unit) + '</div>' +
       '<div class="r">' + ic('cal', ac, 's') + '<span class="d">' + todayDate() + '</span> <span class="dn">تاريخ التليفون، اتأكد إنه صح</span></div>';
     tileSt('stB', sentToday('batch')); tileSt('stR', sentToday('receipt'));
+    instCard();
     stRetry();
     renderFiles();
     show('home');
     if (V.updPend && window.Android) { V.updPend = 0; setTimeout(function () { try { window.Android.updShow(); } catch (e) { /* ignore */ } }, 600); }
   }
+  // v0.50 (الموقع بس): كارت «ثبّت A2R CAM» على الشاشة الرئيسية
+  function instCard() {
+    var e = $('inst'); if (!e) return;
+    var m = (WEBP && A && A.instState) ? A.instState() : '', h = '';
+    if (m === 'prompt') h = '<div class="t2">ثبّت A2R CAM على الشاشة الرئيسية</div><div class="note" style="margin:4px 0 8px">يفتح زي التطبيق من أيقونة، ومن غير ما تدوّر على اللينك، والموبايل مبيمسحش «ملفاتي» بسهولة.</div>' +
+      '<div class="trow" style="margin:0 -6px"><div><button class="btn grn sm" onclick="instGo()">ثبّت</button></div><div><button class="btn out sm" onclick="instLater(0)">بعدين</button></div></div>';
+    else if (m === 'ios') h = '<div class="t2">ثبّت A2R CAM على الشاشة الرئيسية</div><div class="note" style="margin:4px 0 8px">من Safari: دوس زرار المشاركة (المربع اللي فيه سهم لفوق) ← «إضافة إلى الشاشة الرئيسية» (Add to Home Screen) ← «إضافة». ده بيحمي «ملفاتي» من المسح.</div>' +
+      '<div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="instLater(1)">ثبّته خلاص</button></div><div><button class="btn out sm" onclick="instLater(0)">بعدين</button></div></div>';
+    else if (m === 'menu') h = '<div class="t2">ثبّت A2R CAM على الشاشة الرئيسية</div><div class="note" style="margin:4px 0 8px">من قايمة المتصفح (&#8942;) اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية». ده بيحمي «ملفاتي» من المسح.</div>' +
+      '<div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="instLater(1)">ثبّته خلاص</button></div><div><button class="btn out sm" onclick="instLater(0)">بعدين</button></div></div>';
+    e.className = h ? 'card' : ''; e.style.margin = h ? '12px 0 0' : '';
+    e.innerHTML = h;
+  }
+  function instGo() { if (A && A.instGo) A.instGo(); }
+  function instLater(done) { if (A && A.instLater) A.instLater(!!done); instCard(); if (done) toast('تمام'); }
+  window.instGo = instGo; window.instLater = instLater;
+  window.A2RInstChanged = function () { if (V && V.screen === 'home') instCard(); };
   function tileSt(id, sent) {
     var e = $(id);
     e.className = 'st' + (sent ? ' ok' : '');
@@ -3693,6 +4043,7 @@ function camFillStats(rgba, w, h, q) {
         th = (s.files && s.files.length) ? '<div class="th2" style="background-image:url(' + RU('w/' + s.files[0].t) + ')"></div>' : '<div class="th2 pdf">' + ic('pdf', TC('#d32f2f')) + '</div>';
       }
       sub = s.sent ? ('اتبعت ✓ ' + when(s.sentAt || s.created) + ' - اضغط للتعديل') : (s.wasSent ? ('اتبعت قبل كده ✓ واتعدّل - ' + when(s.created) + ' - ابعته تاني') : ('لسه متبعتش - ' + when(s.created) + ' - اضغط للتعديل'));
+      if (WEBP && s.pend && !s.sent) sub = 'شاركته - لسه متأكدتش إنه وصل - اضغط وأكّد';
       if (sessUn(s)) sub += '<br><b style="color:#d32f2f">فيه صور مش محفوظة (المساحة اتملت)</b>';
       h += '<div class="fc2" onclick="openSession(\'' + s.id + '\')">' + th +
         '<div class="a">' + ti + '</div><div class="b">' + sub + '</div>' +
@@ -4342,6 +4693,7 @@ function camFillStats(rgba, w, h, q) {
     if (s.parts && s.batch.stale) w.push('<b style="color:#d32f2f">الصورة المجمعة مااتعملتش — دوس إرسال وهتتعمل تاني</b>');
     if (itUn(s.sys)) w.push('<b style="color:#d32f2f">صورة السيستم مش محفوظة — المساحة اتملت</b>');
     $('bwarn').innerHTML = w.join('<br>'); $('bwarn').style.display = w.length ? 'block' : 'none';
+    pendShow('bpend', s);
   }
   function showBatch() {
     var s = cur(); if (!s || !s.batch) { goHome(); return; }
@@ -4936,6 +5288,14 @@ function camFillStats(rgba, w, h, q) {
     var s = sess(V.sendSid); if (!s) return;
     A.copyText(V.sendCap);
     toast('البيانات اتنسخت — لو مظهرتش في واتساب الزق');
+    if (WEBP) { // v0.50 الموقع: «تم الإرسال» بيتسجل بس لما الموظف يأكد إن الملف وصل
+      var wp = r.sysPath ? [r.sysPath, r.path] : [r.path];
+      s.pend = { k: 'batch', at: now(), out: r.path, d: 'عدد المعاملات ' + digits(s.fields.c) + ' - الإجمالي ' + digits(s.fields.t) + (r.sysPath ? ' + صورة السيستم' : ''), n: wp.length, sig: pendSig(s) };
+      save();
+      A.send(JSON.stringify(wp), V.sendCap, 'image/jpeg');
+      showBatch();
+      return;
+    }
     s.sent = true; s.sentAt = now(); s.out = r.path;
     var paths = r.sysPath ? [r.sysPath, r.path] : [r.path]; // زي A2R: صورة السيستم الأول والباتش آخر صورة (الوصف تحت آخر صورة)
     addLog(s, 'batch', 'عدد المعاملات ' + digits(s.fields.c) + ' - الإجمالي ' + digits(s.fields.t) + (r.sysPath ? ' + صورة السيستم' : ''), r.path, paths.length);
@@ -4950,6 +5310,49 @@ function camFillStats(rgba, w, h, q) {
   function markChanged(s) {
     if (s.sent) { s.wasSent = true; s.wasSentAt = s.sentAt; }
     s.sent = false;
+  }
+  // ---------------- v0.50 (الموقع بس): «بعت الملف وراجعت وصوله» ----------------
+  function pendSig(s) {
+    if (s.kind === 'batch') return [s.batch ? s.batch.f : '', JSON.stringify(s.fields || {}), s.sys ? s.sys.f : '', s.parts ? s.parts.length : 0, s.name, s.unit].join('|');
+    return pdfSig(s);
+  }
+  function pendLive(s) {
+    if (!s || !s.pend || s.sent) return false;
+    if (s.pend.sig !== pendSig(s)) { delete s.pend; save(); return false; } // اتعدّل بعد المشاركة — يتبعت تاني
+    return true;
+  }
+  function pendHtml(s) {
+    if (!pendLive(s)) return '';
+    return '<b>شاركت الملف ' + when(s.pend.at) + '</b> — اتأكد إنه وصل في واتساب (لنفس المحادثة)، وبعدين دوس:' +
+      '<button class="btn grn sm" style="margin:6px 0 2px" onclick="pendConfirm()">بعت الملف وراجعت وصوله &#10003;</button>' +
+      '<small>لو موصلش، دوس الإرسال تاني.</small>';
+  }
+  function pendShow(id, s) {
+    var e = $(id); if (!e) return;
+    var h = WEBP ? pendHtml(s) : '';
+    e.innerHTML = h; e.style.display = h ? 'block' : 'none';
+  }
+  function pendConfirm() {
+    var s = cur(); if (!s || !pendLive(s)) return;
+    var p = s.pend;
+    s.sent = true; s.sentAt = p.at; s.out = p.out;
+    if (p.k === 'receipts') s.wasSent = false;
+    addLog(s, p.k, p.d, p.out, p.n);
+    delete s.pend;
+    save();
+    toast('اتسجّل إنه اتبعت ✓');
+    if (V.screen === 'batch') showBatch();
+    else if (V.screen === 'receipts') showRecList();
+    else if (V.screen === 'pview') pageView(V.pg);
+  }
+  window.pendConfirm = pendConfirm;
+  function pendAsk() {
+    if (!WEBP) return;
+    var s = cur();
+    if (!s || !pendLive(s) || s.pend.asked || (V.screen !== 'batch' && V.screen !== 'receipts' && V.screen !== 'pview')) return;
+    if ($('dlg').style.display === 'block' || $('busy').style.display === 'block') return;
+    s.pend.asked = 1; save();
+    ask('<b>الملف وصل؟</b><br>لو بعته في واتساب واتأكدت إنه وصل لنفس المحادثة، دوس «وصل».', 'وصل ✓', 'لسه', function (y) { if (y) pendConfirm(); });
   }
   function sentNote(s) {
     if (s.sent) return 'اتبعت ✓ ' + when(s.sentAt || s.created);
@@ -4979,6 +5382,7 @@ function camFillStats(rgba, w, h, q) {
     $('recInfo').textContent = s.files.length + ' إيصال';
     $('recSt').innerHTML = (n ? '<b>' + esc(n) + '</b><br>' : '') + (s.files.length ? 'دوس على أي إيصال عشان تعدّله' + (s.files.length > 1 ? '، واسحبه من &#8801; (أو دوس عليه مطوّل) عشان تغيّر ترتيبه' : '') : '');
     $('recSt').className = 'recst' + (s.sent ? ' ok' : (s.wasSent ? ' wr' : ''));
+    pendShow('recPend', s);
     $('recAll').style.display = s.files.length > 1 ? '' : 'none';
     $('recSend').textContent = (s.sent || s.wasSent) ? 'إرسال PDF تاني' : 'إرسال PDF واتساب';
     $('recPv').parentNode.style.display = s.files.length ? '' : 'none';
@@ -5879,6 +6283,7 @@ function camFillStats(rgba, w, h, q) {
     A.buildPdf(JSON.stringify(o));
   }
   function pdfSent(s, path, detail, pages) {
+    if (WEBP) { s.pend = { k: 'receipts', at: now(), out: path, d: detail, n: pages, sig: pendSig(s) }; save(); return; } // v0.50 الموقع: مستني تأكيد
     s.sent = true; s.sentAt = now(); s.out = path; s.wasSent = false;
     addLog(s, 'receipts', detail, path, pages);
     save();
@@ -6131,14 +6536,30 @@ function camFillStats(rgba, w, h, q) {
     $('stQ').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], light ? 'light' : 'high', 'setQ');
     $('stTrim').innerHTML = optRow([['on', 'شغال'], ['off', 'مقفول']], S.trim ? 'on' : 'off', 'setTrim');
     $('stLog').textContent = S.log.length ? (S.log.length + ' إرسال متسجل') : 'السجل فاضي';
-    $('stUpd').style.display = (window.Android && window.Android.checkUpdate) ? 'block' : 'none'; // تحديث التطبيق (APK) — مش في الموقع
-    $('stBk').style.display = (window.Android && window.Android.backupZip) ? 'block' : 'none';   // v0.47: النسخة الاحتياطية (التطبيق بس)
-    updLpInit();
+    $('stUpd').style.display = ((window.Android && window.Android.checkUpdate) || (WEBP && A && A.siteCheck)) ? 'block' : 'none'; // التطبيق: تحديث الـAPK — الموقع (v0.50): تحديث الموقع
+    $('stBk').style.display = (bkA() && bkA().backupZip) ? 'block' : 'none';   // v0.47 التطبيق — v0.50 الموقع كمان
+    if (WEBP) $('bkNote').innerHTML = 'ملف ZIP فيه «ملفاتي» والأرشيف وسجل الإرسال والإعدادات. اعمله قبل ما تمسح بيانات المتصفح أو تغيّر الموبايل، واحفظه في مكان أمان. الاسترجاع بيضيف اللي ناقص بس، ومفيش حاجة بتتكرر أو تتمسح. نفس الملف ينفع في تطبيق A2R CAM كمان.';
+    if (window.Android) updLpInit();
   }
   // تحديث تطبيق الأندرويد من GitHub (غير شريط تحديث الموقع)
   function appUpdCheck() { try { window.Android.checkUpdate(); } catch (e) { /* ignore */ } }
   // v0.47: ضغطة طويلة مخفية (ثانيتين) على «دوّر على تحديث» = أحدث نسخة تجريبية (لأحمد بس). الضغطة العادية زي ما هي.
-  function appUpdTap() { if (V.updLp) { V.updLp = 0; return; } appUpdCheck(); }
+  function appUpdTap() {
+    if (!window.Android) { siteUpd(); return; } // v0.50: الموقع
+    if (V.updLp) { V.updLp = 0; return; } appUpdCheck();
+  }
+  // v0.50: تحديث الموقع من الإعدادات — بيقارن رقم النسخة اللي على النت، والشغل المحفوظ مبيتلمسش
+  function siteUpd() {
+    if (!A || !A.siteCheck) return;
+    busy('بيدوّر على تحديث...');
+    A.siteCheck(function (r) {
+      busy();
+      if (r === 'new') ask('<b>فيه نسخة جديدة من الموقع</b><br>الشغل المحفوظ في «ملفاتي» مش هيتمسح.', 'حدّث دلوقتي', 'بعدين', function (y) { if (y) A.siteApply(); });
+      else if (r === 'same') toast('عندك آخر نسخة من الموقع (' + A.siteVer() + ')');
+      else if (r === 'off') toast('مفيش نت — جرّب تاني لما النت يرجع');
+      else toast('مقدرتش أشيّك دلوقتي — جرّب تاني');
+    });
+  }
   function updLpInit() {
     var b = $('updBtn'), t = null;
     if (!b || b.lpOn) return;
@@ -6163,11 +6584,13 @@ function camFillStats(rgba, w, h, q) {
 
   // ---------------- v0.47: نسخة احتياطية ZIP بإيدك ----------------
   var BK_LS = ['a2rcam.theme', 'a2rcamw.light'];
+  function bkA() { return window.Android || window.A2RW || null; } // v0.50: الموقع كمان (window.A2RW)
   function bkMake() {
-    if (!window.Android || !window.Android.backupZip) return;
+    var B = bkA();
+    if (!B || !B.backupZip) return;
     var o = { a2rcam: 1, v: '__VER__', t: now(), state: JSON.parse(stateJson()), log: S.log, ls: {} }, i, v;
     for (i = 0; i < BK_LS.length; i++) { v = lsGet(BK_LS[i]); if (v !== null) o.ls[BK_LS[i]] = v; }
-    try { window.Android.backupZip(JSON.stringify(o)); } catch (e) { toast('مقدرتش أعمل النسخة'); }
+    try { B.backupZip(JSON.stringify(o)); } catch (e) { toast('مقدرتش أعمل النسخة'); }
   }
   window.onBackupBusy = function () { busy('بيجهّز النسخة الاحتياطية...'); };
   window.onBackupDone = function (r) {
@@ -6179,11 +6602,12 @@ function camFillStats(rgba, w, h, q) {
     }
     if (r.where === 'share') { toast('اختار هتحفظ النسخة فين (واتساب / درايف / الملفات)'); return; }
     ask('<b>النسخة الاحتياطية اتعملت ✓</b><br>' + r.n + ' صورة' + (r.where && r.where !== 'picked' ? '<br><small>' + esc(r.where) + '</small>' : '') +
-      '<br><small>خليها في مكان أمان. لو مسحت التطبيق وسطّبته تاني، رجّعها من الإعدادات ← «رجّع نسخة».</small>', 'تمام', '', function () {});
+      '<br><small>' + (WEBP ? 'خليها في مكان أمان. لو بيانات الموقع اتمسحت أو غيّرت الموبايل، افتح الموقع ورجّعها من الإعدادات ← «رجّع نسخة».' : 'خليها في مكان أمان. لو مسحت التطبيق وسطّبته تاني، رجّعها من الإعدادات ← «رجّع نسخة».') + '</small>', 'تمام', '', function () {});
   };
   function bkRestore() {
-    if (!window.Android || !window.Android.restoreZip) return;
-    try { window.Android.restoreZip(); } catch (e) { toast('مقدرتش أفتح الملف'); }
+    var B = bkA();
+    if (!B || !B.restoreZip) return;
+    try { B.restoreZip(); } catch (e) { toast('مقدرتش أفتح الملف'); }
   }
   window.onRestoreData = function (r) {
     busy();
@@ -6198,7 +6622,7 @@ function camFillStats(rgba, w, h, q) {
       return;
     }
     var raw = '', o = null;
-    try { raw = window.Android.restoreTake(); o = JSON.parse(raw); } catch (e) { o = null; }
+    try { raw = bkA().restoreTake(); o = JSON.parse(raw); } catch (e) { o = null; }
     if (!o || o.a2rcam !== 1 || !o.state) { ask('<b>الاسترجاع مكملش</b><br>الملف ده مش نسخة احتياطية من A2R-CAM.', 'تمام', '', function () {}); return; }
     var n = bkMerge(o);
     save(); saveLog(false);
@@ -6295,6 +6719,8 @@ function camFillStats(rgba, w, h, q) {
   };
   window.onResumeApp = function () {
     if (window.A2RTheme) window.A2RTheme.refresh();
+    if (WEBP) setTimeout(pendAsk, 700); // v0.50: رجع من واتساب
+
     // لو الكاميرا اتقفلت من غير نتيجة والصفحة لسه مستنية، الـJava بيبعت onPhotoCancel
     if (V.screen === 'batch' || V.screen === 'crop') setTimeout(function () { if (V.screen === 'batch') layoutBatch(); else if (V.screen === 'crop' && V.img) layoutCrop(); }, 200);
   };
