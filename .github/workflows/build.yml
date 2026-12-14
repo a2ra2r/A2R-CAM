@@ -2815,6 +2815,7 @@ jobs:
           import android.net.NetworkInfo;
           import android.net.Uri;
           import android.os.Build;
+          import android.os.Environment;
           import android.widget.Toast;
 
           import org.json.JSONArray;
@@ -2822,6 +2823,7 @@ jobs:
 
           import java.io.ByteArrayOutputStream;
           import java.io.File;
+          import java.io.FileInputStream;
           import java.io.FileOutputStream;
           import java.io.InputStream;
           import java.io.OutputStream;
@@ -3112,11 +3114,14 @@ jobs:
                                   final String u = preUrl, t = preTag;
                                   final long sz = preSize;
                                   String v = t.startsWith("v") ? t : "v" + t;
+                                  long[] loc = inspect(t, sz);
+                                  int pct = loc[1] > 0 ? (int) Math.min(100, loc[0] * 100 / loc[1]) : 0;
+                                  String btn = loc[2] == 1 ? "تثبيت" : (loc[0] > 0 ? "استكمال التحميل " + pct + "%" : "جرّبها");
                                   try {
                                       new AlertDialog.Builder(act)
                                               .setTitle("نسخة تجريبية " + v + " — جرّبها؟")
                                               .setMessage("دي نسخة لسه مش منشورة للموظفين.\nشغلك وبياناتك مش هيتمسحوا.\nإنت دلوقتي على v" + curName())
-                                              .setPositiveButton("جرّبها", new DialogInterface.OnClickListener() {
+                                              .setPositiveButton(btn, new DialogInterface.OnClickListener() {
                                                   @Override
                                                   public void onClick(DialogInterface d, int w) { dl(u, t, sz); }
                                               })
@@ -3136,7 +3141,24 @@ jobs:
               void check(final boolean manual) {
                   if (busy) { if (manual) toast("بيدوّر على تحديث…"); return; }
                   if (!manual && skip) return;
-                  if (!online()) { if (manual) toast("مفيش نت — جرّب تاني لما النت يشتغل"); return; }
+                  if (!online()) {
+                      // مفيش نت: لو في تحديث محفوظ (كامل/جزئي) نعرضه برضو
+                      new Thread(new Runnable() {
+                          @Override
+                          public void run() {
+                              final boolean saved = loadPersisted();
+                              act.runOnUiThread(new Runnable() {
+                                  @Override
+                                  public void run() {
+                                      if (act.isFinishing()) return;
+                                      if (saved) { if (manual) showDialog(); else act.callJs("A2RUpdAsk"); }
+                                      else if (manual) toast("مفيش نت — جرّب تاني لما النت يشتغل");
+                                  }
+                              });
+                          }
+                      }, "a2r-upd-off").start();
+                      return;
+                  }
                   busy = true;
                   lastCheck = System.currentTimeMillis();
                   if (manual) toast("بيدوّر على تحديث…");
@@ -3144,13 +3166,16 @@ jobs:
                       @Override
                       public void run() {
                           final boolean ok = fetchLatest();
-                          final boolean nw = ok && apkUrl != null && newer(tag, curName(), curCode());
+                          boolean nw = ok && apkUrl != null && newer(tag, curName(), curCode());
+                          if (ok && !nw) cleanUpTo(tag); // النسخة المحفوظة اتثبتت/اتنسخت بنسخة أحدث
+                          if (!ok) nw = loadPersisted(); // تحديث محفوظ (كامل أو جزئي) من فتحة قبل كده
+                          final boolean nwF = nw;
                           act.runOnUiThread(new Runnable() {
                               @Override
                               public void run() {
                                   busy = false;
                                   if (act.isFinishing()) return;
-                                  if (nw) {
+                                  if (nwF) {
                                       if (manual) showDialog(); else act.callJs("A2RUpdAsk"); // الصفحة بتقرر: الشاشة الرئيسية بس
                                   } else if (manual) {
                                       if (!ok) msg("مقدرتش أوصل لـGitHub دلوقتي. جرّب تاني بعدين.");
@@ -3183,11 +3208,17 @@ jobs:
                   if (tag == null || apkUrl == null || act.isFinishing()) return;
                   if (skip) return;
                   String v = tag.startsWith("v") ? tag : "v" + tag;
+                  long[] loc = inspect(tag, apkSize);
+                  boolean complete = loc[2] == 1;
+                  int pct = loc[1] > 0 ? (int) Math.min(100, loc[0] * 100 / loc[1]) : 0;
+                  String btn = complete ? "تثبيت" : (loc[0] > 0 ? "استكمال التحميل " + pct + "%" : "حدّث");
+                  String extra = complete ? "\nالتحديث متنزّل جاهز على الموبايل."
+                          : (loc[0] > 0 ? "\nاتنزّل منه " + pct + "% قبل كده، وهيتكمل من مكان ما وقف." : "");
                   try {
                       new AlertDialog.Builder(act)
                               .setTitle("في تحديث جديد " + v)
-                              .setMessage("حدّث دلوقتي؟\nشغلك وبياناتك مش هيتمسحوا.\nإنت دلوقتي على v" + curName())
-                              .setPositiveButton("حدّث", new DialogInterface.OnClickListener() {
+                              .setMessage("حدّث دلوقتي؟\nشغلك وبياناتك مش هيتمسحوا.\nإنت دلوقتي على v" + curName() + extra)
+                              .setPositiveButton(btn, new DialogInterface.OnClickListener() {
                                   @Override
                                   public void onClick(DialogInterface d, int w) { download(); }
                               })
@@ -3217,19 +3248,109 @@ jobs:
                   try { Toast.makeText(act, t, Toast.LENGTH_SHORT).show(); } catch (Throwable e) { /* ignore */ }
               }
 
-              // ---------------- التنزيل والتثبيت ----------------
-              /** أندرويد أقل من 7: ملف عادي في الكاش الخارجي (شاشة التثبيت تقدر تقراه). 7+: كاش التطبيق + Files (content://). */
+                  // ---------------- التنزيل والتثبيت ----------------
+              // ملف التحديث يفضل محفوظ بعد الخروج: فولدر خارجي ظاهر للتطبيق
+              // (Android/data/com.a2r.cam/files/Download/updates) واسمه فيه رقم النسخة،
+              // وجنبه .part للجزء اللي اتنزّل و .state لحالة التحميل (للاستكمال بـ Range).
               private File dlDir() {
                   File d = null;
-                  if (Build.VERSION.SDK_INT < 24) d = act.getExternalCacheDir();
-                  if (d == null) d = act.getCacheDir();
-                  d = new File(d, "upd");
+                  try { d = act.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS); } catch (Throwable t) { /* ignore */ }
+                  if (d == null) d = act.getFilesDir();
+                  d = new File(d, "updates");
                   d.mkdirs();
                   return d;
               }
 
+              private static String safeTag(String tg) {
+                  return tg == null ? "" : tg.replaceAll("[^A-Za-z0-9._-]", "_");
+              }
+
+              private File finFile(String tg) { return new File(dlDir(), "A2R-CAM-" + safeTag(tg) + ".apk"); }
+              private File partFile(String tg) { return new File(dlDir(), "A2R-CAM-" + safeTag(tg) + ".apk.part"); }
+              private File stateFile(String tg) { return new File(dlDir(), "A2R-CAM-" + safeTag(tg) + ".apk.state"); }
+
+              private void writeState(String tg, String url, long total, long got) {
+                  OutputStream os = null;
+                  try {
+                      java.util.Properties pr = new java.util.Properties();
+                      pr.setProperty("tag", tg == null ? "" : tg);
+                      pr.setProperty("url", url == null ? "" : url);
+                      pr.setProperty("page", pageUrl == null ? WEB : pageUrl);
+                      pr.setProperty("total", String.valueOf(total));
+                      pr.setProperty("got", String.valueOf(got));
+                      os = new FileOutputStream(stateFile(tg));
+                      pr.store(os, "a2r update");
+                  } catch (Throwable t) {
+                      // ignore
+                  } finally {
+                      try { if (os != null) os.close(); } catch (Throwable t) { /* ignore */ }
+                  }
+              }
+
+              private java.util.Properties readState(File f) {
+                  InputStream in = null;
+                  try {
+                      java.util.Properties pr = new java.util.Properties();
+                      in = new FileInputStream(f);
+                      pr.load(in);
+                      return pr;
+                  } catch (Throwable t) {
+                      return null;
+                  } finally {
+                      try { if (in != null) in.close(); } catch (Throwable t) { /* ignore */ }
+                  }
+              }
+
+              private static long propLong(java.util.Properties pr, String k) {
+                  try { return Long.parseLong(pr.getProperty(k, "-1")); } catch (Throwable t) { return -1; }
+              }
+
+              /** نسخة أحدث بتنسخ اللي قبلها: نمسح ملفات أي نسخة تانية. keepTag=null يعني الكل. */
+              private void cleanOthers(String keepTag) {
+                  try {
+                      String keep = keepTag == null ? null : "A2R-CAM-" + safeTag(keepTag) + ".apk";
+                      File[] l = dlDir().listFiles();
+                      if (l == null) return;
+                      for (File f : l) {
+                          String n = f.getName();
+                          if (!n.startsWith("A2R-CAM-")) continue;
+                          if (keep != null && n.startsWith(keep)) continue;
+                          // الأحدث من اللي بنعرضه (زي تجريبي) مبيتمسحش
+                          if (keepTag != null && compare(tagOfFile(n), keepTag) > 0) continue;
+                          f.delete();
+                      }
+                  } catch (Throwable t) {
+                      // ignore
+                  }
+              }
+
+              private static String tagOfFile(String n) {
+                  String x = n.substring("A2R-CAM-".length());
+                  if (x.endsWith(".part")) x = x.substring(0, x.length() - 5);
+                  if (x.endsWith(".state")) x = x.substring(0, x.length() - 6);
+                  if (x.endsWith(".apk")) x = x.substring(0, x.length() - 4);
+                  return x;
+              }
+
+              /** نمسح المحفوظ اللي نسخته <= maxTag (اتثبتت أو جت أحدث منها). */
+              private void cleanUpTo(String maxTag) {
+                  try {
+                      File[] l = dlDir().listFiles();
+                      if (l == null) return;
+                      for (File f : l) {
+                          String n = f.getName();
+                          if (!n.startsWith("A2R-CAM-")) continue;
+                          String tg = tagOfFile(n);
+                          if (!newer(tg, curName(), curCode()) || (maxTag != null && compare(tg, maxTag) <= 0)) f.delete();
+                      }
+                  } catch (Throwable t) {
+                      // ignore
+                  }
+              }
+
               private void cleanOld() {
                   try {
+                      // الكاش القديم (قبل الحفظ الدائم) يتنضف زي ما كان
                       File[] ds = {act.getExternalCacheDir(), act.getCacheDir()};
                       for (File d : ds) {
                           if (d == null) continue;
@@ -3239,22 +3360,105 @@ jobs:
                   } catch (Throwable t) {
                       // ignore
                   }
+                  // المحفوظ: اللي اتثبت يمشي، ويفضل أحدث نسخة واحدة بس
+                  cleanUpTo(null);
+                  try {
+                      String best = null;
+                      File[] l = dlDir().listFiles();
+                      if (l != null) for (File f : l) {
+                          String n = f.getName();
+                          if (!n.startsWith("A2R-CAM-")) continue;
+                          String tg = tagOfFile(n);
+                          if (best == null || compare(tg, best) > 0) best = tg;
+                      }
+                      if (best != null) cleanOthers(best);
+                  } catch (Throwable t) {
+                      // ignore
+                  }
+              }
+
+              /**
+               * حالة النسخة دي على الموبايل: {got, total, complete?1:0}
+               * الكامل لازم حجمه يطابق و validApk (نفس التطبيق ونسخة أحدث) يعدي.
+               */
+              private long[] inspect(String tg, long size0) {
+                  cleanOthers(tg);
+                  long total = size0;
+                  java.util.Properties pr = readState(stateFile(tg));
+                  if (total <= 0 && pr != null) total = propLong(pr, "total");
+                  File fin = finFile(tg), part = partFile(tg);
+                  if (fin.exists()) {
+                      long len = fin.length();
+                      if ((total <= 0 || len == total) && validApk(fin)) {
+                          return new long[]{len, total > 0 ? total : len, 1};
+                      }
+                      try {
+                          if (!part.exists() && total > 0 && len < total) fin.renameTo(part);
+                          else fin.delete();
+                      } catch (Throwable t) { /* ignore */ }
+                  }
+                  long got = part.exists() ? part.length() : 0;
+                  if (total > 0 && got > total) { part.delete(); got = 0; }
+                  if (total > 0 && got == total) {
+                      if (validApk(part) && part.renameTo(fin)) return new long[]{got, total, 1};
+                      part.delete();
+                      got = 0;
+                  }
+                  return new long[]{got, total, 0};
+              }
+
+              /** GitHub مش واصل: في تحديث محفوظ أحدث من المتثبت؟ نجهزه للعرض. */
+              private boolean loadPersisted() {
+                  try {
+                      String bestTag = null, bestUrl = null, bestPage = null;
+                      long bestSize = -1;
+                      File[] l = dlDir().listFiles();
+                      if (l == null) return false;
+                      for (File f : l) {
+                          if (!f.getName().endsWith(".apk.state")) continue;
+                          java.util.Properties pr = readState(f);
+                          if (pr == null) continue;
+                          String tg = pr.getProperty("tag", "");
+                          String u = pr.getProperty("url", "");
+                          if (tg.length() == 0 || u.length() == 0) continue;
+                          if (!newer(tg, curName(), curCode())) continue;
+                          if (bestTag == null || compare(tg, bestTag) > 0) {
+                              bestTag = tg;
+                              bestUrl = u;
+                              bestPage = pr.getProperty("page", WEB);
+                              bestSize = propLong(pr, "total");
+                          }
+                      }
+                      if (bestTag == null) { cleanOthers(null); return false; }
+                      long[] loc = inspect(bestTag, bestSize);
+                      if (loc[2] != 1 && loc[0] <= 0) return false;
+                      tag = bestTag;
+                      apkUrl = bestUrl;
+                      pageUrl = bestPage;
+                      apkSize = loc[1] > 0 ? loc[1] : bestSize;
+                      return true;
+                  } catch (Throwable t) {
+                      return false;
+                  }
               }
 
               private void download() { dl(apkUrl, tag, apkSize); }
 
-              /** التنزيل والتثبيت (نفس الطريقة للنسخة المنشورة والتجريبية). */
+              /** التنزيل والتثبيت (نفس الطريقة للنسخة المنشورة والتجريبية) — بيكمل من مكان ما وقف. */
               private void dl(final String url, final String tg, final long size0) {
                   if (url == null || tg == null) return;
+                  long[] loc0 = inspect(tg, size0);
+                  if (loc0[2] == 1) { install(finFile(tg)); return; } // متنزّل جاهز → تثبيت على طول
                   cancelDl = false;
                   final ProgressDialog pd = new ProgressDialog(act);
                   pd.setTitle("بينزّل التحديث " + (tg.startsWith("v") ? tg : "v" + tg));
                   pd.setMessage("استنى لحد ما يخلص…");
                   pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-                  pd.setIndeterminate(size0 <= 0);
+                  pd.setIndeterminate(loc0[1] <= 0);
                   pd.setMax(100);
+                  if (loc0[1] > 0) pd.setProgress((int) Math.min(100, loc0[0] * 100 / loc0[1]));
                   pd.setCancelable(false);
-                  pd.setButton(DialogInterface.BUTTON_NEGATIVE, "إلغاء", new DialogInterface.OnClickListener() {
+                  pd.setButton(DialogInterface.BUTTON_NEGATIVE, "إيقاف مؤقت", new DialogInterface.OnClickListener() {
                       @Override
                       public void onClick(DialogInterface d, int w) { cancelDl = true; }
                   });
@@ -3262,43 +3466,86 @@ jobs:
                   new Thread(new Runnable() {
                       @Override
                       public void run() {
-                          File out = new File(dlDir(), "A2R-CAM-" + tg.replaceAll("[^A-Za-z0-9._-]", "") + ".apk");
+                          File fin = finFile(tg), part = partFile(tg);
+                          long[] loc = inspect(tg, size0);
+                          long got = loc[0], total = loc[1];
                           String err = null;
                           HttpURLConnection c = null;
                           InputStream in = null;
                           OutputStream os = null;
                           try {
-                              c = open(url);
-                              c.setInstanceFollowRedirects(true);
-                              c.setReadTimeout(30000);
-                              int code = c.getResponseCode();
-                              if (code != 200) throw new Exception("HTTP " + code);
-                              long len = c.getContentLength();
-                              if (len <= 0) len = size0;
-                              in = c.getInputStream();
-                              os = new FileOutputStream(out);
-                              byte[] b = new byte[32768];
-                              long got = 0;
-                              int r, lastP = -1;
-                              while ((r = in.read(b)) > 0) {
-                                  if (cancelDl) throw new InterruptedException();
-                                  os.write(b, 0, r);
-                                  got += r;
-                                  if (len > 0) {
-                                      final int p = (int) Math.min(100, got * 100 / len);
-                                      if (p != lastP) {
-                                          lastP = p;
-                                          act.runOnUiThread(new Runnable() {
-                                              @Override
-                                              public void run() { try { pd.setIndeterminate(false); pd.setProgress(p); } catch (Throwable t) { /* ignore */ } }
-                                          });
+                              if (loc[2] == 1) {
+                                  // كمل بين العرض والضغط
+                              } else {
+                                  writeState(tg, url, total, got);
+                                  c = open(url);
+                                  c.setInstanceFollowRedirects(true);
+                                  c.setReadTimeout(30000);
+                                  if (got > 0) c.setRequestProperty("Range", "bytes=" + got + "-");
+                                  int code = c.getResponseCode();
+                                  if (code == 416 && total > 0 && got == total) {
+                                      // الجزء المحفوظ هو الملف كله أصلاً
+                                  } else if (code == 200 || code == 206) {
+                                      if (code == 206) {
+                                          String cr = c.getHeaderField("Content-Range");
+                                          long start = -1, crTotal = -1;
+                                          if (cr != null) {
+                                              try {
+                                                  String x = cr.substring(cr.indexOf(' ') + 1);
+                                                  start = Long.parseLong(x.substring(0, x.indexOf('-')));
+                                                  String tt = x.substring(x.indexOf('/') + 1);
+                                                  if (!"*".equals(tt)) crTotal = Long.parseLong(tt);
+                                              } catch (Throwable t) { /* ignore */ }
+                                          }
+                                          if (start != got) { part.delete(); throw new Exception("range"); }
+                                          if (crTotal > 0) total = crTotal;
+                                          int cl = c.getContentLength();
+                                          if (total <= 0 && cl > 0) total = got + cl;
+                                      } else {
+                                          got = 0; // السيرفر مردش بـ Range → نبدأ من الأول
+                                          int cl = c.getContentLength();
+                                          if (cl > 0) total = cl;
+                                          if (total <= 0) total = size0;
                                       }
+                                      in = c.getInputStream();
+                                      os = new FileOutputStream(part, code == 206);
+                                      byte[] b = new byte[32768];
+                                      int r, lastP = -1;
+                                      long sinceState = 0, lastStateAt = System.currentTimeMillis();
+                                      while ((r = in.read(b)) != -1) {
+                                          if (cancelDl) throw new InterruptedException();
+                                          os.write(b, 0, r);
+                                          got += r;
+                                          sinceState += r;
+                                          if (sinceState >= 1024 * 1024 || System.currentTimeMillis() - lastStateAt >= 2000) {
+                                              sinceState = 0;
+                                              lastStateAt = System.currentTimeMillis();
+                                              os.flush(); // البايتات والحالة يتسجلوا أول بأول
+                                              writeState(tg, url, total, got);
+                                          }
+                                          if (total > 0) {
+                                              final int p = (int) Math.min(100, got * 100 / total);
+                                              if (p != lastP) {
+                                                  lastP = p;
+                                                  act.runOnUiThread(new Runnable() {
+                                                      @Override
+                                                      public void run() { try { pd.setIndeterminate(false); pd.setProgress(p); } catch (Throwable t) { /* ignore */ } }
+                                                  });
+                                              }
+                                          }
+                                      }
+                                      os.flush();
+                                      os.close(); os = null;
+                                      writeState(tg, url, total, got);
+                                  } else {
+                                      throw new Exception("HTTP " + code);
                                   }
+                                  if (total > 0 && got != total) throw new Exception("size");
+                                  if (!validApk(part)) { part.delete(); throw new Exception("apk"); }
+                                  if (fin.exists()) fin.delete();
+                                  if (!part.renameTo(fin)) throw new Exception("rename");
+                                  writeState(tg, url, total > 0 ? total : got, got);
                               }
-                              os.flush();
-                              os.close(); os = null;
-                              if (len > 0 && got != len) throw new Exception("size");
-                              if (!validApk(out)) throw new Exception("apk");
                           } catch (InterruptedException ie) {
                               err = "cancel";
                           } catch (Throwable t) {
@@ -3307,16 +3554,27 @@ jobs:
                               try { if (os != null) os.close(); } catch (Throwable t) { /* ignore */ }
                               try { if (in != null) in.close(); } catch (Throwable t) { /* ignore */ }
                               try { if (c != null) c.disconnect(); } catch (Throwable t) { /* ignore */ }
+                              // الجزء المحفوظ يفضل مكانه مهما حصل (إيقاف/نت قطع) علشان الاستكمال
+                              try { writeState(tg, url, total, part.exists() ? part.length() : got); } catch (Throwable t) { /* ignore */ }
                           }
                           final String e = err;
-                          final File f = out;
+                          final File f = fin;
+                          final long gotF = part.exists() ? part.length() : got;
+                          final long totalF = total;
                           act.runOnUiThread(new Runnable() {
                               @Override
                               public void run() {
                                   try { pd.dismiss(); } catch (Throwable t) { /* ignore */ }
                                   if (e == null) { install(f); return; }
-                                  f.delete();
-                                  if ("cancel".equals(e)) return;
+                                  int pct = totalF > 0 ? (int) Math.min(100, gotF * 100 / totalF) : 0;
+                                  if ("cancel".equals(e)) {
+                                      if (gotF > 0) toast("التحميل وقف عند " + pct + "% واتحفظ — دوس «دوّر على تحديث» علشان تكمّله");
+                                      return;
+                                  }
+                                  if (gotF > 0) {
+                                      toast("التحميل وقف عند " + pct + "% واتحفظ — دوس «دوّر على تحديث» علشان تكمّله");
+                                      return;
+                                  }
                                   toast("التنزيل مكملش — هفتحلك لينك التحديث في المتصفح");
                                   openBrowser(url);
                               }
@@ -3324,8 +3582,7 @@ jobs:
                       }
                   }, "a2r-upd-dl").start();
               }
-
-              /** الملف APK سليم ولنفس التطبيق ونسخته أحدث؟ */
+          /** الملف APK سليم ولنفس التطبيق ونسخته أحدث؟ */
               private boolean validApk(File f) {
                   try {
                       if (f.length() < 100 * 1024) return false;
