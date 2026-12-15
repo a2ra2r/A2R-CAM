@@ -433,7 +433,7 @@ jobs:
               void callJs(String fn) { call(fn, null); }
 
               /** نداء دالة في الصفحة ومعاها JSON (بيتأجل لحد ما الصفحة تجهز — مهم بعد ما الكاميرا تقفل التطبيق). */
-              private void call(final String fn, final JSONObject data) {
+              void call(final String fn, final JSONObject data) {
                   String payload = data == null ? "null" : data.toString().replace("%", "\\u0025");
                   final String code = "window." + fn + "&&" + fn + "(" + payload + ")";
                   ui.post(new Runnable() {
@@ -1349,8 +1349,38 @@ jobs:
                   public void updShow() {
                       ui.post(new Runnable() {
                           @Override
-                          public void run() { if (upd != null) upd.showDialog(); }
+                          public void run() { if (upd != null) upd.showBanner(false); }
                       });
+                  }
+
+                  /** أزرار شريط التحديث الثابت في الشاشة الرئيسية (زي A2R Contacts) */
+                  @JavascriptInterface
+                  public void updBannerGo() {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() { if (upd != null) upd.bannerGo(); }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void updBannerClose() {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() { if (upd != null) upd.bannerClose(); }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void updBannerBrowser() {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() { if (upd != null) upd.bannerBrowser(); }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void updBannerCancel() {
+                      if (upd != null) upd.bannerCancel();
                   }
 
                   // ---------------- v0.47: النسخة الاحتياطية ZIP ----------------
@@ -2806,7 +2836,6 @@ jobs:
           package com.a2r.cam;
 
           import android.app.AlertDialog;
-          import android.app.ProgressDialog;
           import android.content.DialogInterface;
           import android.content.Intent;
           import android.content.SharedPreferences;
@@ -2857,7 +2886,7 @@ jobs:
               private final MainActivity act;
               private final SharedPreferences sp;
               private volatile boolean busy = false;
-              private boolean skip = false;          // «بعدين» = لحد الفتحة الجاية
+              private String skipTag = null;          // ✕ = النسخة دي بس متظهرش تاني لحد الفتحة الجاية (في الذاكرة)
               private long lastCheck = 0;
               // آخر نسخة لقيناها
               private String tag = null, apkUrl = null, pageUrl = null;
@@ -2867,6 +2896,10 @@ jobs:
               private long preSize = -1;
               private File pendingInstall = null;    // مستني إذن «تثبيت تطبيقات غير معروفة» (أندرويد 8+)
               private volatile boolean cancelDl = false;
+              // شريط التحديث الثابت (زي Contacts): حالة في الذاكرة بس، ✕ للفتحة دي
+              private String bTag = null, bUrl = null, bError = null;
+              private long bSize = -1, bGot = 0, bTotal = -1;
+              private volatile boolean bDownloading = false;
 
               Updater(MainActivity a) {
                   act = a;
@@ -3137,104 +3170,148 @@ jobs:
               }
 
               // ---------------- الفحص ----------------
-              /** manual = من زرار «دوّر على تحديث» في الإعدادات. */
-              void check(final boolean manual) {
-                  if (busy) { if (manual) toast("بيدوّر على تحديث…"); return; }
-                  if (!manual && skip) return;
-                  if (!online()) {
-                      // مفيش نت: لو في تحديث محفوظ (كامل/جزئي) نعرضه برضو
-                      new Thread(new Runnable() {
-                          @Override
-                          public void run() {
-                              final boolean saved = loadPersisted();
-                              act.runOnUiThread(new Runnable() {
-                                  @Override
-                                  public void run() {
-                                      if (act.isFinishing()) return;
-                                      if (saved) { if (manual) showDialog(); else act.callJs("A2RUpdAsk"); }
-                                      else if (manual) toast("مفيش نت — جرّب تاني لما النت يشتغل");
-                                  }
-                              });
-                          }
-                      }, "a2r-upd-off").start();
-                      return;
-                  }
-                  busy = true;
-                  lastCheck = System.currentTimeMillis();
-                  if (manual) toast("بيدوّر على تحديث…");
-                  new Thread(new Runnable() {
-                      @Override
-                      public void run() {
-                          final boolean ok = fetchLatest();
-                          boolean nw = ok && apkUrl != null && newer(tag, curName(), curCode());
-                          if (ok && !nw) cleanUpTo(tag); // النسخة المحفوظة اتثبتت/اتنسخت بنسخة أحدث
-                          if (!ok) nw = loadPersisted(); // تحديث محفوظ (كامل أو جزئي) من فتحة قبل كده
-                          final boolean nwF = nw;
-                          act.runOnUiThread(new Runnable() {
-                              @Override
-                              public void run() {
-                                  busy = false;
-                                  if (act.isFinishing()) return;
-                                  if (nwF) {
-                                      if (manual) showDialog(); else act.callJs("A2RUpdAsk"); // الصفحة بتقرر: الشاشة الرئيسية بس
-                                  } else if (manual) {
-                                      if (!ok) msg("مقدرتش أوصل لـGitHub دلوقتي. جرّب تاني بعدين.");
-                                      else msg("إنت على آخر نسخة v" + curName());
-                                  }
-                              }
-                          });
-                      }
-                  }, "a2r-upd").start();
-              }
+            // ---------------- شريط التحديث الثابت (زي A2R Contacts) ----------------
+            // الشريط في عمود الشاشة الرئيسية في الصفحة، والحالة بتتبعت لها JSON.
+            // ✕ بيخفيه للفتحة دي بس (skipTag في الذاكرة) والملف والحالة مبيتمسوش،
+            // فبيرجع الفتحة الجاية من الاسترجاع قبل فحص GitHub (حتى من غير نت).
+            private String mb(long b) {
+                return String.format(java.util.Locale.US, "%.1f ميجا", b / 1048576.0);
+            }
 
-              /** من onResume: كل ~6 ساعات وهو مفتوح + نكمل التثبيت بعد إذن «مصادر غير معروفة». */
-              void onResume() {
-                  if (pendingInstall != null) {
-                      File f = pendingInstall;
-                      if (Build.VERSION.SDK_INT < 26 || act.getPackageManager().canRequestPackageInstalls()) {
-                          pendingInstall = null;
-                          install(f);
-                      } else {
-                          pendingInstall = null;
-                          toast("لازم تسمح بتثبيت التحديث من الإعدادات علشان يتحدّث");
-                      }
-                      return;
-                  }
-                  if (lastCheck > 0 && System.currentTimeMillis() - lastCheck > EVERY) check(false);
-              }
+            private void sendBanner(final boolean goHome) {
+                if (bTag == null || bTag.equals(skipTag)) { act.call("A2RUpdBanner", null); return; }
+                try {
+                    JSONObject o = new JSONObject();
+                    String v = bTag.startsWith("v") ? bTag : "v" + bTag;
+                    o.put("v", v);
+                    o.put("home", goHome);
+                    if (bDownloading) {
+                        int pct = bTotal > 0 ? (int) Math.min(100, bGot * 100 / bTotal) : 0;
+                        o.put("downloading", true);
+                        o.put("pct", pct);
+                        o.put("size", bTotal > 0 ? mb(bGot) + " من " + mb(bTotal) : mb(bGot));
+                    } else {
+                        long[] loc = inspect(bTag, bSize, false);
+                        boolean complete = loc[2] == 1;
+                        int pct = loc[1] > 0 ? (int) Math.min(100, loc[0] * 100 / loc[1]) : 0;
+                        o.put("ready", complete);
+                        o.put("partial", !complete && loc[0] > 0);
+                        o.put("pct", pct);
+                        if (bError != null) o.put("error", bError);
+                    }
+                    act.call("A2RUpdBanner", o);
+                } catch (Throwable t) {
+                    // ignore
+                }
+            }
 
-              /** الصفحة بتناديها لما تكون على الشاشة الرئيسية (مش وسط شغل). */
-              void showDialog() {
-                  if (tag == null || apkUrl == null || act.isFinishing()) return;
-                  if (skip) return;
-                  String v = tag.startsWith("v") ? tag : "v" + tag;
-                  long[] loc = inspect(tag, apkSize);
-                  boolean complete = loc[2] == 1;
-                  int pct = loc[1] > 0 ? (int) Math.min(100, loc[0] * 100 / loc[1]) : 0;
-                  String btn = complete ? "تثبيت" : (loc[0] > 0 ? "استكمال التحميل " + pct + "%" : "حدّث");
-                  String extra = complete ? "\nالتحديث متنزّل جاهز على الموبايل."
-                          : (loc[0] > 0 ? "\nاتنزّل منه " + pct + "% قبل كده، وهيتكمل من مكان ما وقف." : "");
-                  try {
-                      new AlertDialog.Builder(act)
-                              .setTitle("في تحديث جديد " + v)
-                              .setMessage("حدّث دلوقتي؟\nشغلك وبياناتك مش هيتمسحوا.\nإنت دلوقتي على v" + curName() + extra)
-                              .setPositiveButton(btn, new DialogInterface.OnClickListener() {
-                                  @Override
-                                  public void onClick(DialogInterface d, int w) { download(); }
-                              })
-                              .setNegativeButton("بعدين", new DialogInterface.OnClickListener() {
-                                  @Override
-                                  public void onClick(DialogInterface d, int w) { skip = true; }
-                              })
-                              .setOnCancelListener(new DialogInterface.OnCancelListener() {
-                                  @Override
-                                  public void onCancel(DialogInterface d) { skip = true; }
-                              })
-                              .show();
-                  } catch (Throwable t) {
-                      // ignore
-                  }
-              }
+            private void setBanner(String tg, String url, long size, boolean goHome) {
+                bTag = tg; bUrl = url; bSize = size; bError = null;
+                sendBanner(goHome);
+            }
+
+            /** الصفحة بتناديها لما تكون على الشاشة الرئيسية ويكون في تحديث */
+            void showBanner(boolean goHome) {
+                if ((bTag != null && bTag.equals(skipTag)) || act.isFinishing()) return;
+                if (bTag == null && tag != null) { bTag = tag; bUrl = apkUrl; bSize = apkSize; }
+                sendBanner(goHome);
+            }
+
+            void bannerGo() {
+                if (bTag == null || bDownloading) return;
+                dl(bUrl, bTag, bSize);
+            }
+
+            void bannerClose() {
+                skipTag = bTag; // للفتحة دي بس — الملف والحالة مبيتمسوش
+                act.call("A2RUpdBanner", null);
+            }
+
+            void bannerBrowser() {
+                openBrowser(bUrl != null ? bUrl : (apkUrl != null ? apkUrl : WEB));
+            }
+
+            void bannerCancel() { cancelDl = true; }
+
+            // ---------------- الفحص ----------------
+            /** manual = من زرار «دوّر على تحديث» في الإعدادات. */
+            void check(final boolean manual) {
+                if (busy) { if (manual) toast("بيدوّر على تحديث…"); return; }
+                if (manual) skipTag = null; // فحص يدوي = الشريط يرجع حتى لو اتقفل بـ ✕
+                busy = true;
+                lastCheck = System.currentTimeMillis();
+                if (manual) toast("بيدوّر على تحديث…");
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        // الاسترجاع الأول: اللي نزل قبل كده يظهر في الشريط حتى لو مفيش نت
+                        final boolean saved = loadPersisted();
+                        final String sTag = saved ? tag : null;
+                        final String sUrl = saved ? apkUrl : null;
+                        final long sSize = saved ? apkSize : -1;
+                        if (saved) {
+                            act.runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() { if (!act.isFinishing()) setBanner(sTag, sUrl, sSize, manual); }
+                            });
+                        }
+                        if (!online()) {
+                            act.runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    busy = false;
+                                    if (act.isFinishing()) return;
+                                    if (!saved && manual) toast("مفيش نت — جرّب تاني لما النت يشتغل");
+                                }
+                            });
+                            return;
+                        }
+                        final boolean ok = fetchLatest();
+                        boolean nw = ok && apkUrl != null && newer(tag, curName(), curCode());
+                        if (ok && !nw) cleanUpTo(tag); // النسخة المحفوظة اتثبتت/اتنسخت بنسخة أحدث
+                        final boolean nwF = nw;
+                        final String fTag = tag, fUrl = apkUrl;
+                        final long fSize = apkSize;
+                        act.runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                busy = false;
+                                if (act.isFinishing()) return;
+                                if (nwF) {
+                                    // أحدث من المحفوظ هو اللي يتعرض، وملف القديم
+                                    // بيتمسح وقت ما تنزيل الجديد يبدأ مش قبل كده
+                                    if (saved && compare(sTag, fTag) > 0) setBanner(sTag, sUrl, sSize, manual);
+                                    else setBanner(fTag, fUrl, fSize, manual);
+                                } else if (ok) {
+                                    bTag = null;
+                                    act.call("A2RUpdBanner", null);
+                                    if (manual) msg("إنت على آخر نسخة v" + curName());
+                                } else if (saved) {
+                                    setBanner(sTag, sUrl, sSize, manual); // GitHub مش واصل: المحفوظ يفضل
+                                } else if (manual) {
+                                    msg("مقدرتش أوصل لـGitHub دلوقتي. جرّب تاني بعدين.");
+                                }
+                            }
+                        });
+                    }
+                }, "a2r-upd").start();
+            }
+
+            /** من onResume: كل ~6 ساعات وهو مفتوح + نكمل التثبيت بعد إذن «مصادر غير معروفة». */
+            void onResume() {
+                if (pendingInstall != null) {
+                    File f = pendingInstall;
+                    if (Build.VERSION.SDK_INT < 26 || act.getPackageManager().canRequestPackageInstalls()) {
+                        pendingInstall = null;
+                        install(f);
+                    } else {
+                        pendingInstall = null;
+                        toast("لازم تسمح بتثبيت التحديث من الإعدادات علشان يتحدّث");
+                    }
+                    return;
+                }
+                if (lastCheck > 0 && System.currentTimeMillis() - lastCheck > EVERY) check(false);
+            }
 
               private void msg(String m) {
                   try {
@@ -3382,7 +3459,13 @@ jobs:
                * الكامل لازم حجمه يطابق و validApk (نفس التطبيق ونسخة أحدث) يعدي.
                */
               private long[] inspect(String tg, long size0) {
-                  cleanOthers(tg);
+                  return inspect(tg, size0, true);
+              }
+
+              // clean=false وقت عرض الشريط: ملف النسخة الأقدم بيتمسح وقت ما
+              // تنزيل الأحدث يبدأ (dl بـ clean=true) مش وقت العرض
+              private long[] inspect(String tg, long size0, boolean clean) {
+                  if (clean) cleanOthers(tg);
                   long total = size0;
                   java.util.Properties pr = readState(stateFile(tg));
                   if (total <= 0 && pr != null) total = propLong(pr, "total");
@@ -3430,7 +3513,7 @@ jobs:
                           }
                       }
                       if (bestTag == null) { cleanOthers(null); return false; }
-                      long[] loc = inspect(bestTag, bestSize);
+                      long[] loc = inspect(bestTag, bestSize, false);
                       if (loc[2] != 1 && loc[0] <= 0) return false;
                       tag = bestTag;
                       apkUrl = bestUrl;
@@ -3446,23 +3529,21 @@ jobs:
 
               /** التنزيل والتثبيت (نفس الطريقة للنسخة المنشورة والتجريبية) — بيكمل من مكان ما وقف. */
               private void dl(final String url, final String tg, final long size0) {
-                  if (url == null || tg == null) return;
+                  if (url == null || tg == null || bDownloading) return;
                   long[] loc0 = inspect(tg, size0);
-                  if (loc0[2] == 1) { install(finFile(tg)); return; } // متنزّل جاهز → تثبيت على طول
+                  bTag = tg; bUrl = url; bSize = size0; bError = null;
+                  if (loc0[2] == 1) {
+                      // متنزّل جاهز (inspect فحص الحزمة/النسخة/التوقيع) → الشريط
+                      // بيقول «اتنزل» + «تثبيت» والتثبيت على طول من غير تنزيل
+                      sendBanner(false);
+                      install(finFile(tg));
+                      return;
+                  }
                   cancelDl = false;
-                  final ProgressDialog pd = new ProgressDialog(act);
-                  pd.setTitle("بينزّل التحديث " + (tg.startsWith("v") ? tg : "v" + tg));
-                  pd.setMessage("استنى لحد ما يخلص…");
-                  pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-                  pd.setIndeterminate(loc0[1] <= 0);
-                  pd.setMax(100);
-                  if (loc0[1] > 0) pd.setProgress((int) Math.min(100, loc0[0] * 100 / loc0[1]));
-                  pd.setCancelable(false);
-                  pd.setButton(DialogInterface.BUTTON_NEGATIVE, "إيقاف مؤقت", new DialogInterface.OnClickListener() {
-                      @Override
-                      public void onClick(DialogInterface d, int w) { cancelDl = true; }
-                  });
-                  try { pd.show(); } catch (Throwable t) { /* ignore */ }
+                  // التنزيل بيبان في الشريط نفسه (زي Contacts) و✕ مقفول وهو بينزل
+                  bDownloading = true;
+                  bGot = loc0[0]; bTotal = loc0[1];
+                  sendBanner(false);
                   new Thread(new Runnable() {
                       @Override
                       public void run() {
@@ -3527,9 +3608,10 @@ jobs:
                                               final int p = (int) Math.min(100, got * 100 / total);
                                               if (p != lastP) {
                                                   lastP = p;
+                                                    final long gotF2 = got, totalF2 = total;
                                                   act.runOnUiThread(new Runnable() {
                                                       @Override
-                                                      public void run() { try { pd.setIndeterminate(false); pd.setProgress(p); } catch (Throwable t) { /* ignore */ } }
+                                                      public void run() { bGot = gotF2; bTotal = totalF2; sendBanner(false); }
                                                   });
                                               }
                                           }
@@ -3564,32 +3646,72 @@ jobs:
                           act.runOnUiThread(new Runnable() {
                               @Override
                               public void run() {
-                                  try { pd.dismiss(); } catch (Throwable t) { /* ignore */ }
-                                  if (e == null) { install(f); return; }
+                                  bDownloading = false;
+                                  if (e == null) {
+                                      // كامل وجاهز: الشريط بيقول «اتنزل» + «تثبيت» ويفضل لو التثبيت ماكملش
+                                      bError = null;
+                                      sendBanner(false);
+                                      install(f);
+                                      return;
+                                  }
                                   int pct = totalF > 0 ? (int) Math.min(100, gotF * 100 / totalF) : 0;
-                                  if ("cancel".equals(e)) {
-                                      if (gotF > 0) toast("التحميل وقف عند " + pct + "% واتحفظ — دوس «دوّر على تحديث» علشان تكمّله");
-                                      return;
-                                  }
-                                  if (gotF > 0) {
-                                      toast("التحميل وقف عند " + pct + "% واتحفظ — دوس «دوّر على تحديث» علشان تكمّله");
-                                      return;
-                                  }
-                                  toast("التنزيل مكملش — هفتحلك لينك التحديث في المتصفح");
-                                  openBrowser(url);
+                                  // اللي نزل محفوظ والشريط بيقول وقف عند كام % (زي Contacts)
+                                  bError = gotF > 0
+                                          ? "التنزيل وقف عند " + pct + "% — دوس «استكمال التحميل» وهنكمّل من مكان ما وقف."
+                                          : "مش قادر ينزل التحديث، جرّب تاني.";
+                                  sendBanner(false);
                               }
                           });
                       }
                   }, "a2r-upd-dl").start();
               }
           /** الملف APK سليم ولنفس التطبيق ونسخته أحدث؟ */
+              private java.util.Set<String> certSet(PackageInfo info) {
+                  java.util.Set<String> out = new java.util.HashSet<String>();
+                  try {
+                      if (info == null) return out;
+                      java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                      android.content.pm.Signature[] sigs;
+                      if (Build.VERSION.SDK_INT >= 28) {
+                          android.content.pm.SigningInfo si = info.signingInfo;
+                          if (si == null) return out;
+                          sigs = si.hasMultipleSigners() ? si.getApkContentsSigners() : si.getSigningCertificateHistory();
+                      } else {
+                          sigs = info.signatures;
+                      }
+                      if (sigs != null) {
+                          for (android.content.pm.Signature s : sigs) {
+                              byte[] d = md.digest(s.toByteArray());
+                              StringBuilder sb = new StringBuilder();
+                              for (byte b : d) sb.append(String.format("%02x", b));
+                              out.add(sb.toString());
+                          }
+                      }
+                  } catch (Throwable t) {
+                      // ignore
+                  }
+                  return out;
+              }
+
               private boolean validApk(File f) {
                   try {
                       if (f.length() < 100 * 1024) return false;
-                      PackageInfo pi = act.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
+                      int flags = Build.VERSION.SDK_INT >= 28
+                              ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+                              : android.content.pm.PackageManager.GET_SIGNATURES;
+                      PackageInfo pi = act.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), flags);
                       if (pi == null) return false;
                       if (!act.getPackageName().equals(pi.packageName)) return false;
-                      return pi.versionCode > curCode();
+                      if (pi.versionCode <= curCode()) return false;
+                      // نفس التوقيع (زي Contacts) — لو النظام مقدرش يقراه،
+                      // أندرويد نفسه هيرفض التسطيب لو التوقيع مختلف
+                      java.util.Set<String> a = certSet(pi);
+                      java.util.Set<String> b = certSet(act.getPackageManager().getPackageInfo(act.getPackageName(), flags));
+                      if (!a.isEmpty() && !b.isEmpty()) {
+                          a.retainAll(b);
+                          if (a.isEmpty()) return false;
+                      }
+                      return true;
                   } catch (Throwable t) {
                       return false;
                   }
