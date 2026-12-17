@@ -148,6 +148,27 @@ jobs:
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
+                      <!-- فتح صورة/PDF بـ«فتح باستخدام» أو مشاركة (واتساب/ملفات) -->
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:scheme="content" />
+                          <data android:scheme="file" />
+                          <data android:mimeType="image/*" />
+                          <data android:mimeType="application/pdf" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.SEND" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="image/*" />
+                          <data android:mimeType="application/pdf" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.SEND_MULTIPLE" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="image/*" />
+                          <data android:mimeType="application/pdf" />
+                      </intent-filter>
                   </activity>
 
                   <provider
@@ -224,6 +245,7 @@ jobs:
           public class MainActivity extends Activity {
               private static final int REQ_CAM = 11;
               private static final int REQ_GAL = 12;
+              private static final int REQ_FILE = 13; // فتح ملف (صورة/PDF) من أي برنامج
               private static final int REQ_BK_SAVE = 21; // v0.47: النسخة الاحتياطية ZIP — مكان الحفظ
               private static final int REQ_BK_OPEN = 22; // v0.47: النسخة الاحتياطية ZIP — اختيار الملف للاسترجاع
               private static final int MAX_SIDE = 2400;   // أقصى ضلع لصورة الكاميرا بعد التجهيز
@@ -377,6 +399,7 @@ jobs:
                   web.loadDataWithBaseURL(BASE + "index.html", html, "text/html", "utf-8", null);
                   upd = new Updater(this);
                   if (b == null) upd.check(false); // فتحة جديدة بس (مش لما الكاميرا تقفل التطبيق ويرجع)
+                  if (b == null) handleOpenIntent(getIntent()); // اتفتح بـ«فتح باستخدام»/مشاركة
               }
 
               private WebResourceResponse file(File f, String mime) {
@@ -499,6 +522,31 @@ jobs:
               protected void onActivityResult(int req, final int res, final Intent data) {
                   super.onActivityResult(req, res, data);
                   if (req == REQ_BK_SAVE || req == REQ_BK_OPEN) { bkResult(req, res, data); return; }
+                  if (req == REQ_FILE) {
+              if (res != RESULT_OK || data == null) {
+                  JSONObject o = new JSONObject();
+                  try { o.put("ok", false); o.put("err", "cancel"); } catch (Exception e) { /* ignore */ }
+                  call("onOpenFiles", o);
+                  return;
+              }
+              ArrayList<Uri> us = new ArrayList<Uri>();
+              try {
+                  ClipData cd = data.getClipData();
+                  if (cd != null) for (int i = 0; i < cd.getItemCount(); i++) {
+                      Uri u = cd.getItemAt(i).getUri();
+                      if (u != null) us.add(u);
+                  }
+                  if (us.isEmpty() && data.getData() != null) us.add(data.getData());
+              } catch (Throwable t) { /* ignore */ }
+              if (us.isEmpty()) {
+                  JSONObject o = new JSONObject();
+                  try { o.put("ok", false); o.put("err", "cancel"); } catch (Exception e) { /* ignore */ }
+                  call("onOpenFiles", o);
+                  return;
+              }
+              importUris(us);
+              return;
+                  }
                   if (req != REQ_CAM && req != REQ_GAL) return;
                   if (res != RESULT_OK) {
                       call("onPhotoCancel", null);
@@ -824,7 +872,218 @@ jobs:
                   return best;
               }
 
+              // ---------------- تعديل الملفات (زي A2R): فتح صورة/PDF من بره + إضافة/مسح إيصال ----------------
+              private JSONObject saveBitmapItem(Bitmap b, String grp, boolean pdf) throws Exception {
+                  String name = "of_" + System.currentTimeMillis() + "_" + (int) (Math.random() * 100000) + ".jpg";
+                  File f = new File(workDir(), name);
+                  if (!Img.saveJpeg(b, f, jpegQ())) throw new Exception("save");
+                  float k = Math.min(1f, 260f / Math.max(b.getWidth(), b.getHeight()));
+                  Bitmap t = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)),
+                          Math.max(1, Math.round(b.getHeight() * k)), true);
+                  Img.saveJpeg(t, new File(workDir(), name.replace(".jpg", "_t.jpg")), 75);
+                  if (t != b) t.recycle();
+                  JSONObject o = new JSONObject();
+                  o.put("f", name);
+                  o.put("t", name.replace(".jpg", "_t.jpg"));
+                  o.put("w", b.getWidth());
+                  o.put("h", b.getHeight());
+                  o.put("pdf", pdf ? 1 : 0);
+                  o.put("grp", grp);
+                  return o;
+              }
+
+              private void pdfItems(Uri u, String grp, JSONArray items) throws Exception {
+                  if (Build.VERSION.SDK_INT < 21) throw new Exception("pdfold");
+                  // PdfRenderer بالانعكاس علشان التطبيق يفضل شغال على أندرويد 4.1 (minSdk 16)
+                  android.os.ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(u, "r");
+                  if (fd == null) throw new Exception("open");
+                  Object renderer = null;
+                  try {
+                      Class<?> rc = Class.forName("android.graphics.pdf.PdfRenderer");
+                      renderer = rc.getConstructor(android.os.ParcelFileDescriptor.class).newInstance(fd);
+                      int count = (Integer) rc.getMethod("getPageCount").invoke(renderer);
+                      Class<?> pc = Class.forName("android.graphics.pdf.PdfRenderer$Page");
+                      for (int i = 0; i < count && i < 60; i++) {
+                          Object page = rc.getMethod("openPage", int.class).invoke(renderer, i);
+                          try {
+                              int pw = (Integer) pc.getMethod("getWidth").invoke(page);
+                              int ph = (Integer) pc.getMethod("getHeight").invoke(page);
+                              float scale = Math.min(2400f / Math.max(1, Math.max(pw, ph)), 3f);
+                              int w = Math.max(1, Math.round(pw * scale));
+                              int h = Math.max(1, Math.round(ph * scale));
+                              Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                              new android.graphics.Canvas(b).drawColor(0xFFFFFFFF);
+                              pc.getMethod("render", Bitmap.class, android.graphics.Rect.class,
+                                      android.graphics.Matrix.class, int.class).invoke(page, b, null, null, 1);
+                              items.put(saveBitmapItem(b, grp, true));
+                              b.recycle();
+                          } finally {
+                              try { pc.getMethod("close").invoke(page); } catch (Throwable t) { /* ignore */ }
+                          }
+                      }
+                  } finally {
+                      try { if (renderer != null) renderer.getClass().getMethod("close").invoke(renderer); } catch (Throwable t) { /* ignore */ }
+                      try { fd.close(); } catch (Throwable t) { /* ignore */ }
+                  }
+              }
+
+              private void importUris(final ArrayList<Uri> us) {
+                  worker.execute(new Runnable() {
+                      @Override
+                      public void run() {
+                          JSONObject o = new JSONObject();
+                          JSONArray items = new JSONArray();
+                          String err = "";
+                          try {
+                              for (int i = 0; i < us.size(); i++) {
+                                  Uri u = us.get(i);
+                                  String grp = "g" + System.currentTimeMillis() + "_" + i;
+                                  String mime = null;
+                                  try { mime = getContentResolver().getType(u); } catch (Throwable t) { /* ignore */ }
+                                  boolean pdf = mime != null && mime.indexOf("pdf") >= 0;
+                                  if (!pdf && mime == null && u.toString().toLowerCase().endsWith(".pdf")) pdf = true;
+                                  try {
+                                      if (pdf) {
+                                          pdfItems(u, grp, items);
+                                      } else {
+                                          File tmp = new File(getCacheDir(), "of_tmp_" + i + ".img");
+                                          copyUri(u, tmp);
+                                          int rot = Img.exifRotation(tmp);
+                                          Bitmap b = Img.decode(tmp, maxSide(), false);
+                                          tmp.delete();
+                                          if (b == null) throw new Exception("decode");
+                                          b = Img.rotate(b, rot);
+                                          items.put(saveBitmapItem(b, grp, false));
+                                          b.recycle();
+                                      }
+                                  } catch (Throwable t) {
+                                      String m = String.valueOf(t.getMessage());
+                                      if (m != null && m.indexOf("pdfold") >= 0) err = "pdfold";
+                                      else if (err.length() == 0) err = "decode";
+                                  }
+                              }
+                              o.put("ok", items.length() > 0);
+                              o.put("items", items);
+                              if (items.length() == 0) o.put("err", err.length() > 0 ? err : "decode");
+                          } catch (Throwable t) {
+                              try { o.put("ok", false); o.put("err", "decode"); } catch (Exception e) { /* ignore */ }
+                          }
+                          call("onOpenFiles", o);
+                      }
+                  });
+              }
+
+              private void handleOpenIntent(Intent i) {
+                  if (i == null) return;
+                  String act = i.getAction();
+                  if (!Intent.ACTION_VIEW.equals(act) && !Intent.ACTION_SEND.equals(act) && !Intent.ACTION_SEND_MULTIPLE.equals(act)) return;
+                  ArrayList<Uri> us = new ArrayList<Uri>();
+                  try {
+                      if (Intent.ACTION_VIEW.equals(act) && i.getData() != null) us.add(i.getData());
+                      Object stream = i.getParcelableExtra(Intent.EXTRA_STREAM);
+                      if (stream instanceof Uri) us.add((Uri) stream);
+                      ArrayList<Uri> multi = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                      if (multi != null) for (Uri u : multi) if (u != null && !us.contains(u)) us.add(u);
+                      ClipData cd = i.getClipData();
+                      if (cd != null) for (int k = 0; k < cd.getItemCount(); k++) {
+                          Uri u = cd.getItemAt(k).getUri();
+                          if (u != null && !us.contains(u)) us.add(u);
+                      }
+                  } catch (Throwable t) { /* ignore */ }
+                  if (!us.isEmpty()) importUris(us);
+              }
+
+              @Override
+              protected void onNewIntent(Intent i) {
+                  super.onNewIntent(i);
+                  setIntent(i);
+                  handleOpenIntent(i);
+              }
               private class Bridge {
+                  /** زرار الفولدر: مختار نظام بكل برامج المتصفحات والصور والملفات (صورة أو PDF، أكتر من ملف). */
+                  @JavascriptInterface
+                  public void openFile() {
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() {
+                              try {
+                                  Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                                  i.setType("*/*");
+                                  if (Build.VERSION.SDK_INT >= 19) {
+                                      i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
+                                  }
+                                  i.addCategory(Intent.CATEGORY_OPENABLE);
+                                  if (Build.VERSION.SDK_INT >= 18) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                                  startActivityForResult(Intent.createChooser(i, "افتح ملف"), REQ_FILE);
+                              } catch (Throwable e) {
+                                  Toast.makeText(MainActivity.this, "تعذر فتح مختار الملفات", Toast.LENGTH_LONG).show();
+                                  JSONObject o = new JSONObject();
+                                  try { o.put("ok", false); o.put("err", "cancel"); } catch (Exception x) { /* ignore */ }
+                                  call("onOpenFiles", o);
+                              }
+                          }
+                      });
+                  }
+
+                  /** إضافة إيصال جوه صورة (مكان فاضي/سحب/حجم/تكبير على جنب) أو مسح خانة ٣×٥ منها. */
+                  @JavascriptInterface
+                  public void composeEdit(final String json) {
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() {
+                              JSONObject o = new JSONObject();
+                              Bitmap base = null, over = null, out = null;
+                              try {
+                                  JSONObject a = new JSONObject(json);
+                                  String mode = a.optString("mode", "place");
+                                  String bf = a.getString("base");
+                                  if (!safeName(bf)) throw new Exception("name");
+                                  base = Img.decode(new File(workDir(), bf), 8192, false);
+                                  if (base == null) throw new Exception("decode");
+                                  int bw = base.getWidth(), bh = base.getHeight();
+                                  int colW = Math.round(bw / 3f);
+                                  boolean expand = a.optBoolean("expand", false);
+                                  int W = expand ? bw + colW : bw;
+                                  out = Bitmap.createBitmap(W, bh, Bitmap.Config.ARGB_8888);
+                                  android.graphics.Canvas c = new android.graphics.Canvas(out);
+                                  c.drawColor(0xFFFFFFFF);
+                                  c.drawBitmap(base, expand ? colW : 0, 0, null);
+                                  if ("erase".equals(mode)) {
+                                      android.graphics.Paint p = new android.graphics.Paint();
+                                      p.setColor(0xFFFFFFFF);
+                                      int col = a.optInt("col", -1), row = a.optInt("row", -1);
+                                      if (col < 0 || col > 2 || row < 0 || row > 4) throw new Exception("cell");
+                                      c.drawRect(Math.round(col * bw / 3f), Math.round(row * bh / 5f),
+                                              Math.round((col + 1) * bw / 3f), Math.round((row + 1) * bh / 5f), p);
+                                  } else {
+                                      String of = a.getString("over");
+                                      if (!safeName(of)) throw new Exception("name");
+                                      over = Img.decode(new File(workDir(), of), 8192, false);
+                                      if (over == null) throw new Exception("decode");
+                                      float ow = Math.max(10f, (float) a.optDouble("w", 0.3) * bw);
+                                      float oh = ow * over.getHeight() / (float) Math.max(1, over.getWidth());
+                                      float cx = expand ? colW / 2f : (float) a.optDouble("cx", 0.5) * bw;
+                                      float cy = (float) a.optDouble("cy", 0.5) * bh;
+                                      android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+                                      c.drawBitmap(over, null, new android.graphics.RectF(cx - ow / 2f, cy - oh / 2f, cx + ow / 2f, cy + oh / 2f), p);
+                                  }
+                                  JSONObject it = saveBitmapItem(out, "", false);
+                                  o.put("ok", true);
+                                  o.put("file", it.getString("f"));
+                                  o.put("thumb", it.getString("t"));
+                                  o.put("w", out.getWidth());
+                                  o.put("h", out.getHeight());
+                              } catch (Throwable t) {
+                                  try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                              } finally {
+                                  if (base != null) base.recycle();
+                                  if (over != null) over.recycle();
+                                  if (out != null) out.recycle();
+                              }
+                              call("onEdited", o);
+                          }
+                      });
+                  }
                   @JavascriptInterface
                   public void openCamera() {
                       ui.post(new Runnable() {
