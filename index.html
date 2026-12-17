@@ -397,7 +397,7 @@ input{-webkit-user-select:text;user-select:text}
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>الباتش <small id="bInfo"></small></div>
   <div class="stage" id="bstage"><img id="bimg" alt=""><img id="tagimg" alt=""><div class="hint" id="bHintW"><span id="bHint">اسحب ورقة البيانات لمكانها</span></div></div>
   <div class="foot" id="bfoot">
-    <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">ورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
+    <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">شيل الورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
     <div class="bparts" id="bparts"></div>
     <div class="warn" id="bpend"></div>
     <div class="warn" id="bwarn"></div>
@@ -1760,7 +1760,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.1';
+  var WEB_VER = 'web 3.2';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -4099,6 +4099,22 @@ function camFillStats(rgba, w, h, q) {
     if (toastT) clearTimeout(toastT);
     toastT = setTimeout(function () { e.style.display = 'none'; }, 2600);
   }
+  // أي تنبيه بيظهر تحت (تحذير/ملحوظة قراية/إرشاد) بيختفي لوحده بعد ثواني ومبيفضلش واخد مكان على طول.
+  // بيظهر تاني من الأول لما الشاشة تتفتح تاني أو التنبيه يتجدد، فمفيش تنبيه بيضيع نهائياً.
+  var hideT = {};
+  function autoHide(id, ms) {
+    if (hideT[id]) clearTimeout(hideT[id]);
+    hideT[id] = setTimeout(function () {
+      hideT[id] = null;
+      var e = $(id); if (!e) return;
+      e.style.display = 'none';
+      // تنبيهات فوتر الباتش: المساحة اللي فضيت ترجع للصورة (من غير ما التكبير يتصفّر لو مكبّر)
+      if ((id === 'bwarn' || id === 'balert' || id === 'ocrN') && V.screen === 'batch') {
+        layoutStage('bstage', 'bfoot');
+        if (!zOn('bstage')) layoutBatch();
+      }
+    }, ms || 6000);
+  }
   function busy(t) { if (t) { $('busyT').textContent = t; $('busy').style.display = 'block'; } else $('busy').style.display = 'none'; }
   var dlgCb = null;
   function ask(msg, yes, no, cb) {
@@ -4174,7 +4190,7 @@ function camFillStats(rgba, w, h, q) {
       var hint = false;
       try { hint = isIOS() && !navigator.standalone && localStorage.getItem('a2rcamw.iosHint') !== '1' && x.persisted() !== true; } catch (e5) { hint = false; }
       try { if (hint && A && A.instState && A.instState() === 'ios') hint = false; } catch (e6) { /* كارت التثبيت ظاهر بنفس الكلام */ }
-      if (hint) h += '<div id="ioh" class="ioh">على الآيفون: ضيف الموقع للشاشة الرئيسية علشان ملفاتك ما تتمسحش<span onclick="iosHintX(event)">&#10005;</span></div>';
+      if (hint) { h += '<div id="ioh" class="ioh">على الآيفون: ضيف الموقع للشاشة الرئيسية علشان ملفاتك ما تتمسحش<span onclick="iosHintX(event)">&#10005;</span></div>'; setTimeout(function () { autoHide('ioh', 8000); }, 0); }
       e3.innerHTML = h;
     });
   }
@@ -4835,7 +4851,7 @@ function camFillStats(rgba, w, h, q) {
       var oldB = (!s.parts && s.batch && s.batch.nt) ? s.batch : null;
       if (s.parts) partsDrop(s);
       else if (s.batch && s.batch.f) archAdd(s, s.batch, 'batch', 'rep');
-      s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: !oldB, nt: oldB ? 1 : 0, o: bi.o, q: bi.q, fl: bi.fl, u: bi.u, r: bi.r, a: bi.a, c: bi.c, b: bi.b, s: bi.s };
+      s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: !oldB, nt: oldB ? 1 : 0, fx: oldB && oldB.fx ? 1 : 0, o: bi.o, q: bi.q, fl: bi.fl, u: bi.u, r: bi.r, a: bi.a, c: bi.c, b: bi.b, s: bi.s };
       s.sent = false;
       ocrReset(s);
       S.flow = null; save();
@@ -4921,6 +4937,7 @@ function camFillStats(rgba, w, h, q) {
     if (s.parts && s.batch.stale) w.push('<b style="color:#d32f2f">الصورة المجمعة مااتعملتش — دوس إرسال وهتتعمل تاني</b>');
     if (itUn(s.sys)) w.push('<b style="color:#d32f2f">صورة السيستم مش محفوظة — المساحة اتملت</b>');
     $('bwarn').innerHTML = w.join('<br>'); $('bwarn').style.display = w.length ? 'block' : 'none';
+    if (w.length) autoHide('bwarn');
     pendShow('bpend', s);
   }
   function showBatch() {
@@ -4934,14 +4951,15 @@ function camFillStats(rgba, w, h, q) {
     fldErr('fCnt', false); fldErr('fTot', false);
     ocrRender(s);
     show('batch');
-    $('bHintW').style.display = '';
+    $('bHintW').style.display = s.batch.on ? '' : 'none';
+    if (s.batch.on) autoHide('bHintW', 4000);
     V.th = tagAspect(s); V.tcr = tagContent(s);
     if (!s.batch.pos) s.batch.pos = defTagPos(s.batch, V.th);
     else s.batch.pos = fitTagPos(s.batch.pos, s.batch, V.th); // لو الاسم/الوحدة اتغيروا الورقة بيتغير طولها
     save();
     sysIcon(s);
     $('tgDef').textContent = S.tagDef === 'top' ? 'فوق' : 'تحت';
-    $('tgOn').className = s.batch.on ? 'on' : '';
+    tagBtn(s);
     renderParts(s, true); // v7.5: شريط الباتشات قبل حساب المقاسات
     layoutStage('bstage', 'bfoot');
     var im = $('bimg');
@@ -5049,6 +5067,8 @@ function camFillStats(rgba, w, h, q) {
     $('ocrN').style.display = st === 'done' && s.ocrNote ? 'block' : 'none';
     for (i = 0; i < w.length; i++) h += '<div class="al"><b>&#9888;</b> ' + esc(w[i]) + '</div>';
     $('balert').innerHTML = h; $('balert').style.display = w.length ? 'block' : 'none';
+    if (w.length) autoHide('balert');
+    if (st === 'done' && s.ocrNote) autoHide('ocrN');
     if (relayout && V.screen === 'batch') { layoutStage('bstage', 'bfoot'); layoutBatch(); }
   }
   function fldErr(id, on) { var e = $(id); e.className = 'fld' + (on ? ' err' : ''); }
@@ -5121,14 +5141,25 @@ function camFillStats(rgba, w, h, q) {
     s.batch.pos = fitTagPos({ cx: p.cx, cy: p.cy, s: ns }, s.batch, V.th);
     save(); drawTag();
   }
+  function tagBtn(s) {
+    var b = $('tgOn'); if (!b || !s || !s.batch) return;
+    b.className = s.batch.on ? 'on' : '';
+    b.textContent = s.batch.on ? 'شيل الورقة' : 'إضافة الورقة';
+  }
   function tagToggle() {
     var s = cur(); if (!s || !s.batch) return;
-    s.batch.on = !s.batch.on; $('tgOn').className = s.batch.on ? 'on' : '';
+    s.batch.on = !s.batch.on;
+    if (s.batch.on) s.batch.nt = 0; // اتضافت بإيده
+    else if (s.batch.fx) s.batch.nt = 1; // صورة ملف: رجعت زي ما كانت بالظبط من غير ورقة
+    tagBtn(s);
     save(); drawTag();
+    if (s.batch.on) { $('bHintW').style.display = ''; autoHide('bHintW', 4000); }
+    else $('bHintW').style.display = 'none';
+    toast(s.batch.on ? 'اتضافت ورقة البيانات ✓ دوس «شيل الورقة» تاني عشان تشيلها' : 'اتشالت ورقة البيانات — الصورة زي ما كانت');
   }
   function tagReset() {
     var s = cur(); if (!s || !s.batch) return;
-    s.batch.pos = defTagPos(s.batch, V.th); s.batch.on = true; $('tgOn').className = 'on';
+    s.batch.pos = defTagPos(s.batch, V.th); s.batch.on = true; s.batch.nt = 0; tagBtn(s);
     save(); drawTag();
   }
   function saveFields() {
@@ -5142,7 +5173,7 @@ function camFillStats(rgba, w, h, q) {
   // s.parts = صور الباتشات (كل واحدة بقصها وفلترها وأصلها وقرايتها). s.batch = الصورة المجمعة اللي بتتبعت.
   // s.parts بيتعمل بس لما يتضاف باتش تاني — بباتش واحد الشاشة زي ما هي بالظبط.
   function partItem(b) {
-    return { f: b.f, t: b.t, w: b.w, h: b.h, o: b.o || '', q: b.q || null, fl: b.fl || '', u: b.u || '', r: b.r || 0, a: b.a || 0, c: b.c || 0, b: b.b || 0, s: b.s || 0, w0: b.w0 || null, tm: b.tm != null ? b.tm : null, nt: b.nt ? 1 : 0 };
+    return { f: b.f, t: b.t, w: b.w, h: b.h, o: b.o || '', q: b.q || null, fl: b.fl || '', u: b.u || '', r: b.r || 0, a: b.a || 0, c: b.c || 0, b: b.b || 0, s: b.s || 0, w0: b.w0 || null, tm: b.tm != null ? b.tm : null, nt: b.nt ? 1 : 0, fx: b.fx ? 1 : 0 };
   }
   function partByF(s, f) { var i; for (i = 0; s.parts && i < s.parts.length; i++) if (s.parts[i].f === f) return s.parts[i]; return null; }
   function ocrKeep(r) {
@@ -5190,7 +5221,7 @@ function camFillStats(rgba, w, h, q) {
     var p = s.parts[0], on = s.batch ? s.batch.on : true, bnt = (s.batch && s.batch.nt) || p.nt ? 1 : 0;
     if (bnt) on = false;
     if (s.batch && s.batch.m0 && s.batch.f !== p.f && A) A.del(s.batch.f);
-    s.batch = partItem(p); s.batch.on = on; s.batch.nt = bnt; s.batch.pos = defTagPos(s.batch, tagAspect(s));
+    s.batch = partItem(p); s.batch.on = on; s.batch.nt = bnt; if (bnt) s.batch.fx = 1; s.batch.pos = defTagPos(s.batch, tagAspect(s));
     s.ocrR = p.ocr && p.ocr.st === 'done' ? p.ocr.r : null;
     s.parts = null; s.pMan = false;
     s.sent = false;
@@ -5237,7 +5268,7 @@ function camFillStats(rgba, w, h, q) {
     }
     var old = s.batch;
     if (old && old.m0 && old.f !== r.file && A) A.del(old.f);
-    s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: old ? old.on !== false : true, nt: old && old.nt ? 1 : 0, m0: 1, pa: r.pa && r.pa.length === 3 ? r.pa : null };
+    s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: old ? old.on !== false : true, nt: old && old.nt ? 1 : 0, fx: old && old.fx ? 1 : 0, m0: 1, pa: r.pa && r.pa.length === 3 ? r.pa : null };
     s.batch.pos = defTagPos(s.batch, tagAspect(s));
     save();
     if (cur() === s && (!j.quiet || V.screen === 'batch')) showBatch();
@@ -5617,6 +5648,8 @@ function camFillStats(rgba, w, h, q) {
     $('recInfo').textContent = s.files.length + ' إيصال';
     $('recSt').innerHTML = (n ? '<b>' + esc(n) + '</b><br>' : '') + (s.files.length ? (V.selRec >= 0 && s.files[V.selRec] ? 'الصورة رقم ' + (V.selRec + 1) + ' محددة — التصوير/المعرض/فتح ملف هيحط الإيصال جواها، ومن غير تحديد = صفحة جديدة' : 'دوس على أي إيصال عشان تعدّله أو تحدّده للإضافة جواه') + (s.files.length > 1 ? '، واسحبه من &#8801; (أو دوس عليه مطوّل) عشان تغيّر ترتيبه' : '') : '');
     $('recSt').className = 'recst' + (s.sent ? ' ok' : (s.wasSent ? ' wr' : ''));
+    $('recSt').style.display = '';
+    if ($('recSt').innerHTML) autoHide('recSt');
     pendShow('recPend', s);
     $('recAll').style.display = s.files.length > 1 ? '' : 'none';
     $('recSend').textContent = (s.sent || s.wasSent) ? 'إرسال PDF تاني' : 'إرسال PDF واتساب';
@@ -7006,7 +7039,7 @@ function camFillStats(rgba, w, h, q) {
     }
     if (ctx === 'batch' && s && s.kind === 'batch') {
       for (i = 0; i < g.items.length; i++) ofAppend('batch', g.items[i]);
-      if (g.pdf && s.batch) { s.batch.on = false; s.batch.nt = 1; save(); showBatch(); }
+      if (g.pdf && s.batch) { s.batch.on = false; s.batch.nt = 1; s.batch.fx = 1; save(); showBatch(); }
       ofNext(); return;
     }
     // فتح ملف على طول من غير سؤال: صورة = الباتش، PDF = ملف الإيصالات على التعديل.
@@ -7015,7 +7048,7 @@ function camFillStats(rgba, w, h, q) {
       var bs = mkSession('batch');
       S.cur = bs.id; save();
       for (i = 0; i < g.items.length; i++) ofAppend('batch', g.items[i]);
-      if (bs.batch) { bs.batch.on = false; bs.batch.nt = 1; save(); showBatch(); }
+      if (bs.batch) { bs.batch.on = false; bs.batch.nt = 1; bs.batch.fx = 1; save(); showBatch(); }
       toast('الصورة اتفتحت كباتش زي ما هي ✓ ولو عايز الورقة شغّلها من زرار «ورقة»');
       ofNext(); return;
     }
@@ -7205,7 +7238,7 @@ function camFillStats(rgba, w, h, q) {
       s.parts[e.tgt.idx] = ni; save(); partsChanged(s, '');
     } else {
       var on = s.batch ? s.batch.on : true;
-      s.batch = { f: ni.f, t: ni.t, w: ni.w, h: ni.h, pos: null, on: on, nt: ni.nt, o: '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0 };
+      s.batch = { f: ni.f, t: ni.t, w: ni.w, h: ni.h, pos: null, on: on, nt: ni.nt, fx: s.batch && s.batch.fx ? 1 : 0, o: '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0 };
       s.batch.pos = defTagPos(s.batch, tagAspect(s));
       s.sent = false; ocrReset(s); save(); showBatch(); ocrStart(s);
     }
