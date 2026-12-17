@@ -3140,6 +3140,7 @@ jobs:
           package com.a2r.cam;
 
           import android.app.AlertDialog;
+          import android.app.ProgressDialog;
           import android.content.DialogInterface;
           import android.content.Intent;
           import android.content.SharedPreferences;
@@ -3204,6 +3205,11 @@ jobs:
               private String bTag = null, bUrl = null, bError = null;
               private long bSize = -1, bGot = 0, bTotal = -1;
               private volatile boolean bDownloading = false;
+              // نافذة التحديث الواضحة (زي الأول): الشريط اللي فوق ممكن محدش ياخد باله منه،
+              // فالتنبيه بيظهر نافذة على الشاشة الرئيسية، والتحميل بيظهر نافذة بالنسبة.
+              // خيارات الشريط نفسه (تحديث/تثبيت/استكمال/إلغاء/فتح في المتصفح/✕) زي ما هي من غير تغيير.
+              private String dlgTag = null;           // النافذة اتعرضت للنسخة دي في الفتحة دي
+              private ProgressDialog dlPd = null;     // نافذة التحميل
 
               Updater(MainActivity a) {
                   act = a;
@@ -3512,6 +3518,35 @@ jobs:
             private void setBanner(String tg, String url, long size, boolean goHome) {
                 bTag = tg; bUrl = url; bSize = size; bError = null;
                 sendBanner(goHome);
+                // الصفحة بتقرر: النافذة على الشاشة الرئيسية بس (مش وسط شغل)،
+                // ولو مش عليها بتستنى لحد ما يرجع للرئيسية (A2RUpdAsk في الصفحة).
+                act.callJs("A2RUpdAsk");
+            }
+
+            /** نافذة «في تحديث جديد» زي الأول — مرة واحدة للنسخة في الفتحة، و«بعدين» بيقفل النافذة بس والشريط يفضل. */
+            private void showUpdateDialog() {
+                if (bTag == null || bDownloading || act.isFinishing()) return;
+                if (bTag.equals(skipTag) || bTag.equals(dlgTag)) return;
+                dlgTag = bTag;
+                String v = bTag.startsWith("v") ? bTag : "v" + bTag;
+                long[] loc = inspect(bTag, bSize, false);
+                int pct = loc[1] > 0 ? (int) Math.min(100, loc[0] * 100 / loc[1]) : 0;
+                String btn = loc[2] == 1 ? "تثبيت" : (loc[0] > 0 ? "استكمال التحميل " + pct + "%" : "حدّث");
+                String msg = loc[2] == 1 ? "التحديث اتنزّل وجاهز للتثبيت.\nشغلك وبياناتك مش هيتمسحوا.\nإنت دلوقتي على v" + curName()
+                        : "حدّث دلوقتي؟\nشغلك وبياناتك مش هيتمسحوا.\nإنت دلوقتي على v" + curName();
+                try {
+                    new AlertDialog.Builder(act)
+                            .setTitle("في تحديث جديد " + v)
+                            .setMessage(msg)
+                            .setPositiveButton(btn, new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(DialogInterface d, int w) { bannerGo(); }
+                            })
+                            .setNegativeButton("بعدين", null)
+                            .show();
+                } catch (Throwable t) {
+                    // الشريط لسه موجود زي ما هو
+                }
             }
 
             /** الصفحة بتناديها لما تكون على الشاشة الرئيسية ويكون في تحديث */
@@ -3519,6 +3554,7 @@ jobs:
                 if ((bTag != null && bTag.equals(skipTag)) || act.isFinishing()) return;
                 if (bTag == null && tag != null) { bTag = tag; bUrl = apkUrl; bSize = apkSize; }
                 sendBanner(goHome);
+                showUpdateDialog();
             }
 
             void bannerGo() {
@@ -3541,7 +3577,7 @@ jobs:
             /** manual = من زرار «دوّر على تحديث» في الإعدادات. */
             void check(final boolean manual) {
                 if (busy) { if (manual) toast("بيدوّر على تحديث…"); return; }
-                if (manual) skipTag = null; // فحص يدوي = الشريط يرجع حتى لو اتقفل بـ ✕
+                if (manual) { skipTag = null; dlgTag = null; } // فحص يدوي = الشريط والنافذة يرجعوا حتى لو اتقفلوا
                 busy = true;
                 lastCheck = System.currentTimeMillis();
                 if (manual) toast("بيدوّر على تحديث…");
@@ -3844,10 +3880,28 @@ jobs:
                       return;
                   }
                   cancelDl = false;
-                  // التنزيل بيبان في الشريط نفسه (زي Contacts) و✕ مقفول وهو بينزل
+                  // التنزيل بيبان في الشريط نفسه (زي Contacts) و✕ مقفول وهو بينزل،
+                  // وفوقه نافذة تحميل واضحة بالنسبة زي الأول (إلغاء منها أو من الشريط، الاتنين شغالين)
                   bDownloading = true;
                   bGot = loc0[0]; bTotal = loc0[1];
                   sendBanner(false);
+                  try {
+                      dlPd = new ProgressDialog(act);
+                      dlPd.setTitle("بينزّل التحديث " + (tg.startsWith("v") ? tg : "v" + tg));
+                      dlPd.setMessage("استنى لحد ما يخلص…");
+                      dlPd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+                      dlPd.setIndeterminate(bTotal <= 0);
+                      dlPd.setMax(100);
+                      if (bTotal > 0) dlPd.setProgress((int) Math.min(100, bGot * 100 / bTotal));
+                      dlPd.setCancelable(false);
+                      dlPd.setButton(DialogInterface.BUTTON_NEGATIVE, "إلغاء", new DialogInterface.OnClickListener() {
+                          @Override
+                          public void onClick(DialogInterface d, int w) { cancelDl = true; }
+                      });
+                      dlPd.show();
+                  } catch (Throwable t) {
+                      dlPd = null;
+                  }
                   new Thread(new Runnable() {
                       @Override
                       public void run() {
@@ -3915,7 +3969,15 @@ jobs:
                                                     final long gotF2 = got, totalF2 = total;
                                                   act.runOnUiThread(new Runnable() {
                                                       @Override
-                                                      public void run() { bGot = gotF2; bTotal = totalF2; sendBanner(false); }
+                                                      public void run() {
+                                                          bGot = gotF2; bTotal = totalF2; sendBanner(false);
+                                                          try {
+                                                              if (dlPd != null) {
+                                                                  dlPd.setIndeterminate(false);
+                                                                  dlPd.setProgress((int) Math.min(100, gotF2 * 100 / totalF2));
+                                                              }
+                                                          } catch (Throwable t) { /* ignore */ }
+                                                      }
                                                   });
                                               }
                                           }
@@ -3951,6 +4013,8 @@ jobs:
                               @Override
                               public void run() {
                                   bDownloading = false;
+                                  try { if (dlPd != null) dlPd.dismiss(); } catch (Throwable t) { /* ignore */ }
+                                  dlPd = null;
                                   if (e == null) {
                                       // كامل وجاهز: الشريط بيقول «اتنزل» + «تثبيت» ويفضل لو التثبيت ماكملش
                                       bError = null;
