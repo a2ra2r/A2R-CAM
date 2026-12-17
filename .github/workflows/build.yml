@@ -544,7 +544,7 @@ jobs:
                   call("onOpenFiles", o);
                   return;
               }
-              importUris(us);
+              importUris(us, false);
               return;
                   }
                   if (req != REQ_CAM && req != REQ_GAL) return;
@@ -927,7 +927,8 @@ jobs:
                   }
               }
 
-              private void importUris(final ArrayList<Uri> us) {
+              private void importUris(final ArrayList<Uri> us, final boolean ext) {
+                  if (ext) call("onOpenBusy", null); // ملف من بره: «بيفتح الملف» لحد ما يظهر على طول، مش واجهة البداية
                   worker.execute(new Runnable() {
                       @Override
                       public void run() {
@@ -964,6 +965,7 @@ jobs:
                               }
                               o.put("ok", items.length() > 0);
                               o.put("items", items);
+                              o.put("ext", ext ? 1 : 0);
                               if (items.length() == 0) o.put("err", err.length() > 0 ? err : "decode");
                           } catch (Throwable t) {
                               try { o.put("ok", false); o.put("err", "decode"); } catch (Exception e) { /* ignore */ }
@@ -990,7 +992,7 @@ jobs:
                           if (u != null && !us.contains(u)) us.add(u);
                       }
                   } catch (Throwable t) { /* ignore */ }
-                  if (!us.isEmpty()) importUris(us);
+                  if (!us.isEmpty()) importUris(us, true);
               }
 
               @Override
@@ -1366,11 +1368,14 @@ jobs:
                                       imgs[i] = new File(workDir(), n);
                                       if (!imgs[i].exists()) throw new Exception("missing " + (i + 1));
                                   }
+                                  boolean[] nt = new boolean[imgs.length];
+                                  JSONArray nta = a.optJSONArray("nt");
+                                  if (nta != null) for (int i = 0; i < imgs.length && i < nta.length(); i++) nt[i] = nta.optInt(i, 0) != 0;
                                   String outName = a.getString("outName").replaceAll("[\\\\/:*?\"<>|]", " ").trim();
                                   File dir = new File(saveDir(), "pdfs/" + System.currentTimeMillis());
                                   dir.mkdirs();
                                   File out = new File(dir, outName);
-                                  if (!Pdf.build(imgs, out, a.getString("name"), a.getString("unit"), a.getString("date")))
+                                  if (!Pdf.build(imgs, out, a.getString("name"), a.getString("unit"), a.getString("date"), nt))
                                       throw new Exception("pdf");
                                   scan(out);
                                   o.put("ok", true);
@@ -1380,6 +1385,46 @@ jobs:
                                   try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
                               }
                               call("onPdf", o);
+                          }
+                      });
+                  }
+
+                  /** «مشاركة صور»: صفحة الملف الجاهز زي ما هي بالظبط، والصفحة الجديدة بس هي اللي تاخد الورقة. */
+                  @JavascriptInterface
+                  public void composeReceipts(final String json) {
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() {
+                              JSONObject o = new JSONObject();
+                              try {
+                                  JSONObject a = new JSONObject(json);
+                                  JSONArray fs = a.getJSONArray("files");
+                                  JSONArray nta = a.optJSONArray("nt");
+                                  String base = a.optString("base", "receipts").replaceAll("[\\\\/:*?\"<>|]", " ").trim();
+                                  if (base.length() == 0) base = "receipts";
+                                  File dir = new File(saveDir(), "imgs/" + System.currentTimeMillis());
+                                  dir.mkdirs();
+                                  JSONArray paths = new JSONArray();
+                                  for (int i = 0; i < fs.length(); i++) {
+                                      String n = fs.getString(i);
+                                      if (!safeName(n)) throw new Exception("name");
+                                      File src = new File(workDir(), n);
+                                      if (!src.exists()) throw new Exception("missing " + (i + 1));
+                                      File out = new File(dir, base + "_" + (i + 1) + ".jpg");
+                                      boolean noTag = nta != null && i < nta.length() && nta.optInt(i, 0) != 0;
+                                      boolean ok = noTag ? copyFile(src, out)
+                                              : Img.receiptPage(src, out, a.getString("name"), a.getString("unit"),
+                                                      a.getString("date"), (i + 1) + " / " + fs.length(), jpegQ());
+                                      if (!ok) throw new Exception("img " + (i + 1));
+                                      scan(out);
+                                      paths.put(out.getAbsolutePath());
+                                  }
+                                  o.put("ok", true);
+                                  o.put("paths", paths);
+                              } catch (Throwable t) {
+                                  try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                              }
+                              call("onReceiptImgs", o);
                           }
                       });
                   }
@@ -5019,7 +5064,7 @@ jobs:
 
               private static String f(float v) { return String.format(Locale.US, "%.2f", v); }
 
-              static boolean build(File[] imgs, File out, String name, String unit, String date) {
+              static boolean build(File[] imgs, File out, String name, String unit, String date, boolean[] nt) {
                   FileOutputStream fo = null;
                   try {
                       File tmp = new File(out.getAbsolutePath() + ".tmp");
@@ -5053,8 +5098,11 @@ jobs:
                           while ((r = in.read(buf)) > 0) w.b(buf, r);
                           in.close();
                           w.s("\nendstream\nendobj\n");
-                          // الورقة (بعرض مناسب للطباعة)
-                          Bitmap t = Img.tagAtWidth(1400f * 0.96f, name, unit, date, false, (i + 1) + " / " + n);
+                          // الورقة (بعرض مناسب للطباعة) — صفحة ملف جاهز (nt) زي ما هي بالظبط من غير أي إضافة،
+                          // والإضافة على الصفحة الجديدة بس
+                          boolean noTag = nt != null && i < nt.length && nt[i];
+                          Bitmap t = noTag ? Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+                                  : Img.tagAtWidth(1400f * 0.96f, name, unit, date, false, (i + 1) + " / " + n);
                           ByteArrayOutputStream bo = new ByteArrayOutputStream();
                           Bitmap flat = Bitmap.createBitmap(t.getWidth(), t.getHeight(), Bitmap.Config.ARGB_8888);
                           android.graphics.Canvas c = new android.graphics.Canvas(flat);
@@ -5072,9 +5120,9 @@ jobs:
                           float imgH = pageW * sz[1] / (float) sz[0];
                           float tW = pageW * 0.96f, tH = tW * th / (float) tw;
                           float band = tH + pad * 2;
-                          float pageH = band + imgH + 1;
-                          String cs = "q " + f(pageW) + " 0 0 " + f(imgH) + " 0 0 cm /Im0 Do Q\n"
-                                  + "q " + f(tW) + " 0 0 " + f(tH) + " " + f((pageW - tW) / 2) + " " + f(imgH + 1 + pad) + " cm /Tg0 Do Q";
+                          float pageH = noTag ? imgH : band + imgH + 1;
+                          String cs = "q " + f(pageW) + " 0 0 " + f(imgH) + " 0 0 cm /Im0 Do Q"
+                                  + (noTag ? "" : "\nq " + f(tW) + " 0 0 " + f(tH) + " " + f((pageW - tW) / 2) + " " + f(imgH + 1 + pad) + " cm /Tg0 Do Q");
                           offs.set(ct, w.n);
                           w.s(ct + " 0 obj\n<< /Length " + cs.length() + " >>\nstream\n" + cs + "\nendstream\nendobj\n");
                           offs.set(pg, w.n);
