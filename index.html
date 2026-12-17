@@ -465,7 +465,7 @@ input{-webkit-user-select:text;user-select:text}
   <div class="foot" id="pfoot">
     <div class="pvinfo" id="pvInfo"></div>
     <div class="trow"><div><button class="btn out sm" id="pvPrev" onclick="pvGo(-1)">&#8594; اللي قبله</button></div><div><button class="btn out sm" id="pvNext" onclick="pvGo(1)">اللي بعده &#8592;</button></div></div>
-    <div class="trow"><div><button class="btn alt sm" onclick="pvEdit()">تعديل</button></div><div><button class="btn out sm" onclick="edAddInside('rec',V.pg)">إضافة إيصال جواها</button></div><div><button class="btn out sm" id="pvTagB" onclick="pvTag()">إضافة الورقة</button></div><div><button class="btn sm" onclick="showReceipts()">رجوع</button></div></div>
+    <div class="trow"><div><button class="btn alt sm" onclick="pvMenu()">خيارات الصفحة</button></div><div><button class="btn sm" onclick="showReceipts()">رجوع</button></div></div>
     <div class="trow"><div><button class="btn out" onclick="shareImgs()">مشاركة صور</button></div><div><button class="btn grn" onclick="pvSendPdf()">مشاركة PDF</button></div></div>
   </div>
 </div>
@@ -1760,7 +1760,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.2';
+  var WEB_VER = 'web 3.3';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -5667,12 +5667,14 @@ function camFillStats(rgba, w, h, q) {
     });
   }
   // قايمة الإيصال الواحد
-  function pageMenu(i) {
-    if (V.rdEnd && now() - V.rdEnd < 500) return; // ضغطة بعد السحب
+  function pageMenu(i, inside) {
+    if (!inside && V.rdEnd && now() - V.rdEnd < 500) return; // ضغطة بعد السحب
     var s = cur(); if (!s || !s.files[i]) return;
     V.pg = i;
     var n = s.files.length, h = '<div class="hd"></div><div class="tt">إيصال رقم ' + (i + 1) + ' من ' + n + '</div>';
-    h += '<div class="o" onclick="pgDo(\'view\')">معاينة</div>';
+    // نفس خيارات كارت الصفحة بره بتظهر جوه المعاينة كمان (من غير «معاينة» لأن الصفحة مفتوحة أصلاً)،
+    // والورقة اختيار واحد بس في الخيارات دي — مفيش زرار ورقة تاني لوحده في المعاينة.
+    if (!inside) h += '<div class="o" onclick="pgDo(\'view\')">معاينة</div>';
     h += '<div class="o" onclick="pgDo(\'sel\')">' + (V.selRec === i ? 'شيل التحديد من الصورة دي' : 'حدّد الصورة دي (الإضافة الجاية جواها)') + '</div>';
     h += '<div class="o" onclick="pgDo(\'inside\')">إضافة إيصال جوه الصورة دي</div>';
     h += '<div class="o" onclick="pgDo(\'erase\')">مسح إيصال من الصورة دي (٣×٥)</div>';
@@ -5694,7 +5696,7 @@ function camFillStats(rgba, w, h, q) {
     pgClose();
     if (!s || !s.files[i]) return;
     if (w === 'view') { pageView(i); return; }
-    if (w === 'sel') { V.selRec = V.selRec === i ? -1 : i; showReceipts(); toast(V.selRec >= 0 ? 'اتحددت الصورة رقم ' + (i + 1) + ' — الإضافة الجاية هتتحط جواها' : 'اتشال التحديد — الإضافة الجاية صفحة جديدة'); return; }
+    if (w === 'sel') { V.selRec = V.selRec === i ? -1 : i; if (V.screen !== 'pview') showReceipts(); toast(V.selRec >= 0 ? 'اتحددت الصورة رقم ' + (i + 1) + ' — الإضافة الجاية هتتحط جواها' : 'اتشال التحديد — الإضافة الجاية صفحة جديدة'); return; }
     if (w === 'inside') { V.selRec = i; edAddInside('rec', i); return; }
     if (w === 'erase') { edEraseStart('rec', i); return; }
     if (w === 'tag') { recTag(i); return; }
@@ -5705,7 +5707,8 @@ function camFillStats(rgba, w, h, q) {
     if (w === 'up' || w === 'down') {
       var j = w === 'up' ? i - 1 : i + 1;
       t = s.files[i]; s.files[i] = s.files[j]; s.files[j] = t;
-      markChanged(s); save(); showReceipts();
+      markChanged(s); save();
+      if (V.screen === 'pview') pageView(j); else showReceipts();
       toast('اتنقل لرقم ' + (j + 1));
       return;
     }
@@ -5735,7 +5738,6 @@ function camFillStats(rgba, w, h, q) {
     var it = s.files[i], n = s.files.length;
     $('pvTitle').textContent = 'معاينة الملف — ' + (i + 1) + ' / ' + n + (it.fl ? ' — ' + fShort(it.fl, it.u) : '');
     $('pvPrev').disabled = i <= 0; $('pvNext').disabled = i >= n - 1;
-    $('pvTagB').textContent = it.nt ? 'إضافة الورقة' : 'شيل الورقة';
     show('pview');
     pdfInfo(s);
     layoutStage('pstage', 'pfoot');
@@ -5767,7 +5769,7 @@ function camFillStats(rgba, w, h, q) {
   }
   function pdfView() { var s = cur(); if (!s || !s.files.length) { toast('صوّر إيصال الأول'); return; } V.pdfCompact = false; pageView(0); }
   function pvGo(d) { var s = cur(); if (!s) return; var j = V.pg + d; if (j >= 0 && j < s.files.length) pageView(j); }
-  function pvEdit() { startEdit(V.pg, false); }
+  function pvMenu() { pageMenu(V.pg, true); }
   // فلتر واحد على كل الإيصالات (زي A2R: القص والتدوير بتوع كل صفحة بيفضلوا)
   function applyAll() {
     var s = cur(); if (!s || s.files.length < 2) return;
@@ -7321,7 +7323,6 @@ function camFillStats(rgba, w, h, q) {
     toast(it.nt ? 'اتشالت ورقة البيانات من الصورة رقم ' + (i + 1) + ' — الصورة زي ما هي' : 'اتضافت ورقة البيانات على الصورة رقم ' + (i + 1) + ' ✓');
     if (V.screen === 'pview') pageView(i); else showReceipts();
   }
-  function pvTag() { recTag(V.pg); }
   function batchAddInside() { var s = cur(); if (!s || !s.batch) return; if (s.parts) { toast('دوس على الباتش نفسه من الشريط اللي تحت واختار «إضافة إيصال جواه»'); return; } edAddInside('batch', -1); }
   function batchErase() { var s = cur(); if (!s || !s.batch) return; if (s.parts) { toast('دوس على الباتش نفسه من الشريط اللي تحت واختار «مسح إيصال منه»'); return; } edEraseStart('batch', -1); }
   window.onBackKey = function () {
@@ -7424,14 +7425,14 @@ function camFillStats(rgba, w, h, q) {
     setFull: setFull, redetect: redetect, retake: retake, toResult: toResult, pickFilter: pickFilter, backToCrop: backToCrop, confirmShot: confirmShot,
     tagSize: tagSize, tagToggle: tagToggle, tagReset: tagReset, saveFields: saveFields, retakeBatch: retakeBatch, sendBatch: sendBatch,
     shoot: shoot, pickGallery: pickGallery, delRec: delRec, sendPdf: sendPdf, pageMenu: pageMenu, pgDo: pgDo, pgClose: pgClose,
-    pvGo: pvGo, pvEdit: pvEdit, pdfView: pdfView, pdfSmall: pdfSmall, pdfOrig: pdfOrig, pvSendPdf: pvSendPdf, shareImgs: shareImgs, applyAll: applyAll, allPick: allPick, rotPrev: rotPrev, showReceipts: showReceipts, setTheme: setTheme, setMode: setMode, sysTap: sysTap, sysRetake: sysRetake, sysDelete: sysDelete, showBatch: showBatch,
+    pvGo: pvGo, pvMenu: pvMenu, pdfView: pdfView, pdfSmall: pdfSmall, pdfOrig: pdfOrig, pvSendPdf: pvSendPdf, shareImgs: shareImgs, applyAll: applyAll, allPick: allPick, rotPrev: rotPrev, showReceipts: showReceipts, setTheme: setTheme, setMode: setMode, sysTap: sysTap, sysRetake: sysRetake, sysDelete: sysDelete, showBatch: showBatch,
     chooseSource: chooseSource, sheetPick: sheetPick, sheetCancel: sheetCancel, openMenu: openMenu, closeMenu: closeMenu, changeAccount: changeAccount, setupBack: setupBack,
     openSettings: openSettings, openLog: openLogFrom, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ,
     setTrim: setTrim, adjToggle: adjToggle, adjZero: adjZero, adjReset: adjReset, adjTxt: adjTxt, openArch: openArch, archView: archView, archRestore: archRestore,
     archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
     wAdjOpen: wAdjOpen, wpOk: wpOk, wpTab: wpTab, wpTgt: wpTgt, wpPick: wpPick, wpRot: wpRot, wpAng0: wpAng0, wpCropBack: wpCropBack,
     wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpTrim: wpTrim, appUpdCheck: appUpdCheck,
-    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, scanOpenFile: scanOpenFile, pvTag: pvTag, batchAddInside: batchAddInside, batchErase: batchErase };
+    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;
   for (k in G) if (G.hasOwnProperty(k)) window[k] = G[k];
