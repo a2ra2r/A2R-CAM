@@ -1600,7 +1600,7 @@ input{-webkit-user-select:text;user-select:text}
       } catch (e) { freeImg(u); cb(null); }
     });
   }
-  function buildPdf(names, name, unit, date, cb, compact) {
+  function buildPdf(names, name, unit, date, cb, compact, nt) {
     var n = names.length, parts = [], pos = 0, offs = [0], total = 2 + 4 * n, i;
     for (i = 0; i <= total; i++) offs.push(0);
     function s(t) { var b = latin1(t); parts.push(b); pos += b.length; }
@@ -1632,7 +1632,8 @@ input{-webkit-user-select:text;user-select:text}
           ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + ab.byteLength + ' >>\nstream\n');
         b(new Uint8Array(ab));
         s('\nendstream\nendobj\n');
-        var t = tagAtWidth(1400 * 0.96, name, unit, date, false, (k + 1) + ' / ' + n);
+        var noTag = !!(nt && nt[k]); // صفحة من ملف جاهز: زي ما هي، من غير ورقة زيادة (الإضافة على الجديدة بس)
+        var t = noTag ? canvas(2, 2) : tagAtWidth(1400 * 0.96, name, unit, date, false, (k + 1) + ' / ' + n);
         var flat = canvas(t.width, t.height), fg = flat.getContext('2d');
         fg.fillStyle = '#fff'; fg.fillRect(0, 0, t.width, t.height); fg.drawImage(t, 0, 0);
         toJpeg(flat, 95, function (tb) {
@@ -1645,9 +1646,9 @@ input{-webkit-user-select:text;user-select:text}
               ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + tab.byteLength + ' >>\nstream\n');
             b(new Uint8Array(tab));
             s('\nendstream\nendobj\n');
-            var imgH = pageW * sz[1] / sz[0], tW = pageW * 0.96, tH = tW * th / tw, band = tH + padP * 2, pageH = band + imgH + 1;
-            var cs = 'q ' + f2(pageW) + ' 0 0 ' + f2(imgH) + ' 0 0 cm /Im0 Do Q\n' +
-              'q ' + f2(tW) + ' 0 0 ' + f2(tH) + ' ' + f2((pageW - tW) / 2) + ' ' + f2(imgH + 1 + padP) + ' cm /Tg0 Do Q';
+            var imgH = pageW * sz[1] / sz[0], tW = pageW * 0.96, tH = tW * th / tw, band = tH + padP * 2, pageH = noTag ? imgH : band + imgH + 1;
+            var cs = 'q ' + f2(pageW) + ' 0 0 ' + f2(imgH) + ' 0 0 cm /Im0 Do Q' + (noTag ? '' : '\n' +
+              'q ' + f2(tW) + ' 0 0 ' + f2(tH) + ' ' + f2((pageW - tW) / 2) + ' ' + f2(imgH + 1 + padP) + ' cm /Tg0 Do Q');
             offs[ct] = pos;
             s(ct + ' 0 obj\n<< /Length ' + cs.length + ' >>\nstream\n' + cs + '\nendstream\nendobj\n');
             offs[pg] = pos;
@@ -1758,7 +1759,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 2.9';
+  var WEB_VER = 'web 3.0';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -1791,26 +1792,67 @@ input{-webkit-user-select:text;user-select:text}
       } catch (e) { freeImg(u); cb(null); }
     });
   }
-  // PDF في المتصفح: الصفحات اللي جواها صور JPEG جاهزة (أغلب ملفات الإيصالات الممسوحة) بتتاخد زي ما هي
+  // PDF في المتصفح: الصفحات اللي جواها صور JPEG جاهزة (أغلب ملفات الإيصالات الممسوحة) بتتاخد زي ما هي.
+  // شريط العنوان (الاسم/الوحدة/التاريخ/رقم الصفحة) صورة JPEG لوحده جوه الـPDF: بيتركّب فوق صفحته زي ما هو
+  // في الملف بالظبط، ومبيظهرش أبداً كصفحة أو صورة لوحده في العرض.
+  function pdfStripPage(strip, page, cb) {
+    loadImg(page.b, function (im, u) {
+      if (!im || !im.naturalWidth) { freeImg(u); cb(null); return; }
+      loadImg(strip.b, function (tm, tu) {
+        if (!tm || !tm.naturalWidth) { freeImg(u); freeImg(tu); imgFileItem(page.b, cb); return; }
+        try {
+          var iw = im.naturalWidth, ih = im.naturalHeight, pad = iw * 0.02;
+          var tw = iw * 0.96, th = tw * tm.naturalHeight / Math.max(1, tm.naturalWidth);
+          var band = Math.ceil(th + pad * 2 + iw / 595);
+          var ms = maxSide(), k = Math.min(1, ms / Math.max(iw, ih + band));
+          var c = canvas(Math.max(1, Math.round(iw * k)), Math.max(1, Math.round((ih + band) * k))), g = c.getContext('2d');
+          g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+          g.drawImage(tm, (iw - tw) / 2 * k, pad * k, tw * k, th * k);
+          g.drawImage(im, 0, band * k, iw * k, ih * k);
+          freeImg(u); freeImg(tu);
+          saveItem(c, cb);
+        } catch (e) { freeImg(u); freeImg(tu); imgFileItem(page.b, cb); }
+      });
+    });
+  }
   function pdfFileItems(file, grp, cb) {
     readAB(file, function (ab) {
       if (!ab) { cb([]); return; }
-      var u8 = new Uint8Array(ab), pages = [], i = 0;
-      while (i < u8.length - 4 && pages.length < 60) {
+      var u8 = new Uint8Array(ab), raw = [], i = 0;
+      while (i < u8.length - 4 && raw.length < 140) {
         if (u8[i] === 0xFF && u8[i + 1] === 0xD8 && u8[i + 2] === 0xFF) {
           var j = i + 2, end = -1;
           while (j < u8.length - 1) { if (u8[j] === 0xFF && u8[j + 1] === 0xD9) { end = j + 2; break; } j++; }
-          if (end > i + 4000) { pages.push(mkBlob([u8.subarray(i, end)], 'image/jpeg')); i = end; continue; }
+          if (end > i + 4000) {
+            var sz = jpegSize(ab.slice(i, end));
+            if (sz[0] >= 200 && sz[1] >= 40) raw.push({ b: mkBlob([u8.subarray(i, end)], 'image/jpeg'), w: sz[0], h: sz[1] });
+            i = end; continue;
+          }
         }
         i++;
       }
+      // الشريط عريض وقصير (نسبة عرض لطول كبيرة) — صفحة الإيصالات نفسها مش كده
+      function isStrip(r) { return r.w >= 600 && r.w / Math.max(1, r.h) >= 5; }
+      var pages = [], pend = null, stripFirst = raw.length > 1 && isStrip(raw[0]);
+      for (i = 0; i < raw.length && pages.length < 60; i++) {
+        if (isStrip(raw[i])) {
+          if (stripFirst) { if (pend) pages.push({ strip: null, page: pend }); pend = raw[i]; }
+          else if (pages.length && !pages[pages.length - 1].strip) pages[pages.length - 1].strip = raw[i];
+          else pend = raw[i];
+        } else if (stripFirst) { pages.push({ strip: pend, page: raw[i] }); pend = null; }
+        else pages.push({ strip: null, page: raw[i] });
+      }
+      if (pend && pages.length < 60) pages.push({ strip: null, page: pend }); // شريط من غير صفحة: ميتمسحش، يفضل زي ما هو
       var out = [], k = 0;
       (function one() {
         if (k >= pages.length) { cb(out); return; }
-        imgFileItem(pages[k], function (it) {
-          if (it && it.w >= 200 && it.h >= 200) { it.pdf = 1; it.grp = grp; out.push(it); }
-          k++; one();
-        });
+        var pg = pages[k]; k++;
+        var done = function (it) {
+          if (it && it.w >= 200 && it.h >= 40) { it.pdf = 1; it.grp = grp; out.push(it); }
+          one();
+        };
+        if (pg.strip) pdfStripPage(pg.strip, pg.page, done);
+        else imgFileItem(pg.page.b, done);
       })();
     });
   }
@@ -2091,7 +2133,7 @@ input{-webkit-user-select:text;user-select:text}
             addOut(p, pb, on);
             call('onPdf', { ok: true, path: p, size: pb.size, compact: !!a.compact });
             next();
-          }, !!a.compact);
+          }, !!a.compact, a.nt || null);
         } catch (e) { call('onPdf', { ok: false, err: String(e) }); next(); }
       });
     },
@@ -2104,6 +2146,11 @@ input{-webkit-user-select:text;user-select:text}
           if (k >= n) { call('onReceiptImgs', { ok: true, paths: paths }); next(); return; }
           var m = mem[a.files[k]];
           if (!m) { call('onReceiptImgs', { ok: false, err: 'missing ' + (k + 1) }); next(); return; }
+          if (a.nt && a.nt[k]) { // صفحة ملف جاهز: الصورة زي ما هي من غير إضافة
+            var on0 = base + '_' + (k + 1) + '.jpg';
+            addOut(dir + on0, m.b, on0); paths.push(dir + on0);
+            k++; one(); return;
+          }
           receiptPage(m.b, a.name, a.unit, a.date, (k + 1) + ' / ' + n, function (jb) {
             if (!jb) { call('onReceiptImgs', { ok: false, err: 'img ' + (k + 1) }); next(); return; }
             var on = base + '_' + (k + 1) + '.jpg';
@@ -4788,6 +4835,7 @@ function camFillStats(rgba, w, h, q) {
       var ed = S.flow && S.flow.edit >= 0 && S.flow.edit < s.files.length ? S.flow.edit : -1;
       if (ed >= 0) {
         var old = s.files[ed], reEdit = !!(S.flow && S.flow.src);
+        if (reEdit && old && old.nt) it.nt = 1; // تعديل نفس صفحة الملف: تفضل زي ما هي من غير ورقة زيادة
         s.files[ed] = it;
         // تعديل من الأصل: القديمة بتتمسح (الأصل اتنسخ للجديدة). تصوير/صورة بدله: القديمة بتروح الأرشيف
         if (old && old.f) { if (reEdit) { if (A) A.del(old.f); } else archAdd(s, old, 'r', 'rep'); }
@@ -5126,9 +5174,9 @@ function camFillStats(rgba, w, h, q) {
   }
   // باتش واحد بس فاضل → الشاشة ترجع زي الأول بالظبط
   function partsToOne(s) {
-    var p = s.parts[0], on = s.batch ? s.batch.on : true;
+    var p = s.parts[0], on = s.batch ? s.batch.on : true, bnt = s.batch && s.batch.nt ? 1 : 0;
     if (s.batch && s.batch.m0 && s.batch.f !== p.f && A) A.del(s.batch.f);
-    s.batch = partItem(p); s.batch.on = on; s.batch.pos = defTagPos(s.batch, tagAspect(s));
+    s.batch = partItem(p); s.batch.on = on; s.batch.nt = bnt; s.batch.pos = defTagPos(s.batch, tagAspect(s));
     s.ocrR = p.ocr && p.ocr.st === 'done' ? p.ocr.r : null;
     s.parts = null; s.pMan = false;
     s.sent = false;
@@ -5175,7 +5223,7 @@ function camFillStats(rgba, w, h, q) {
     }
     var old = s.batch;
     if (old && old.m0 && old.f !== r.file && A) A.del(old.f);
-    s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: old ? old.on !== false : true, m0: 1, pa: r.pa && r.pa.length === 3 ? r.pa : null };
+    s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: old ? old.on !== false : true, nt: old && old.nt ? 1 : 0, m0: 1, pa: r.pa && r.pa.length === 3 ? r.pa : null };
     s.batch.pos = defTagPos(s.batch, tagAspect(s));
     save();
     if (cur() === s && (!j.quiet || V.screen === 'batch')) showBatch();
@@ -5442,7 +5490,7 @@ function camFillStats(rgba, w, h, q) {
         pa: s.batch.m0 && s.batch.pa ? s.batch.pa : null }));
     };
     var go2 = function () {
-      if (!s.batch.on) ask('ورقة البيانات مقفولة — الباتش هيتبعت من غيرها. تكمل؟', 'كمّل', 'رجوع', function (y) { if (y) go(); });
+      if (!s.batch.on && !s.batch.nt) ask('ورقة البيانات مقفولة — الباتش هيتبعت من غيرها. تكمل؟', 'كمّل', 'رجوع', function (y) { if (y) go(); });
       else if (!s.sent && sentToday('batch')) ask('اتبعت باتش النهارده قبل كده. تبعت تاني؟', 'ابعت برضه', 'رجوع', function (y) { if (y) go(); });
       else go();
     };
@@ -5643,12 +5691,13 @@ function camFillStats(rgba, w, h, q) {
     layoutStage('pstage', 'pfoot');
     var im = $('pimg'), tg = $('ptag'), pg = $('ppage'), st = $('pstage'), tok = V.pvTok = (V.pvTok || 0) + 1;
     pg.style.visibility = 'hidden';
+    tg.style.display = it.nt ? 'none' : ''; // صفحة من ملف جاهز: تظهر زي ما هي بالظبط، من غير ورقة فوقها
     function lay() {
       if (tok !== V.pvTok) return;
-      if (!im.complete || !im.naturalWidth || !tg.complete || !tg.naturalWidth) return;
-      var w0 = it.w || im.naturalWidth, h0 = it.h || im.naturalHeight, tw = tg.naturalWidth, th = tg.naturalHeight;
+      if (!im.complete || !im.naturalWidth || (!it.nt && (!tg.complete || !tg.naturalWidth))) return;
+      var w0 = it.w || im.naturalWidth, h0 = it.h || im.naturalHeight, tw = tg.naturalWidth || 1, th = tg.naturalHeight || 1;
       // نفس حسابات Pdf.java/buildPdf: عرض الصفحة 595، الورقة 96% ومسافة 2%، وبعدين خط 1 وتحته الإيصال
-      var P = 595, pad = P * 0.02, tW = P * 0.96, tH = tW * th / tw, imgH = P * h0 / w0, pageH = tH + pad * 2 + 1 + imgH;
+      var P = 595, pad = P * 0.02, tW = P * 0.96, tH = tW * th / tw, imgH = P * h0 / w0, pageH = it.nt ? imgH : tH + pad * 2 + 1 + imgH;
       var sw = st.offsetWidth, sh = st.offsetHeight, m = 8, k = Math.min((sw - 2 * m) / P, (sh - 2 * m) / pageH);
       var W = Math.round(P * k), H = Math.round(pageH * k);
       pg.style.width = W + 'px'; pg.style.height = H + 'px';
@@ -5663,7 +5712,7 @@ function camFillStats(rgba, w, h, q) {
     im.onload = lay; tg.onload = lay;
     im.onerror = function () { toast('الصورة دي مش موجودة — صوّرها تاني'); };
     im.src = RU('w/' + it.f);
-    tg.src = RU('tag?w=1344&pg=' + encodeURIComponent((i + 1) + ' / ' + n) + '&n=' + encodeURIComponent(s.name) + '&u=' + encodeURIComponent(s.unit) + '&d=' + encodeURIComponent(s.date));
+    if (!it.nt) tg.src = RU('tag?w=1344&pg=' + encodeURIComponent((i + 1) + ' / ' + n) + '&n=' + encodeURIComponent(s.name) + '&u=' + encodeURIComponent(s.unit) + '&d=' + encodeURIComponent(s.date));
     setTimeout(lay, 0);
   }
   function pdfView() { var s = cur(); if (!s || !s.files.length) { toast('صوّر إيصال الأول'); return; } V.pdfCompact = false; pageView(0); }
@@ -5701,7 +5750,7 @@ function camFillStats(rgba, w, h, q) {
     if (r.ok && s && s.files[b.i]) {
       var old = s.files[b.i];
       s.files[b.i] = { f: r.file, t: r.thumb, w: r.w, h: r.h, o: r.orig || '', q: quadArr(f.quad), fl: b.f, u: r.used || '', r: f.rot || 0,
-        a: f.a || 0, c: f.c || 0, b: f.b || 0, s: f.s || 0 };
+        a: f.a || 0, c: f.c || 0, b: f.b || 0, s: f.s || 0, nt: old.nt ? 1 : 0 };
       if (A) A.del(old.f);
       b.ok++;
       if (s) markChanged(s);
@@ -6297,7 +6346,7 @@ function camFillStats(rgba, w, h, q) {
   function archAdd(s, it, kind, why) {
     if (!it || !it.f) return;
     var o = { f: it.f, t: it.t, w: it.w, h: it.h, kind: kind, why: why, at: now(), sid: s ? s.id : '', unit: s ? s.unit : '', dm: s ? s.dm : '', date: s ? s.date : '' };
-    if (kind === 'r') { o.o = it.o || ''; o.q = it.q || null; o.fl = it.fl || ''; o.u = it.u || ''; o.r = it.r || 0; o.a = it.a || 0; o.c = it.c || 0; o.b = it.b || 0; o.s = it.s || 0; }
+    if (kind === 'r') { o.o = it.o || ''; o.q = it.q || null; o.fl = it.fl || ''; o.u = it.u || ''; o.r = it.r || 0; o.a = it.a || 0; o.c = it.c || 0; o.b = it.b || 0; o.s = it.s || 0; o.nt = it.nt ? 1 : 0; }
     S.archive.push(o);
   }
   function archKind(o) { return o.kind === 'r' ? 'إيصال محفوظ' : (o.kind === 'batch' ? 'باتش محفوظ' : 'صورة سيستم محفوظة'); }
@@ -6349,7 +6398,7 @@ function camFillStats(rgba, w, h, q) {
       s = { id: 's' + now(), kind: 'receipt', created: now(), date: todayDate(), dm: todayDM(), name: p.name, unit: p.unit, sent: false, fresh: false, files: [] };
       S.sessions.push(s);
     }
-    s.files.push({ f: o.f, t: o.t, w: o.w, h: o.h, o: o.o || '', q: o.q || null, fl: o.fl || '', u: o.u || '', r: o.r || 0, a: o.a || 0, c: o.c || 0, b: o.b || 0, s: o.s || 0 });
+    s.files.push({ f: o.f, t: o.t, w: o.w, h: o.h, o: o.o || '', q: o.q || null, fl: o.fl || '', u: o.u || '', r: o.r || 0, a: o.a || 0, c: o.c || 0, b: o.b || 0, s: o.s || 0, nt: o.nt ? 1 : 0 });
     markChanged(s);
     S.archive.splice(i, 1);
     save();
@@ -6441,7 +6490,7 @@ function camFillStats(rgba, w, h, q) {
     document.addEventListener('touchend', rdUp, false); document.addEventListener('touchcancel', rdUp, false); window.addEventListener('mouseup', rdUp, false);
     l.addEventListener('contextmenu', function (e) { if (V.rd || V.rdP) e.preventDefault(); }, false);
   })();
-  function pdfSig(s) { var a = [], i; for (i = 0; i < s.files.length; i++) a.push(s.files[i].f); return a.join('|') + '#' + s.name + '#' + s.unit + '#' + s.date; }
+  function pdfSig(s) { var a = [], i; for (i = 0; i < s.files.length; i++) a.push(s.files[i].f + (s.files[i].nt ? '~' : '')); return a.join('|') + '#' + s.name + '#' + s.unit + '#' + s.date; }
   function pdfName(s) { return unitFile(s.unit) + ' ' + s.dm + '.pdf'; }
   function filesOk(s) {
     var miss = [], i;
@@ -6459,7 +6508,7 @@ function camFillStats(rgba, w, h, q) {
     V.sendSid = s.id; V.pdfMode = mode; V.pdfWant = { sig: pdfSig(s), compact: !!compact };
     if (mode === 'send') busy('بيعمل الـPDF (' + s.files.length + ' صفحة)...');
     else if (mode === 'size') busy('بيعمل نسخة أصغر...');
-    var o = { files: s.files.map(function (x) { return x.f; }), outName: pdfName(s), name: s.name, unit: s.unit, date: s.date };
+    var o = { files: s.files.map(function (x) { return x.f; }), nt: s.files.map(function (x) { return x.nt ? 1 : 0; }), outName: pdfName(s), name: s.name, unit: s.unit, date: s.date };
     if (compact) o.compact = true;
     A.buildPdf(JSON.stringify(o));
   }
@@ -6501,7 +6550,8 @@ function camFillStats(rgba, w, h, q) {
       if (V.pdfMode !== 'prev' && V.pdfMode !== 'size') buildPdfNow(s, want ? 'size' : 'prev', want);
       return;
     }
-    var h = 'حجم الـPDF: ' + fmtBytes(p.size) + (n > 1 ? ' • مرقّم (1 / ' + n + ')' : '');
+    var anyTag = false, qi; for (qi = 0; qi < s.files.length; qi++) if (!s.files[qi].nt) anyTag = true;
+    var h = 'حجم الـPDF: ' + fmtBytes(p.size) + (n > 1 && anyTag ? ' • مرقّم (1 / ' + n + ')' : '');
     if (p.compact) h += ' • نسخة أصغر<button onclick="pdfOrig()">رجوع للأصل</button>';
     else if (p.size > 500 * 1024) h += '<button onclick="pdfSmall()">نسخة أصغر</button>';
     pdfInfoText(h);
@@ -6530,7 +6580,7 @@ function camFillStats(rgba, w, h, q) {
     preSendReceipts(s, function () {
       V.imgSid = s.id;
       busy('بيجهز الصور (' + s.files.length + ')...');
-      A.composeReceipts(JSON.stringify({ files: s.files.map(function (x) { return x.f; }), base: pdfName(s).replace(/\.pdf$/, ''), name: s.name, unit: s.unit, date: s.date }));
+      A.composeReceipts(JSON.stringify({ files: s.files.map(function (x) { return x.f; }), nt: s.files.map(function (x) { return x.nt ? 1 : 0; }), base: pdfName(s).replace(/\.pdf$/, ''), name: s.name, unit: s.unit, date: s.date }));
     });
   }
   window.onReceiptImgs = function (r) {
@@ -6878,8 +6928,11 @@ function camFillStats(rgba, w, h, q) {
     return s;
   }
   function ofItem(it) {
-    return { f: it.f, t: it.t, w: it.w || 0, h: it.h || 0, o: it.o || '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0 };
+    // صفحة PDF من ملف جاهز = nt: تظهر وتتبعت زي ما هي بالظبط من غير أي إضافة عليها.
+    // الصورة الجديدة اللي تتضاف بعد كده هي بس اللي تاخد الورقة.
+    return { f: it.f, t: it.t, w: it.w || 0, h: it.h || 0, o: it.o || '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0, nt: it.pdf ? 1 : 0 };
   }
+  window.onOpenBusy = function () { busy('بيفتح الملف...'); };
   function openFileTap(ctx) {
     if (!S.profile) { openSetup(); return; }
     if (!A || !A.openFile) { toast('فتح الملفات محتاج آخر نسخة من التطبيق'); return; }
@@ -6903,7 +6956,8 @@ function camFillStats(rgba, w, h, q) {
       else if (r) toast('معرفتش أفتح الملف ده — جرّب صورة أو PDF تاني');
       return;
     }
-    if (!S.profile) { V.ofPend = r; openSetup(); return; }
+    if (r.ext) V.ofCtx = 'home'; // اتفتح من بره (فتح باستخدام/مشاركة): على طول، من غير واجهة بداية ولا سؤال
+    if (!S || !S.profile) { V.ofPend = r; if (S) openSetup(); return; }
     var groups = [], i, it, g;
     for (i = 0; i < r.items.length; i++) {
       it = r.items[i];
@@ -6928,49 +6982,32 @@ function camFillStats(rgba, w, h, q) {
     if (ctx === 'rec' && s && s.kind === 'receipt') {
       for (i = 0; i < g.items.length; i++) s.files.push(ofItem(g.items[i]));
       s.fresh = false; markChanged(s); save(); showReceipts();
-      toast(g.pdf ? 'اتضافت صفحات الـPDF (' + g.items.length + ') على ملف الإيصالات ✓' : 'اتضافت الصورة على ملف الإيصالات ✓');
+      toast(g.pdf ? 'اتضافت صفحات الـPDF (' + g.items.length + ') على ملف الإيصالات زي ما هي ✓' : 'اتضافت الصورة على ملف الإيصالات ✓');
       ofNext(); return;
     }
-    if (ctx === 'batch' && s && s.kind === 'batch' && !g.pdf) {
+    if (ctx === 'batch' && s && s.kind === 'batch') {
       for (i = 0; i < g.items.length; i++) ofAppend('batch', g.items[i]);
+      if (g.pdf && s.batch) { s.batch.on = false; s.batch.nt = 1; save(); showBatch(); }
       ofNext(); return;
     }
+    // فتح ملف على طول من غير سؤال: صورة = الباتش، PDF = ملف الإيصالات على التعديل.
+    // اللي في الملف يظهر زي ما هو بالظبط من غير أي إضافة عليه.
     if (!g.pdf) {
-      // صورة من بره = باتش (أكتر من صورة = باتشات جنب بعض) — والشغل اللي كان مفتوح بيضل في «ملفاتي» زي ما هو
       var bs = mkSession('batch');
       S.cur = bs.id; save();
       for (i = 0; i < g.items.length; i++) ofAppend('batch', g.items[i]);
-      toast('الصورة اتفتحت كباتش ✓');
+      if (bs.batch) { bs.batch.on = false; bs.batch.nt = 1; save(); showBatch(); }
+      toast('الصورة اتفتحت كباتش زي ما هي ✓ ولو عايز الورقة شغّلها من زرار «ورقة»');
       ofNext(); return;
     }
-    // PDF: يخيّر باتش ولا ملف إيصالات — وإلغاء بيحفظه في «ملفاتي» من غير ما يتمسح
-    V.ofG = g;
-    var h = '<div class="hd"></div><div class="tt">الـPDF ده (' + g.items.length + ' صفحة) يتحط فين؟</div>' +
-      '<div class="o" onclick="ofPick(\'batch\')">باتش</div>' +
-      '<div class="o" onclick="ofPick(\'rec\')">ملف إيصالات الدفع</div>' +
-      '<div class="o" onclick="ofPick(\'keep\')">إلغاء — احفظه في ملفاتي بس</div>';
-    $('psheetP').innerHTML = h;
-    $('psheet').style.display = 'block';
-  }
-  function ofPick(w) {
-    pgClose();
-    var g = V.ofG; V.ofG = null;
-    if (!g) { ofNext(); return; }
-    var i, s;
-    if (w === 'batch') {
-      s = (V.ofCtx === 'batch' && cur() && cur().kind === 'batch') ? cur() : mkSession('batch');
-      S.cur = s.id; save();
-      for (i = 0; i < g.items.length; i++) ofAppend('batch', g.items[i]);
-      toast('صفحات الـPDF اتحطت في الباتش ✓');
-    } else {
-      s = mkSession('receipt');
-      for (i = 0; i < g.items.length; i++) s.files.push(ofItem(g.items[i]));
-      save();
-      if (w === 'rec') { S.cur = s.id; save(); showReceipts(); toast('الـPDF اتفتح كملف إيصالات ✓'); }
-      else { goHome(); toast('اتحفظ في «ملفاتي» من غير ما يتمسح ✓'); }
-    }
+    var rs = mkSession('receipt');
+    for (i = 0; i < g.items.length; i++) rs.files.push(ofItem(g.items[i]));
+    S.cur = rs.id; V.selRec = -1; save();
+    showReceipts();
+    toast('الـPDF اتفتح كملف إيصالات زي ما هو ✓');
     ofNext();
   }
+  function ofPick(w) { pgClose(); } // مفيش سؤال خلاص — دي بس عشان أي نداء قديم ميوقعش الصفحة
   function ofAppend(kind, it) {
     var s = cur(); if (!s) return;
     var o = ofItem(it);
@@ -7141,7 +7178,7 @@ function camFillStats(rgba, w, h, q) {
     var s = cur(); if (!s) { goHome(); return; }
     var old = edTargetItem(s, e.tgt);
     if (old) archAdd(s, old, e.tgt.kind === 'rec' ? 'r' : 'batch', 'rep'); // النسخة اللي قبل التعديل بتفضل في الأرشيف/ملفاتي
-    var ni = { f: r.file, t: r.thumb, w: r.w, h: r.h, o: '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0 };
+    var ni = { f: r.file, t: r.thumb, w: r.w, h: r.h, o: '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0, nt: old && old.nt ? 1 : 0 };
     if (e.tgt.kind === 'rec') {
       s.files[e.tgt.idx] = ni; markChanged(s); save(); showReceipts();
     } else if (s.parts) {
@@ -7149,7 +7186,7 @@ function camFillStats(rgba, w, h, q) {
       s.parts[e.tgt.idx] = ni; save(); partsChanged(s, '');
     } else {
       var on = s.batch ? s.batch.on : true;
-      s.batch = { f: ni.f, t: ni.t, w: ni.w, h: ni.h, pos: null, on: on, o: '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0 };
+      s.batch = { f: ni.f, t: ni.t, w: ni.w, h: ni.h, pos: null, on: on, nt: ni.nt, o: '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0 };
       s.batch.pos = defTagPos(s.batch, tagAspect(s));
       s.sent = false; ocrReset(s); save(); showBatch(); ocrStart(s);
     }
@@ -7254,6 +7291,7 @@ function camFillStats(rgba, w, h, q) {
   function resume() {
     var f = S.flow, s = cur();
     if (!S.profile) { openSetup(); return; }
+    if (V.ofPend) { var op0 = V.ofPend; V.ofPend = null; window.onOpenFiles(op0); return; } // ملف اتفتح من بره: على طول، مش واجهة البداية
     if (f && f.sid) { S.cur = f.sid; s = cur(); }
     if (f && s && f.stage === 'await') {
       // التطبيق اتقفل والكاميرا مفتوحة — الصورة جاية من الـJava (onPhoto/onPhotoCancel)
