@@ -1992,7 +1992,11 @@ jobs:
                                       i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
                                   }
                                   i.addCategory(Intent.CATEGORY_OPENABLE);
+                                  i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                          | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                                   if (Build.VERSION.SDK_INT >= 18) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                                  // اختيار التطبيقات دايمًا: كل متصفحات الملفات والصور،
+                                  // مش مختار مستندات النظام اللي اختياراته قليلة
                                   startActivityForResult(Intent.createChooser(i, "افتح ملف"), REQ_FILE);
                               } catch (Throwable e) {
                                   Toast.makeText(MainActivity.this, "تعذر فتح مختار الملفات", Toast.LENGTH_LONG).show();
