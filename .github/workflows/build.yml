@@ -1137,6 +1137,30 @@ jobs:
                           try {
                               tmp = buildEdited(a);
                               built = true;
+                              // كتابة مباشرة على المسار الحقيقي لو النظام سامح (من غير مختار)
+                              if (!"file".equals(target.getScheme())) {
+                                  String rp = realPathOf(target);
+                                  File direct = rp == null ? null : new File(rp);
+                                  if (direct != null && direct.isFile() && direct.canWrite()) {
+                                      try {
+                                          os = new FileOutputStream(direct);
+                                          in = new FileInputStream(tmp);
+                                          byte[] b2 = new byte[65536];
+                                          int n2;
+                                          while ((n2 = in.read(b2)) > 0) os.write(b2, 0, n2);
+                                          os.flush(); os.close(); os = null;
+                                          in.close(); in = null;
+                                          saveDone(a, true, null, where, target.toString(), displayName(target));
+                                          return;
+                                      } catch (Throwable t) {
+                                          try { if (os != null) os.close(); } catch (Throwable x) { }
+                                          os = null;
+                                          try { if (in != null) in.close(); } catch (Throwable x) { }
+                                          in = null;
+                                          // المباشر فشل: نكمل بكتابة العنوان العادية
+                                      }
+                                  }
+                              }
                               // "wt" = كتابة مع تصفير الملف الأول، عشان ميفضلش بقايا من النسخة القديمة
                               os = "file".equals(target.getScheme())
                                       ? new FileOutputStream(new File(target.getPath()))
@@ -1204,6 +1228,100 @@ jobs:
                   return true;
               }
 
+
+              /** المسار الحقيقي للملف لو قدرنا نعرفه: معرّف مستند، أو _data،
+                  أو مكتبة الوسائط بالاسم والحجم. بيفتح الكتابة المباشرة ومكان الملف. */
+              private String realPathOf(Uri uri) {
+                  try {
+                      if ("file".equals(uri.getScheme())) return uri.getPath();
+                      if (Build.VERSION.SDK_INT >= 19) {
+                          try {
+                              String docId = android.provider.DocumentsContract.getDocumentId(uri);
+                              if (docId != null && docId.indexOf(':') > 0) {
+                                  String type = docId.substring(0, docId.indexOf(':'));
+                                  String rest = docId.substring(docId.indexOf(':') + 1);
+                                  if ("primary".equals(type)) return "/storage/emulated/0/" + rest;
+                                  if ("home".equals(type)) return "/storage/emulated/0/Documents/" + rest;
+                                  if ("raw".equals(type)) return rest;
+                                  if (type.indexOf('-') > 0) return "/storage/" + type + "/" + rest;
+                              }
+                          } catch (Throwable t) { /* نكمل */ }
+                      }
+                      Cursor c = getContentResolver().query(uri, new String[]{"_data"}, null, null, null);
+                      if (c != null) {
+                          try {
+                              if (c.moveToFirst() && !c.isNull(0)) {
+                                  String p = c.getString(0);
+                                  if (p != null && p.length() > 0) return p;
+                              }
+                          } finally { c.close(); }
+                      }
+                      String name = displayName(uri);
+                      long size = -1;
+                      Cursor c2 = getContentResolver().query(uri,
+                              new String[]{OpenableColumns.SIZE}, null, null, null);
+                      if (c2 != null) {
+                          try { if (c2.moveToFirst() && !c2.isNull(0)) size = c2.getLong(0); }
+                          finally { c2.close(); }
+                      }
+                      if (name.length() > 0) {
+                          String sel = size > 0 ? "_display_name=? AND _size=?" : "_display_name=?";
+                          String[] args = size > 0
+                                  ? new String[]{name, String.valueOf(size)} : new String[]{name};
+                          Cursor c3 = getContentResolver().query(
+                                  MediaStore.Files.getContentUri("external"),
+                                  new String[]{"_data"}, sel, args, null);
+                          if (c3 != null) {
+                              try {
+                                  if (c3.moveToFirst() && !c3.isNull(0)) {
+                                      String p = c3.getString(0);
+                                      if (p != null && new File(p).isFile()) return p;
+                                  }
+                              } finally { c3.close(); }
+                          }
+                      }
+                  } catch (Throwable t) { /* مفيش مسار معروف */ }
+                  return null;
+              }
+
+              /** مكان الملف الأصلي كعنوان مستند فولدر، عشان المختار يفتح على
+                  الفولدر اللي فيه الملف على طول بدل ما المستخدم يدوّر عليه. */
+              private Uri initialUriFor(Uri orig) {
+                  if (Build.VERSION.SDK_INT < 19) return null;
+                  try {
+                      String auth = orig.getAuthority();
+                      try {
+                          String docId = android.provider.DocumentsContract.getDocumentId(orig);
+                          if (docId != null && auth != null) {
+                              String parent = docId.indexOf('/') >= 0
+                                      ? docId.substring(0, docId.lastIndexOf('/'))
+                                      : docId.substring(0, docId.indexOf(':') + 1);
+                              return android.provider.DocumentsContract.buildDocumentUri(auth, parent);
+                          }
+                      } catch (Throwable t) { /* نكمل بالمسار */ }
+                      String path = realPathOf(orig);
+                      if (path == null) return null;
+                      String parentPath = new File(path).getParent();
+                      if (parentPath == null) return null;
+                      String ext = "com.android.externalstorage.documents";
+                      if ("/storage/emulated/0".equals(parentPath))
+                          return android.provider.DocumentsContract.buildDocumentUri(ext, "primary:");
+                      if (parentPath.startsWith("/storage/emulated/0/"))
+                          return android.provider.DocumentsContract.buildDocumentUri(ext,
+                                  "primary:" + parentPath.substring("/storage/emulated/0/".length()));
+                      if (parentPath.startsWith("/storage/")) {
+                          String rest = parentPath.substring("/storage/".length());
+                          int slash = rest.indexOf('/');
+                          String vol = slash >= 0 ? rest.substring(0, slash) : rest;
+                          if (vol.indexOf('-') > 0) {
+                              String rel = slash >= 0 ? rest.substring(slash + 1) : "";
+                              return android.provider.DocumentsContract.buildDocumentUri(ext, vol + ":" + rel);
+                          }
+                      }
+                  } catch (Throwable t) { /* المختار يفتح عادي */ }
+                  return null;
+              }
+
               /** اختيار نفس الملف الأصلي مرة واحدة من مختار النظام بإذن كتابة ثابت:
                   ده الحل لما الملف جاي من تطبيق تاني (POS2/واتساب) للقراية بس. بعد الاختيار
                   بنكتب فوقه في مكانه، والـURI الجديد بيرجع للصفحة تحفظه للأصل فالحفظ الجاي مباشر. */
@@ -1226,14 +1344,14 @@ jobs:
                               i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                                       | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                                       | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                              // نفتح المختار عند مكان الملف الأصلي لو النظام يعرفه (أندرويد 8+)
+                              // نفتح المختار على فولدر الملف الأصلي على طول (أندرويد 8+)
                               if (Build.VERSION.SDK_INT >= 26) {
                                   try {
                                       String ou = a.optString("uri", "");
                                       if (ou.length() > 0) {
-                                          Uri orig = Uri.parse(ou);
-                                          if (android.provider.DocumentsContract.isDocumentUri(MainActivity.this, orig))
-                                              i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, orig);
+                                          Uri init = initialUriFor(Uri.parse(ou));
+                                          if (init != null)
+                                              i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, init);
                                       }
                                   } catch (Throwable t) { /* المختار يفتح عادي */ }
                               }
