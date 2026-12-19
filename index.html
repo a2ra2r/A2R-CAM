@@ -316,6 +316,10 @@ input{-webkit-user-select:text;user-select:text}
 .wppane .ar2 .av{width:44px;text-align:center;color:#0D47A1;font-weight:bold}
 .wppane input[type=range]{width:100%}
 .wpn{font-size:12px;color:#5b7aa6;margin:4px 2px 2px;line-height:1.5}
+/* كتابة وتوقيع بقلم الإصبع */
+#inkCv{position:absolute;touch-action:none;-ms-touch-action:none}
+.inkc{display:inline-block;width:40px;height:36px;border-radius:18px;border:3px solid #fff;margin:0 4px;vertical-align:middle;padding:0}
+.inkc.on{border-color:#0D47A1}
 </style>
 </head>
 <body>
@@ -383,7 +387,7 @@ input{-webkit-user-select:text;user-select:text}
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button><span id="cropTitle">حدد الورقة</span><button class="bl" id="cropOpen" title="افتح ملف أو صورة" onclick="scanOpenFile()"></button></div>
   <div class="stage" id="cstage"><canvas id="cv"></canvas><div class="hint"><span id="cHint">بيحدد الورقة...</span></div></div>
   <div class="foot" id="cfoot">
-    <div class="trow"><div><button class="btn out sm" onclick="setFull()">الصورة كلها</button></div><div><button class="btn out sm" onclick="redetect()">تحديد تلقائي</button></div></div>
+    <div class="trow"><div><button class="btn out sm" onclick="setFull()">الصورة كلها</button></div><div><button class="btn out sm" onclick="redetect()">تحديد تلقائي</button></div><div><button class="btn out sm" id="cUndo" onclick="flowUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="cRedo" onclick="flowRedo()">&#8618; إعادة</button></div></div>
     <div class="trow"><div><button class="btn alt" onclick="retake()">إعادة التصوير</button></div><div><button class="btn" onclick="toResult()">التالي</button></div></div>
   </div>
 </div>
@@ -399,6 +403,7 @@ input{-webkit-user-select:text;user-select:text}
       <div class="ar"><span class="al">الحدة</span><span class="ai"><input type="range" id="aS" min="0" max="1" step="0.05" value="0"></span><span class="av" id="aSv">0</span><span class="ax"><button class="fc" id="aTxt" onclick="adjTxt()">وضوح نص</button></span></div>
       <div class="ar2"><button class="fc" onclick="adjReset()">إعادة ضبط</button></div>
     </div>
+    <div class="trow"><div><button class="btn out sm" id="fUndo" onclick="flowUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="fRedo" onclick="flowRedo()">&#8618; إعادة</button></div></div>
     <div id="chips"></div>
     <div class="trow"><div><button class="btn alt" onclick="backToCrop()">القص</button></div><div><button class="btn out" id="rotB" onclick="rotPrev()">&#8635; تدوير</button></div><div><button class="btn out" id="adjB" onclick="adjToggle()">ضبط</button></div><div><button class="btn grn" onclick="confirmShot()">تمام</button></div></div>
   </div>
@@ -409,6 +414,7 @@ input{-webkit-user-select:text;user-select:text}
   <div class="stage" id="bstage"><img id="bimg" alt=""><img id="tagimg" alt=""><div class="hint" id="bHintW"><span id="bHint">اسحب ورقة البيانات لمكانها</span></div></div>
   <div class="foot" id="bfoot">
     <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">شيل الورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
+    <div class="trow"><div><button class="btn out sm" id="bUndo" onclick="histUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="bRedo" onclick="histRedo()">&#8618; إعادة</button></div><div><button class="btn out sm" onclick="inkBatch()">&#9998; كتابة وتوقيع</button></div></div>
     <div class="bparts" id="bparts"></div>
     <div class="warn" id="bpend"></div>
     <div class="warn" id="bwarn"></div>
@@ -416,10 +422,10 @@ input{-webkit-user-select:text;user-select:text}
     <div class="alerts" id="balert"></div>
     <div class="ocrn" id="ocrN"></div>
     <div class="f4">
-      <div><div class="lab">عدد المعاملات<b class="req">*</b></div><input id="fCnt" class="fld" type="tel" oninput="saveFields()"></div>
-      <div><div class="lab">القروش الفاصلة</div><input id="fPia" class="fld" type="tel" placeholder="0" oninput="saveFields()"></div>
-      <div><div class="lab">المجمّعة</div><input id="fCol" class="fld" type="tel" placeholder="0" oninput="saveFields()"></div>
-      <div><div class="lab">الإجمالي<b class="req">*</b></div><input id="fTot" class="fld" type="text" oninput="saveFields()"></div>
+      <div><div class="lab">عدد المعاملات<b class="req">*</b></div><input id="fCnt" class="fld" type="tel" onfocus="histArm()" oninput="saveFields()"></div>
+      <div><div class="lab">القروش الفاصلة</div><input id="fPia" class="fld" type="tel" placeholder="0" onfocus="histArm()" oninput="saveFields()"></div>
+      <div><div class="lab">المجمّعة</div><input id="fCol" class="fld" type="tel" placeholder="0" onfocus="histArm()" oninput="saveFields()"></div>
+      <div><div class="lab">الإجمالي<b class="req">*</b></div><input id="fTot" class="fld" type="text" onfocus="histArm()" oninput="saveFields()"></div>
     </div>
     <div class="trow"><div><button class="btn addb" id="addB" onclick="addBatch()"><b>&#65291;</b> ضيف باتش</button></div><div><button class="sysb" id="sysBtn" onclick="sysTap()"><span class="si"><img id="sysIc" alt=""><span class="sk" id="sysOk">&#10003;</span></span><span class="sl">السيستم</span></button></div><div><button class="btn out" id="wAdjB" onclick="wAdjOpen()">اظبط الصورة</button></div></div>
     <div class="trow"><div><button class="btn out sm" onclick="batchAddInside()">ضيف إيصال جوه الصورة</button></div><div><button class="btn out sm" onclick="batchErase()">مسح إيصال من الصورة</button></div><div><button class="btn out sm" onclick="openFileTap('batch')">افتح ملف</button></div></div>
@@ -447,7 +453,7 @@ input{-webkit-user-select:text;user-select:text}
       <div class="chw"><button class="fc" id="wpRot" onclick="wpRot()">&#8635; لف 90°</button><button class="fc" onclick="wpAng0()">الميل 0°</button></div>
       <div class="ar2"><span class="al">الميل</span><span><input type="range" id="wpA" min="-20" max="20" step="0.5" value="0"></span><span class="av" id="wpAv">0.0°</span></div>
     </div>
-    <div class="trow"><div><button class="btn out sm" onclick="wpReset()">&#8634; رجّع زي الأول</button></div><div><button class="btn alt sm" onclick="wpCancel()">إلغاء</button></div></div>
+    <div class="trow"><div><button class="btn out sm" onclick="wpReset()">&#8634; رجّع زي الأول</button></div><div><button class="btn out sm" id="wpUndo" onclick="wpHistUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="wpRedo" onclick="wpHistRedo()">&#8618; إعادة</button></div><div><button class="btn alt sm" onclick="wpCancel()">إلغاء</button></div></div>
   </div>
 </div>
 
@@ -463,7 +469,8 @@ input{-webkit-user-select:text;user-select:text}
 <div id="receipts" class="scr">
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>إيصالات الدفع <small id="recInfo"></small></div>
   <div class="body" id="recBody" style="bottom:166px"><div class="wrap" style="padding:4px"><div class="warn" id="recPend"></div><div class="recst" id="recSt"></div><div class="grid" id="recList"></div></div></div>
-  <div class="foot">
+  <div class="foot" id="recFoot">
+    <div class="trow"><div><button class="btn out sm" id="rUndo" onclick="histUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="rRedo" onclick="histRedo()">&#8618; إعادة</button></div><div><button class="btn out sm" onclick="inkRec()">&#9998; كتابة وتوقيع</button></div></div>
     <div class="trow" id="recAll"><div><button class="btn out sm" onclick="applyAll()">تطبيق فلتر على كل الصور</button></div></div>
     <div class="trow"><div><button class="btn alt sm" onclick="recShoot()">تصوير</button></div><div><button class="btn out sm" onclick="recGallery()">من المعرض</button></div><div><button class="btn out sm" onclick="recOpenFile()">افتح ملف</button></div></div>
     <div class="trow"><div style="width:36%"><button class="btn out" id="recPv" onclick="pdfView()">معاينة الملف</button></div><div><button class="btn grn" id="recSend" onclick="sendPdf()">إرسال PDF واتساب</button></div></div>
@@ -477,6 +484,7 @@ input{-webkit-user-select:text;user-select:text}
     <div class="pvinfo" id="pvInfo"></div>
     <div class="trow"><div><button class="btn out sm" id="pvPrev" onclick="pvGo(-1)">&#8594; اللي قبله</button></div><div><button class="btn out sm" id="pvNext" onclick="pvGo(1)">اللي بعده &#8592;</button></div></div>
     <div class="trow"><div><button class="btn alt sm" onclick="pvMenu()">خيارات الصفحة</button></div><div><button class="btn sm" onclick="showReceipts()">رجوع</button></div></div>
+    <div class="trow"><div><button class="btn out sm" id="pUndo" onclick="histUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="pRedo" onclick="histRedo()">&#8618; إعادة</button></div><div><button class="btn out sm" onclick="inkPv()">&#9998; كتابة وتوقيع</button></div></div>
     <div class="trow"><div><button class="btn out" onclick="shareImgs()">مشاركة صور</button></div><div><button class="btn grn" onclick="pvSendPdf()">مشاركة PDF</button></div></div>
   </div>
 </div>
@@ -501,6 +509,15 @@ input{-webkit-user-select:text;user-select:text}
   <div class="foot" id="edfoot">
     <div class="ar2" id="edSizeRow" style="padding:8px 14px 0"><span class="al">حجم الإيصال</span><span><input type="range" id="edSize" min="8" max="100" step="1" value="30" oninput="edSizeInput()" style="width:100%"></span></div>
     <div class="trow"><div><button class="btn alt" onclick="edCancel()">إلغاء</button></div><div><button class="btn grn" id="edOk" onclick="edOk()">&#10003; حطّه هنا</button></div></div>
+  </div>
+</div>
+
+<div id="ink" class="scr">
+  <div class="bar"><button class="br" onclick="inkCancel()">&#8594;</button>كتابة وتوقيع على الصفحة</div>
+  <div class="stage" id="inkStage"><img id="inkImg" alt=""><canvas id="inkCv"></canvas><div class="hint" style="pointer-events:none"><span>اكتب أو وقّع بصوبعك على الصورة</span></div></div>
+  <div class="foot" id="inkFoot">
+    <div style="text-align:center;padding:6px 0 0"><button class="inkc on" id="inkC0" style="background:#111111" onclick="inkCol('#111111')"></button><button class="inkc" id="inkC1" style="background:#1565C0" onclick="inkCol('#1565C0')"></button><button class="inkc" id="inkC2" style="background:#d32f2f" onclick="inkCol('#d32f2f')"></button><button class="btn out sm" id="inkWidB" style="display:inline-block;width:auto;padding:0 14px;vertical-align:middle" onclick="inkWid()">سمك القلم: وسط</button></div>
+    <div class="trow"><div><button class="btn out sm" id="inkUndoB" onclick="inkUndoStroke()">&#8617; تراجع خط</button></div><div><button class="btn out sm" onclick="inkClear()">مسح الكل</button></div><div><button class="btn alt sm" onclick="inkCancel()">إلغاء</button></div><div><button class="btn grn sm" onclick="inkApply()">&#10003; حطّها على الصورة</button></div></div>
   </div>
 </div>
 
@@ -1961,7 +1978,21 @@ input{-webkit-user-select:text;user-select:text}
             var c = canvas(Wd, bh), g = c.getContext('2d');
             g.fillStyle = '#fff'; g.fillRect(0, 0, Wd, bh);
             g.drawImage(bim, a.expand ? colW : 0, 0);
-            if (a.mode === 'erase') {
+            if (a.mode === 'draw') {
+              var sts = a.strokes || [], si, pj, st2;
+              g.lineCap = 'round'; g.lineJoin = 'round';
+              for (si = 0; si < sts.length; si++) {
+                st2 = sts[si]; if (!st2 || !st2.pts || !st2.pts.length) continue;
+                g.strokeStyle = /^#[0-9a-fA-F]{6}$/.test(st2.c || '') ? st2.c : '#111111';
+                g.fillStyle = g.strokeStyle;
+                g.lineWidth = Math.max(1, (+st2.w || 0.006) * bw);
+                if (st2.pts.length === 1) { g.beginPath(); g.arc(st2.pts[0][0] * bw, st2.pts[0][1] * bh, g.lineWidth / 2, 0, Math.PI * 2); g.fill(); continue; }
+                g.beginPath();
+                g.moveTo(st2.pts[0][0] * bw, st2.pts[0][1] * bh);
+                for (pj = 1; pj < st2.pts.length; pj++) g.lineTo(st2.pts[pj][0] * bw, st2.pts[pj][1] * bh);
+                g.stroke();
+              }
+            } else if (a.mode === 'erase') {
               g.fillStyle = '#fff';
               g.fillRect(Math.round(a.col * bw / 3), Math.round(a.row * bh / 5), Math.ceil(bw / 3), Math.ceil(bh / 5));
             } else if (oim) {
@@ -4253,8 +4284,336 @@ function camFillStats(rgba, w, h, q) {
     try { localStorage.setItem(KEY, j); } catch (e) { stFull(true); return; }
     // نسخة سليمة احتياطية كل دقيقة على الأكتر (ولو المساحة مكفتهاش، بنسيب القديمة ومش بنزعّل حد)
     if (now() - bakT > 60000) { bakT = now(); if (!lsSet(BAK, j)) { /* ignore */ } }
+    histCommit(); // تعديل اتعمل فعلاً؟ خطوة التراجع تتسجل
     extCheckSoon(); // ملف مفتوح من بره واتعدّل؟ اختيار الحفظ يظهر
   }
+
+  // ---------------- تراجع / إعادة عام + كتابة وتوقيع ----------------
+  // التراجع لقطات من حالة الملف (الجلسة + الأرشيف) قبل كل تعديل، في الذاكرة بس.
+  // قبل التعديل histArm() بياخد لقطة، ولما التعديل يحصل فعلاً والحالة تتسجل (save)
+  // اللقطة بتبقى خطوة تراجع — فالإلغاء أو التعديل اللي مغيرش حاجة مبيعملش خطوة فاضية.
+  // بيانات الملف الأصلي (ext) مش في اللقطة: بصمة الحفظ بتفضل هي الأساس، فالتراجع
+  // للحالة الأصلية بيخفي اختيار الحفظ، والتراجع الجزئي بيخليه يظهر.
+  function histMap() { if (!V.histMap) V.histMap = {}; return V.histMap; }
+  function histOf(s) { if (!s) return null; var m = histMap(); if (!m[s.id]) m[s.id] = { u: [], r: [], pend: null }; return m[s.id]; }
+  function contentSig(s) {
+    if (!s) return '';
+    var i, a = [], head = [s.kind, s.name || '', s.unit || '', s.date || '', s.dm || '', JSON.stringify(s.fields || {})].join('|');
+    if (s.kind === 'receipt') {
+      for (i = 0; s.files && i < s.files.length; i++) a.push(extItemSig(s.files[i]));
+      return head + '|' + a.join(',');
+    }
+    if (s.parts) for (i = 0; i < s.parts.length; i++) a.push(extItemSig(s.parts[i]));
+    var b = s.batch || {};
+    return head + '|' + a.join(',') + '|' + extItemSig(s.batch) + '|' + (b.on ? '1' : '0') + '|' +
+      (b.pos ? Math.round(b.pos.cx * 200) + ',' + Math.round(b.pos.cy * 200) + ',' + Math.round(b.pos.s * 200) : '') + '|' +
+      (b.m0 ? 1 : 0) + ':' + JSON.stringify(b.pa || null) + '|' +
+      (s.sys ? (s.sys.f || '') + ':' + (s.sys.w || 0) + 'x' + (s.sys.h || 0) : '');
+  }
+  function histSnap(s) {
+    var c = JSON.parse(JSON.stringify(s)); delete c.ext;
+    return { s: c, arch: JSON.parse(JSON.stringify(S.archive || [])) };
+  }
+  function histArmS(s) {
+    if (!s || V.histBusy) return;
+    if (s.kind === 'batch' && !s.batch) return; // أول صورة باتش: مفيش تراجع لفراغ
+    var h = histOf(s);
+    if (h.pend) return; // أقدم لقطة هي الصح (تعديلات متسلسلة/إلغاء في النص)
+    h.pend = { snap: histSnap(s), sig: contentSig(s) };
+  }
+  function histArm() { histArmS(cur()); }
+  function histCommitS(s) {
+    if (V.histBusy || !s) return;
+    var h = histOf(s);
+    if (!h.pend || contentSig(s) === h.pend.sig) return;
+    h.u.push(h.pend.snap);
+    if (h.u.length > 30) h.u.shift();
+    h.r = []; h.pend = null;
+    histUi();
+  }
+  function histCommit() { if (S) histCommitS(cur()); flowCommit(); }
+  function histUi() {
+    var s = (typeof S !== 'undefined' && S) ? cur() : null, h = s ? histOf(s) : null;
+    var u = !!(h && h.u.length), r = !!(h && h.r.length);
+    var ids = [['bUndo', u], ['bRedo', r], ['rUndo', u], ['rRedo', r], ['pUndo', u], ['pRedo', r]], i, e;
+    for (i = 0; i < ids.length; i++) { e = $(ids[i][0]); if (e) e.disabled = !ids[i][1]; }
+    flowUi(); wpHistUi();
+  }
+  function histGo(dir) {
+    var s = cur(); if (!s) return;
+    if (V.bulk || V.mJob || V.extBusy) { toast('استنى الشغل اللي شغال يخلص الأول'); return; }
+    var h = histOf(s), from = dir < 0 ? h.u : h.r, to = dir < 0 ? h.r : h.u;
+    if (!from.length) { toast(dir < 0 ? 'مفيش حاجة تتراجع' : 'مفيش حاجة تتعاد'); return; }
+    var curSig = contentSig(s), snap = null;
+    while (from.length) { snap = from.pop(); if (contentSig(snap.s) !== curSig) break; snap = null; }
+    if (!snap) { histUi(); return; }
+    to.push(histSnap(s));
+    if (to.length > 30) to.shift();
+    h.pend = null;
+    var ext = s.ext, i;
+    V.histBusy = true;
+    for (i = 0; i < S.sessions.length; i++) if (S.sessions[i].id === s.id) {
+      S.sessions[i] = JSON.parse(JSON.stringify(snap.s));
+      if (ext) S.sessions[i].ext = ext;
+      break;
+    }
+    // الأرشيف: بنرجّع بتاع الملف ده بس، وبتاع أي شغل تاني يفضل زي ما هو
+    var archNow = S.archive || [], archSnap = snap.arch || [], archOut = [], ai;
+    for (ai = 0; ai < archNow.length; ai++) if (archNow[ai].sid !== s.id) archOut.push(archNow[ai]);
+    for (ai = 0; ai < archSnap.length; ai++) if (archSnap[ai].sid === s.id) archOut.push(JSON.parse(JSON.stringify(archSnap[ai])));
+    archOut.sort(function (x, y) { return (x.at || 0) - (y.at || 0); });
+    S.archive = archOut;
+    V.selRec = -1;
+    V.histT = now() + 2500; // مهلة يدوس تراجع تاني قبل ما اختيار الحفظ يطلع ويقفل عليه
+    save();
+    V.histBusy = false;
+    var ns = cur();
+    if (ns && ns.kind === 'batch') { if (ns.batch) showBatch(); else goHome(); }
+    else if (V.screen === 'pview' && ns && ns.files && ns.files.length) pageView(Math.min(V.pg || 0, ns.files.length - 1));
+    else showReceipts();
+    histUi();
+    toast(dir < 0 ? 'اتتراجع خطوة' : 'اتعادت الخطوة');
+  }
+  function histUndo() { histGo(-1); }
+  function histRedo() { histGo(1); }
+  // صورة لسه خطوة تراجع/إعادة محتاجاها مبتتمسحش من الجهاز، حتى لو اتبدّلت أو اتشالت من الأرشيف
+  function histRefs(f) {
+    var m = histMap(), k, i, j, h, lists;
+    for (k in m) {
+      if (!m.hasOwnProperty(k)) continue;
+      h = m[k]; lists = [h.u, h.r, h.pend ? [h.pend.snap] : []];
+      for (i = 0; i < lists.length; i++) for (j = 0; j < lists[i].length; j++)
+        if (JSON.stringify(lists[i][j]).indexOf('"' + f + '"') >= 0) return true;
+    }
+    return false;
+  }
+  function delKeep(f) {
+    if (!f || !A || !A.del) return;
+    if (histRefs(f)) return;
+    try {
+      if (JSON.stringify(S.sessions).indexOf('"' + f + '"') >= 0) return;
+      if (JSON.stringify(S.archive || []).indexOf('"' + f + '"') >= 0) return;
+    } catch (e) { /* ignore */ }
+    A.del(f);
+  }
+  // ---- تراجع شاشات القص/شكل الورقة (قبل ما التعديل يتأكد) ----
+  function fhOf() { if (!V.fh) V.fh = { u: [], r: [], pend: null }; return V.fh; }
+  function flowSnap() {
+    var f = S.flow; if (!f) return null;
+    return { quad: f.quad ? qCopy(f.quad) : null, rot: f.rot || 0, fl: curFilter(),
+      a: f.a || 0, b: f.b || 0, c: f.c || 0, s: f.s || 0 };
+  }
+  function flowSig(x) { return x ? JSON.stringify(x) : ''; }
+  function flowArm() {
+    if (!S.flow || V.histBusy) return;
+    var h = fhOf(); if (h.pend) return;
+    var snap = flowSnap();
+    h.pend = { snap: snap, sig: flowSig(snap) };
+  }
+  function flowCommit() {
+    if (V.histBusy || !S || !S.flow) return;
+    var h = fhOf();
+    if (!h.pend || flowSig(flowSnap()) === h.pend.sig) return;
+    h.u.push(h.pend.snap);
+    if (h.u.length > 30) h.u.shift();
+    h.r = []; h.pend = null;
+    flowUi();
+  }
+  function flowUi() {
+    var h = V.fh, u = !!(h && h.u.length), r = !!(h && h.r.length);
+    var ids = [['cUndo', u], ['cRedo', r], ['fUndo', u], ['fRedo', r]], i, e;
+    for (i = 0; i < ids.length; i++) { e = $(ids[i][0]); if (e) e.disabled = !ids[i][1]; }
+  }
+  function flowGo(dir) {
+    var f = S.flow; if (!f) return;
+    var h = fhOf(), from = dir < 0 ? h.u : h.r, to = dir < 0 ? h.r : h.u;
+    if (!from.length) { toast(dir < 0 ? 'مفيش حاجة تتراجع' : 'مفيش حاجة تتعاد'); return; }
+    var curSig = flowSig(flowSnap()), snap = null;
+    while (from.length) { snap = from.pop(); if (snap.quad && flowSig(snap) !== curSig) break; snap = null; }
+    if (!snap) { flowUi(); return; }
+    to.push(flowSnap());
+    if (to.length > 30) to.shift();
+    h.pend = null;
+    f.quad = qCopy(snap.quad); f.rot = snap.rot;
+    if (f.edit >= 0) f.fl = snap.fl; else S.filter[kindOf()] = snap.fl;
+    f.a = snap.a; f.b = snap.b; f.c = snap.c; f.s = snap.s;
+    V.used = '';
+    V.histBusy = true; save(); V.histBusy = false;
+    if (V.screen === 'crop') drawCrop();
+    else if (V.screen === 'result') { buildChips(); adjSync(); renderPreview(); }
+    flowUi();
+    toast(dir < 0 ? 'اتتراجع خطوة' : 'اتعادت الخطوة');
+  }
+  function flowUndo() { flowGo(-1); }
+  function flowRedo() { flowGo(1); }
+  // ---- تراجع «اظبط الصورة» (المعاينة قبل «تمام») ----
+  function wpSnap() { var P = V.wp; return P ? JSON.parse(JSON.stringify(P.ws)) : null; }
+  function wpArm() {
+    var P = V.wp; if (!P || P.pend) return;
+    P.pend = { snap: wpSnap(), sig: JSON.stringify(P.ws) };
+  }
+  function wpCommit() {
+    var P = V.wp; if (!P || !P.pend) return;
+    if (JSON.stringify(P.ws) === P.pend.sig) return;
+    P.histU.push(P.pend.snap);
+    if (P.histU.length > 30) P.histU.shift();
+    P.histR = []; P.pend = null;
+    wpHistUi();
+  }
+  function wpHistUi() {
+    var P = V.wp, u = !!(P && P.histU && P.histU.length), r = !!(P && P.histR && P.histR.length), e;
+    e = $('wpUndo'); if (e) e.disabled = !u;
+    e = $('wpRedo'); if (e) e.disabled = !r;
+  }
+  function wpHistGo(dir) {
+    var P = V.wp; if (!P) return;
+    var from = dir < 0 ? P.histU : P.histR, to = dir < 0 ? P.histR : P.histU;
+    if (!from.length) { toast(dir < 0 ? 'مفيش حاجة تتراجع' : 'مفيش حاجة تتعاد'); return; }
+    var curSig = JSON.stringify(P.ws), snap = null;
+    while (from.length) { snap = from.pop(); if (JSON.stringify(snap) !== curSig) break; snap = null; }
+    if (!snap) { wpHistUi(); return; }
+    to.push(wpSnap());
+    if (to.length > 30) to.shift();
+    P.pend = null; P.ws = JSON.parse(JSON.stringify(snap)); P.cr = null;
+    wpUi(); wpKick(); wpRender(); wpHistUi();
+    toast(dir < 0 ? 'اتتراجع خطوة' : 'اتعادت الخطوة');
+  }
+  function wpHistUndo() { wpHistGo(-1); }
+  function wpHistRedo() { wpHistGo(1); }
+  // ---- كتابة وتوقيع بقلم الإصبع: الخطوط بتتحرق في الصورة نفسها (composeEdit draw)
+  // فبتظهر في الحفظ والإرسال والـPDF، والنسخة اللي قبلها في الأرشيف، والتراجع بيشملها ----
+  function inkStart(kind, idx, from) {
+    var s = cur(), tgt = { kind: kind, idx: idx }, it = edTargetItem(s, tgt);
+    if (!it) { toast('اختار الصورة الأول'); return; }
+    if (!A || !A.composeEdit) { toast('الكتابة والتوقيع محتاجة آخر نسخة من التطبيق'); return; }
+    V.ink = { tgt: tgt, base: it, from: from, strokes: [], col: '#111111', wid: 0.006, cur: null, geom: null };
+    show('ink');
+    var im = $('inkImg');
+    im.onload = inkLayout;
+    im.onerror = function () { toast('الصورة دي مش موجودة'); inkCancel(); };
+    im.src = RU('w/' + it.f);
+    inkUi();
+    setTimeout(inkLayout, 30);
+  }
+  function inkBatch() {
+    var s = cur(); if (!s || !s.batch) return;
+    if (s.parts) { toast('دوس على الباتش نفسه من الشريط اللي تحت واختار «كتابة وتوقيع»'); return; }
+    inkStart('batch', -1, 'batch');
+  }
+  function inkRec() {
+    var s = cur(); if (!s || !s.files.length) { toast('صوّر إيصال الأول'); return; }
+    if (V.selRec >= 0 && s.files[V.selRec]) { inkStart('rec', V.selRec, 'receipts'); return; }
+    if (s.files.length === 1) { inkStart('rec', 0, 'receipts'); return; }
+    toast('دوس على الصورة اللي عايز تكتب عليها واختار «كتابة وتوقيع»');
+  }
+  function inkPv() { inkStart('rec', V.pg || 0, 'pview'); }
+  function inkLayout() {
+    var e = V.ink; if (!e || V.screen !== 'ink') return;
+    layoutStage('inkStage', 'inkFoot');
+    var st = $('inkStage'), im = $('inkImg'), cv = $('inkCv');
+    var bw = e.base.w || im.naturalWidth || 1000, bh = e.base.h || im.naturalHeight || 1400;
+    var sw = st.offsetWidth, sh = st.offsetHeight, m = 10;
+    var k = Math.min((sw - 2 * m) / bw, (sh - 2 * m) / bh);
+    var w = Math.max(10, Math.round(bw * k)), h = Math.max(10, Math.round(bh * k));
+    var ox = Math.round((sw - w) / 2), oy = Math.round((sh - h) / 2);
+    e.geom = { ox: ox, oy: oy, w: w, h: h };
+    im.style.width = w + 'px'; im.style.height = h + 'px';
+    im.style.left = ox + 'px'; im.style.top = oy + 'px';
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    cv.style.left = ox + 'px'; cv.style.top = oy + 'px';
+    inkDraw();
+  }
+  function inkDraw() {
+    var e = V.ink, cv = $('inkCv'); if (!e || !cv) return;
+    var g = cv.getContext('2d'), i, j, st2;
+    g.clearRect(0, 0, cv.width, cv.height);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (i = 0; i < e.strokes.length; i++) {
+      st2 = e.strokes[i];
+      if (!st2.pts.length) continue;
+      g.strokeStyle = st2.c; g.fillStyle = st2.c;
+      g.lineWidth = Math.max(1, st2.w * cv.width);
+      if (st2.pts.length === 1) {
+        g.beginPath(); g.arc(st2.pts[0][0] * cv.width, st2.pts[0][1] * cv.height, g.lineWidth / 2, 0, Math.PI * 2); g.fill();
+        continue;
+      }
+      g.beginPath();
+      g.moveTo(st2.pts[0][0] * cv.width, st2.pts[0][1] * cv.height);
+      for (j = 1; j < st2.pts.length; j++) g.lineTo(st2.pts[j][0] * cv.width, st2.pts[j][1] * cv.height);
+      g.stroke();
+    }
+  }
+  function inkUi() {
+    var e = V.ink, cols = ['#111111', '#1565C0', '#d32f2f'], i, b;
+    for (i = 0; i < 3; i++) { b = $('inkC' + i); if (b) b.className = 'inkc' + (e && e.col === cols[i] ? ' on' : ''); }
+    b = $('inkUndoB'); if (b) b.disabled = !(e && e.strokes.length);
+    b = $('inkWidB');
+    if (b && e) b.textContent = 'سمك القلم: ' + (e.wid < 0.005 ? 'رفيع' : (e.wid > 0.008 ? 'سميك' : 'وسط'));
+  }
+  function inkCol(c) { if (V.ink) { V.ink.col = c; inkUi(); } }
+  function inkWid() {
+    var e = V.ink; if (!e) return;
+    e.wid = e.wid < 0.005 ? 0.006 : (e.wid > 0.008 ? 0.0035 : 0.011);
+    inkUi();
+  }
+  function inkUndoStroke() {
+    var e = V.ink; if (!e || !e.strokes.length) return;
+    e.strokes.pop(); inkDraw(); inkUi();
+  }
+  function inkClear() {
+    var e = V.ink; if (!e || !e.strokes.length) return;
+    e.strokes = []; inkDraw(); inkUi();
+  }
+  function inkCancel() {
+    var e = V.ink; V.ink = null;
+    if (e && e.from === 'pview') { var s = cur(); if (s && s.files.length) { pageView(Math.min(V.pg || 0, s.files.length - 1)); return; } }
+    backToSession();
+  }
+  function inkApply() {
+    var e = V.ink; if (!e) return;
+    if (!e.strokes.length) { toast('اكتب أو وقّع على الصورة الأول'); return; }
+    V.ed = { mode: 'draw', tgt: e.tgt, base: e.base, from: e.from };
+    busy('بيحط الكتابة على الصورة...');
+    try { A.composeEdit(JSON.stringify({ mode: 'draw', base: e.base.f, strokes: e.strokes })); }
+    catch (x) { busy(); toast('معرفتش أكتب على الصورة — جرّب تاني'); }
+  }
+  function inkInit() {
+    var cv = $('inkCv'); if (!cv) return;
+    function pt(ev) {
+      var t = (ev.touches && ev.touches.length) ? ev.touches[0] : ev;
+      var r = cv.getBoundingClientRect();
+      return [Math.max(0, Math.min(1, (t.clientX - r.left) / Math.max(1, r.width))),
+              Math.max(0, Math.min(1, (t.clientY - r.top) / Math.max(1, r.height)))];
+    }
+    function down(ev) {
+      var e = V.ink; if (!e || V.screen !== 'ink') return;
+      if (ev.touches && ev.touches.length > 1) return;
+      var p = pt(ev);
+      e.cur = { c: e.col, w: e.wid, pts: [[Math.round(p[0] * 10000) / 10000, Math.round(p[1] * 10000) / 10000]] };
+      e.strokes.push(e.cur);
+      inkDraw(); inkUi();
+      if (ev.preventDefault) ev.preventDefault();
+    }
+    function move(ev) {
+      var e = V.ink; if (!e || !e.cur) return;
+      var p = pt(ev), last = e.cur.pts[e.cur.pts.length - 1];
+      if (Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]) < 0.002) return;
+      e.cur.pts.push([Math.round(p[0] * 10000) / 10000, Math.round(p[1] * 10000) / 10000]);
+      inkDraw();
+      if (ev.preventDefault) ev.preventDefault();
+    }
+    function up() { if (V.ink) V.ink.cur = null; }
+    cv.addEventListener('touchstart', down, false);
+    cv.addEventListener('touchmove', move, false);
+    cv.addEventListener('touchend', up, false);
+    cv.addEventListener('touchcancel', up, false);
+    cv.addEventListener('mousedown', down, false);
+    document.addEventListener('mousemove', move, false);
+    document.addEventListener('mouseup', up, false);
+  }
+
   // بعد ما الشاشة تجهز: لو الحالة كانت بايظة، نعرّف الموظف
   function loadNoteShow() {
     if (!loadNote) return;
@@ -4278,6 +4637,7 @@ function camFillStats(rgba, w, h, q) {
     for (i = 0; i < l.length; i++) l[i].className = 'scr' + (l[i].id === id ? ' on' : '');
     V.screen = id;
     zResetAll();
+    histUi();
   }
   var toastT = null;
   function toast(t) {
@@ -4526,18 +4886,19 @@ function camFillStats(rgba, w, h, q) {
     var s = sess(id); if (!s) return;
     ask('تمسح الشغل ده؟<br><small>' + (s.kind === 'batch' ? 'الباتش' : 'إيصالات الدفع') + ' — ' + esc(s.date) + ' ' + hm(s.created) + '</small>', 'امسح', 'لا', function (y) {
       if (!y) return;
-      killSessionFiles(s);
+      delete histMap()[id];
       S.sessions = S.sessions.filter(function (x) { return x.id !== id; });
+      killSessionFiles(s);
       save(); renderFiles();
     });
   }
   function killSessionFiles(s) {
     var i;
     if (!A) return;
-    if (s.batch) A.del(s.batch.f);
-    if (s.parts) for (i = 0; i < s.parts.length; i++) A.del(s.parts[i].f); // v7.5
-    if (s.sys) A.del(s.sys.f);
-    if (s.files) for (i = 0; i < s.files.length; i++) A.del(s.files[i].f);
+    if (s.batch) delKeep(s.batch.f);
+    if (s.parts) for (i = 0; i < s.parts.length; i++) delKeep(s.parts[i].f); // v7.5
+    if (s.sys) delKeep(s.sys.f);
+    if (s.files) for (i = 0; i < s.files.length; i++) delKeep(s.files[i].f);
   }
 
   // ---------------- بيانات الموظف ----------------
@@ -4678,6 +5039,7 @@ function camFillStats(rgba, w, h, q) {
     if (!S.cur && S.flow && S.flow.sid) S.cur = S.flow.sid;
     if (!cur()) { goHome(); return; }
     var tg = (S.flow && S.flow.tg) || '', ed = S.flow && S.flow.edit >= 0 ? S.flow.edit : -1, pre = S.flow || {};
+    V.fh = null;
     S.flow = { stage: 'crop', sid: S.cur, w: r.w, h: r.h, t: r.t, quad: null, left: r.left || 0, tg: tg, rot: 0 };
     if (ed >= 0) {
       // v6: تعديل إيصال موجود (قص/فلتر/تدوير من الأصل) أو تصوير بدله
@@ -4738,8 +5100,8 @@ function camFillStats(rgba, w, h, q) {
       drawCrop();
     }, 30);
   }
-  function redetect() { detect(false); }
-  function setFull() { if (!S.flow) return; S.flow.quad = window.CamDetect.inset(0); save(); drawCrop(); setHint('cHint', 'الصورة كلها', ''); }
+  function redetect() { if (S.flow && S.flow.quad) flowArm(); detect(false); }
+  function setFull() { if (!S.flow) return; flowArm(); S.flow.quad = window.CamDetect.inset(0); save(); drawCrop(); setHint('cHint', 'الصورة كلها', ''); }
   function qCopy(q) { var o = [], i; for (i = 0; i < 4; i++) o.push({ x: q[i].x, y: q[i].y }); return o; }
   function layoutCrop() {
     var st = $('cstage'), cv = $('cv'), im = V.img;
@@ -4920,7 +5282,7 @@ function camFillStats(rgba, w, h, q) {
     if (!S.flow || !S.flow.quad) return;
     var p = evXY(e, $('cv')), best = -1, bd = 1e9, i, q, d;
     for (i = 0; i < 4; i++) { q = ptc(i); d = Math.sqrt((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1])); if (d < bd) { bd = d; best = i; } }
-    if (bd < 60) { V.drag = best; V.dragStart = [p[0], p[1]]; V.qStart = { x: S.flow.quad[best].x, y: S.flow.quad[best].y }; drawCrop(); }
+    if (bd < 60) { flowArm(); V.drag = best; V.dragStart = [p[0], p[1]]; V.qStart = { x: S.flow.quad[best].x, y: S.flow.quad[best].y }; drawCrop(); }
     if (e.preventDefault) e.preventDefault();
   }
   function cMove(e) {
@@ -4982,10 +5344,11 @@ function camFillStats(rgba, w, h, q) {
     $('rotB').innerHTML = '&#8635; تدوير' + (S.flow && S.flow.rot ? ' (' + (S.flow.rot * 90) + '°)' : '');
   }
   function pickFilter(f) {
+    flowArm();
     if (S.flow && S.flow.edit >= 0) S.flow.fl = f; else S.filter[kindOf()] = f;
     V.used = ''; save(); buildChips(); renderPreview();
   }
-  function rotPrev() { if (!S.flow) return; S.flow.rot = ((S.flow.rot || 0) + 1) % 4; save(); buildChips(); renderPreview(); }
+  function rotPrev() { if (!S.flow) return; flowArm(); S.flow.rot = ((S.flow.rot || 0) + 1) % 4; save(); buildChips(); renderPreview(); }
   function renderPreview() {
     // v7.2: «بيجهز» بيظهر بس لو المعاينة اتأخرت أكتر من ٣٠٠ مللي (الفلتر اللي اتعمل قبل كده بيرجع على طول)
     V.waitPrev = true;
@@ -5019,6 +5382,7 @@ function camFillStats(rgba, w, h, q) {
   function adjToggle() { V.adjOpen = !V.adjOpen; adjSync(); layoutStage('rstage', 'rfoot'); fitPrev(); }
   function adjRead(id, key, render) {
     if (!S.flow) return;
+    flowArm();
     var v = parseFloat($(id).value);
     S.flow[key] = v === v ? v : 0;
     adjLabels();
@@ -5029,9 +5393,9 @@ function camFillStats(rgba, w, h, q) {
     if (V.adjT) clearTimeout(V.adjT);
     V.adjT = setTimeout(function () { V.adjT = null; renderPreview(); }, 250);
   }
-  function adjZero() { if (!S.flow) return; S.flow.a = 0; adjSync(); adjRender(); }
-  function adjReset() { if (!S.flow) return; S.flow.b = 0; S.flow.c = 0; S.flow.s = 0; adjSync(); adjRender(); }
-  function adjTxt() { if (!S.flow) return; S.flow.s = (S.flow.s || 0) >= 0.5 ? 0 : 0.6; adjSync(); adjRender(); }
+  function adjZero() { if (!S.flow) return; flowArm(); S.flow.a = 0; adjSync(); adjRender(); }
+  function adjReset() { if (!S.flow) return; flowArm(); S.flow.b = 0; S.flow.c = 0; S.flow.s = 0; adjSync(); adjRender(); }
+  function adjTxt() { if (!S.flow) return; flowArm(); S.flow.s = (S.flow.s || 0) >= 0.5 ? 0 : 0.6; adjSync(); adjRender(); }
   function fitPrev() {
     var r = V.pv, im = $('rimg'), st = $('rstage');
     if (!r || !im.naturalWidth) return;
@@ -5061,6 +5425,7 @@ function camFillStats(rgba, w, h, q) {
     dupGate(r, function () { procCommit(r); }); // كشف المكررة قبل الحفظ
   };
   function procCommit(r) {
+    histArm();
     busy();
     var s = cur(); if (!s) { goHome(); return; }
     var tgt = (S.flow && S.flow.tg) || '';
@@ -5110,7 +5475,7 @@ function camFillStats(rgba, w, h, q) {
         if (old && old.nt) it.nt = 1; // الورقة مبتتضافش لوحدها: تعديل/تبديل الصورة يخليها زي ما هي، والإضافة بإيد المستخدم بس
         s.files[ed] = it;
         // تعديل من الأصل: القديمة بتتمسح (الأصل اتنسخ للجديدة). تصوير/صورة بدله: القديمة بتروح الأرشيف
-        if (old && old.f) { if (reEdit) { if (A) A.del(old.f); } else archAdd(s, old, 'r', 'rep'); }
+        if (old && old.f) { if (reEdit) delKeep(old.f); else archAdd(s, old, 'r', 'rep'); }
         markChanged(s);
         S.flow = null; save();
         showReceipts();
@@ -5459,6 +5824,7 @@ function camFillStats(rgba, w, h, q) {
     if (zOn('bstage')) return; // v7.2: الصورة متكبرة → السحب بيحرك الصورة مش الورقة
     if (e.touches && e.touches.length > 1) return;
     var p = evXY(e, $('bstage'));
+    histArm();
     V.td = { x: p[0], y: p[1], cx: s.batch.pos.cx, cy: s.batch.pos.cy };
     $('bHintW').style.display = 'none';
     if (e.preventDefault) e.preventDefault();
@@ -5487,6 +5853,7 @@ function camFillStats(rgba, w, h, q) {
   wpInit();
   function tagSize(d) {
     var s = cur(); if (!s || !s.batch) return;
+    histArm();
     var p = s.batch.pos, ns;
     // تحت الحجم الافتراضي: نفس خطوات v6 (×1.1). فوقه: خطوات أكبر (×1.15)، والرجوع بيقف على الافتراضي بالظبط
     if (d > 0) ns = p.s >= 1 ? p.s * 1.15 : Math.min(1, p.s * 1.1);
@@ -5503,6 +5870,7 @@ function camFillStats(rgba, w, h, q) {
   }
   function tagToggle() {
     var s = cur(); if (!s || !s.batch) return;
+    histArm();
     s.batch.on = !s.batch.on;
     if (s.batch.on) s.batch.nt = 0; // اتضافت بإيده
     else if (s.batch.fx) s.batch.nt = 1; // صورة ملف: رجعت زي ما كانت بالظبط من غير ورقة
@@ -5514,6 +5882,7 @@ function camFillStats(rgba, w, h, q) {
   }
   function tagReset() {
     var s = cur(); if (!s || !s.batch) return;
+    histArm();
     s.batch.pos = defTagPos(s.batch, V.th); s.batch.on = true; s.batch.nt = 0; tagBtn(s);
     save(); drawTag();
   }
@@ -5559,7 +5928,7 @@ function camFillStats(rgba, w, h, q) {
     if (old && old.nt) bi.nt = 1; // الورقة مبتتضافش لوحدها بعد تعديل الباتش
     s.parts[i] = bi;
     // تعديل من الأصل: القديمة بتتمسح (الأصل اتنسخ للجديدة). تصوير/صورة بدلها: القديمة بتروح الأرشيف
-    if (old && old.f) { if (reEdit) { if (A) A.del(old.f); } else archAdd(s, old, 'batch', 'rep'); }
+    if (old && old.f) { if (reEdit) delKeep(old.f); else archAdd(s, old, 'batch', 'rep'); }
     partsChanged(s, 'باتش رقم ' + (i + 1) + ' اتعدّل ✓');
   }
   // أي تغيير في الباتشات: الأرقام اللي اتكتبت أوتوماتيك تتشال، القراية تكمّل للي ناقص، والصورة المجمعة تتعمل تاني
@@ -5575,7 +5944,7 @@ function camFillStats(rgba, w, h, q) {
   function partsToOne(s) {
     var p = s.parts[0], on = s.batch ? s.batch.on : true, bnt = (s.batch && s.batch.nt) || p.nt ? 1 : 0;
     if (bnt) on = false;
-    if (s.batch && s.batch.m0 && s.batch.f !== p.f && A) A.del(s.batch.f);
+    if (s.batch && s.batch.m0 && s.batch.f !== p.f) delKeep(s.batch.f);
     s.batch = partItem(p); s.batch.on = on; s.batch.nt = bnt; if (bnt) s.batch.fx = 1; s.batch.pos = defTagPos(s.batch, tagAspect(s));
     s.ocrR = p.ocr && p.ocr.st === 'done' ? p.ocr.r : null;
     s.parts = null; s.pMan = false;
@@ -5590,7 +5959,7 @@ function camFillStats(rgba, w, h, q) {
   function partsDrop(s) {
     var i;
     for (i = 0; i < s.parts.length; i++) archAdd(s, s.parts[i], 'batch', 'rep');
-    if (s.batch && s.batch.m0 && A) A.del(s.batch.f);
+    if (s.batch && s.batch.m0) delKeep(s.batch.f);
     s.parts = null; s.pMan = false; s.ocrR = null;
   }
   function partsRecalc(s) { s.ocr = { st: 'run' }; save(); if (V.ocrJob) { if (V.screen === 'batch' && cur() === s) ocrRender(s, false); return; } ocrParts(s); }
@@ -5622,7 +5991,7 @@ function camFillStats(rgba, w, h, q) {
       return;
     }
     var old = s.batch;
-    if (old && old.m0 && old.f !== r.file && A) A.del(old.f);
+    if (old && old.m0 && old.f !== r.file) delKeep(old.f);
     s.batch = { f: r.file, t: r.thumb, w: r.w, h: r.h, pos: null, on: old ? old.on !== false : true, nt: old && old.nt ? 1 : 0, fx: old && old.fx ? 1 : 0, m0: 1, pa: r.pa && r.pa.length === 3 ? r.pa : null };
     s.batch.pos = defTagPos(s.batch, tagAspect(s));
     save();
@@ -5762,6 +6131,7 @@ function camFillStats(rgba, w, h, q) {
     var n = s.parts.length, h = '<div class="hd"></div><div class="tt">باتش رقم ' + (i + 1) + ' من ' + n + '</div>';
     h += '<div class="o" onclick="ptDo(\'inside\')">إضافة إيصال جوه الباتش ده</div>';
     h += '<div class="o" onclick="ptDo(\'erase\')">مسح إيصال من الباتش ده (٣×٥)</div>';
+    h += '<div class="o" onclick="ptDo(\'ink\')">كتابة وتوقيع على الباتش ده</div>';
     h += '<div class="o" onclick="ptDo(\'cam\')">صوّر تاني</div>';
     h += '<div class="o" onclick="ptDo(\'gal\')">بدّل من المعرض</div>';
     h += '<div class="o" onclick="ptDo(\'edit\')">تعديل (قص وفلتر)</div>';
@@ -5778,8 +6148,10 @@ function camFillStats(rgba, w, h, q) {
     saveFields();
     if (w === 'inside') { edAddInside('batch', i); return; }
     if (w === 'erase') { edEraseStart('batch', i); return; }
+    if (w === 'ink') { inkStart('batch', i, 'batch'); return; }
     if (w === 'up' || w === 'down') {
       var j = w === 'up' ? i - 1 : i + 1;
+      histArm();
       t = s.parts[i]; s.parts[i] = s.parts[j]; s.parts[j] = t;
       s.pMan = true; s.sent = false;
       ocrReset(s); save();
@@ -5791,6 +6163,7 @@ function camFillStats(rgba, w, h, q) {
       ask('تشيل باتش رقم ' + (i + 1) + '؟<br><small>الصورة بتتحفظ في الأرشيف</small>', 'شيله', 'لا', function (y) {
         if (!y) return;
         var x = cur(); if (!x || !x.parts || x.parts[i] !== p) return;
+        histArm();
         archAdd(x, p, 'batch', 'del');
         x.parts.splice(i, 1);
         if (x.parts.length < 2) { partsToOne(x); toast('باتش واحد فاضل'); return; }
@@ -5848,6 +6221,7 @@ function camFillStats(rgba, w, h, q) {
     var s = cur(); if (!s || !s.sys) { showBatch(); return; }
     ask('تشيل صورة السيستم؟<br><small>الباتش هيتبعت من غيرها — والصورة بتتحفظ في الأرشيف</small>', 'شيلها', 'لا', function (y) {
       if (!y) return;
+      histArm();
       archAdd(s, s.sys, 'sys', 'del');
       s.sys = null; s.sent = false; save();
       showBatch();
@@ -6012,11 +6386,13 @@ function camFillStats(rgba, w, h, q) {
     $('recPv').parentNode.style.display = s.files.length ? '' : 'none';
     V.pdfCompact = false; // v7.2: الإرسال من هنا دايماً بالأصل
     if (V.screen !== 'receipts') show('receipts');
+    var rf = $('recFoot'); if (rf) $('recBody').style.bottom = rf.offsetHeight + 'px';
   }
   function delRec(i) {
     var s = cur(); if (!s) return;
     ask('تشيل إيصال رقم ' + (i + 1) + '؟<br><small>بيتحفظ في الأرشيف وتقدر ترجّعه</small>', 'شيله', 'لا', function (y) {
       if (!y) return;
+      histArm();
       var it = s.files.splice(i, 1)[0];
       if (it) archAdd(s, it, 'r', 'del');
       markChanged(s); save(); showReceipts();
@@ -6034,6 +6410,7 @@ function camFillStats(rgba, w, h, q) {
     h += '<div class="o" onclick="pgDo(\'sel\')">' + (V.selRec === i ? 'شيل التحديد من الصورة دي' : 'حدّد الصورة دي (الإضافة الجاية جواها)') + '</div>';
     h += '<div class="o" onclick="pgDo(\'inside\')">إضافة إيصال جوه الصورة دي</div>';
     h += '<div class="o" onclick="pgDo(\'erase\')">مسح إيصال من الصورة دي (٣×٥)</div>';
+    h += '<div class="o" onclick="pgDo(\'ink\')">كتابة وتوقيع على الصفحة</div>';
     h += '<div class="o" onclick="pgDo(\'tag\')">' + (s.files[i].nt ? 'إضافة ورقة البيانات' : 'شيل ورقة البيانات') + '</div>';
     h += '<div class="o" onclick="pgDo(\'pdf\')">افتح PDF وضيف صفحاته على الملف</div>';
     h += '<div class="o" onclick="pgDo(\'edit\')">تعديل (قص وفلتر)</div>';
@@ -6055,6 +6432,7 @@ function camFillStats(rgba, w, h, q) {
     if (w === 'sel') { V.selRec = V.selRec === i ? -1 : i; if (V.screen !== 'pview') showReceipts(); toast(V.selRec >= 0 ? 'اتحددت الصورة رقم ' + (i + 1) + ' — الإضافة الجاية هتتحط جواها' : 'اتشال التحديد — الإضافة الجاية صفحة جديدة'); return; }
     if (w === 'inside') { V.selRec = i; edAddInside('rec', i); return; }
     if (w === 'erase') { edEraseStart('rec', i); return; }
+    if (w === 'ink') { inkStart('rec', i, V.screen === 'pview' ? 'pview' : 'receipts'); return; }
     if (w === 'tag') { recTag(i); return; }
     if (w === 'pdf') { openFileTap('rec'); return; }
     if (w === 'edit') { startEdit(i, false); return; }
@@ -6062,6 +6440,7 @@ function camFillStats(rgba, w, h, q) {
     if (w === 'del') { delRec(i); return; }
     if (w === 'up' || w === 'down') {
       var j = w === 'up' ? i - 1 : i + 1;
+      histArm();
       t = s.files[i]; s.files[i] = s.files[j]; s.files[j] = t;
       markChanged(s); save();
       if (V.screen === 'pview') pageView(j); else showReceipts();
@@ -6136,6 +6515,7 @@ function camFillStats(rgba, w, h, q) {
   function allPick(f) { V.allF = f; var e = document.querySelector('#dlgT .chw'); if (e) e.innerHTML = chipsHtml(f, 'allPick', ''); }
   function bulkStart(f) {
     var s = cur(); if (!s || !A || !A.reopen) return;
+    histArm();
     V.bulk = { sid: s.id, f: f, i: 0, n: s.files.length, ok: 0 };
     bulkNext();
   }
@@ -6159,7 +6539,7 @@ function camFillStats(rgba, w, h, q) {
       var old = s.files[b.i];
       s.files[b.i] = { f: r.file, t: r.thumb, w: r.w, h: r.h, o: r.orig || '', q: quadArr(f.quad), fl: b.f, u: r.used || '', r: f.rot || 0,
         a: f.a || 0, c: f.c || 0, b: f.b || 0, s: f.s || 0, nt: old.nt ? 1 : 0 };
-      if (A) A.del(old.f);
+      delKeep(old.f);
       b.ok++;
       if (s) markChanged(s);
     }
@@ -6200,7 +6580,7 @@ function camFillStats(rgba, w, h, q) {
     var its = wItems(s), n = 0, i, P;
     for (i = 0; i < its.length; i++) if (wHasO(its[i])) n++;
     if (!n) { toast('الصورة دي مفيهاش أصل — صوّرها تاني'); return; }
-    P = V.wp = { sid: s.id, n: its.length, tab: 0, tgt: -1, tagOn: true, ok: [], ws: [], s0: [], f0: [], tl: [], og: [], ogT: [], bad: [], ld: -1, th: tagAspect(s) };
+    P = V.wp = { sid: s.id, n: its.length, tab: 0, tgt: -1, tagOn: true, ok: [], ws: [], s0: [], f0: [], tl: [], og: [], ogT: [], bad: [], ld: -1, th: tagAspect(s), histU: [], histR: [], pend: null };
     for (i = 0; i < its.length; i++) {
       P.ok.push(wHasO(its[i]));
       P.ws.push(wpSet(its[i])); P.s0.push(wpSet(its[i]));
@@ -6358,6 +6738,7 @@ function camFillStats(rgba, w, h, q) {
     $('wpCropN').textContent = P.tgt < 0 && P.n > 1 ? 'القص على الصورة كلها بيتقص من كل باتش الجزء اللي برا الإطار — ولو عايز تقص ورقة لوحدها اختار «باتش 1» أو «باتش 2»' : 'الأصل محفوظ — «رجّع القص» بيرجّع القص اللي كان قبل ما تفتح الصفحة';
     $('wpEye').style.display = (sess(P.sid) || { batch: {} }).batch.on === false || (P.tab === 1 && !(P.tgt < 0 && P.n > 1)) ? 'none' : '';
     layoutStage('wpStage', 'wpFoot');
+    wpHistUi();
   }
   function wpLabels() {
     var P = V.wp, t = wpTgts(), w = P.ws[t[0]];
@@ -6368,16 +6749,21 @@ function camFillStats(rgba, w, h, q) {
   function wpTgt(i) { var P = V.wp; if (!P || (i >= 0 && !P.ok[i])) return; P.tgt = i; P.cr = null; wpUi(); wpRender(); if (i >= 0) wpKick(i); }
   function wpChange(fn, now0) {
     var P = V.wp, t = wpTgts(), i; if (!P) return;
+    wpArm();
     for (i = 0; i < t.length; i++) fn(P.ws[t[i]], t[i]);
+    if (now0) V.wpSliding = false;
+    if (!V.wpSliding) wpCommit();
     wpUi();
     if (P.dT) clearTimeout(P.dT);
     if (now0) wpKick(); else P.dT = setTimeout(function () { P.dT = null; if (V.wp === P) wpKick(); }, 250);
     wpBusyHint();
   }
   function wpPick(f) { var P = V.wp; wpChange(function (w, i) { w.fl = f ? f : P.s0[i].fl; }, true); }
-  function wpSl(id, key) {
+  function wpSl(id, key, fin) {
     var e = $(id), v = parseFloat(e.value) || 0;
+    V.wpSliding = !fin;
     wpChange(function (w) { w[key] = v; }, false);
+    if (fin) wpCommit();
   }
   function wpRot() { wpChange(function (w) { w.r = (w.r + 1) % 4; }, true); }
   function wpAng0() { wpChange(function (w) { w.a = 0; }, true); }
@@ -6385,6 +6771,7 @@ function camFillStats(rgba, w, h, q) {
   function wpCropFull() { var P = V.wp; P.cr = null; wpChange(function (w) { w.q = quadArr(window.CamDetect.inset(0)); w.trim = false; }, true); wpRender(); }
   function wpReset() {
     var P = V.wp, s = sess(P.sid), its = s ? wItems(s) : [], i, it, b; if (!P) return;
+    wpArm();
     for (i = 0; i < P.n; i++) {
       it = its[i]; if (!it || !P.ok[i]) continue;
       b = it.w0 || {};
@@ -6392,6 +6779,7 @@ function camFillStats(rgba, w, h, q) {
         a: b.a != null ? b.a : P.s0[i].a, q: (b.q ? wpQ(b.q) : P.s0[i].q).slice(0), trim: b.tm != null ? !!b.tm : (it.w0 ? !!S.trim : P.s0[i].trim) };
     }
     P.cr = null;
+    wpCommit();
     wpUi(); wpKick(); wpRender();
     toast('رجعت زي الأول — دوس «تمام» عشان تتطبق');
   }
@@ -6576,7 +6964,7 @@ function camFillStats(rgba, w, h, q) {
     var p = evXY(e, $('wpCv')), pts = wpCropPts(), i, best = -1, bd = 46 * 46, d;
     for (i = 0; i < 4; i++) { d = Math.pow(p[0] - pts[i][0], 2) + Math.pow(p[1] - pts[i][1], 2); if (d < bd) { bd = d; best = i; } }
     P.drag = best;
-    if (best >= 0) { if (e.preventDefault) e.preventDefault(); wpCropDraw(); }
+    if (best >= 0) { wpArm(); if (e.preventDefault) e.preventDefault(); wpCropDraw(); }
   }
   function wpCMove(e) {
     var P = V.wp; if (!P || P.drag == null || P.drag < 0) return;
@@ -6595,6 +6983,7 @@ function camFillStats(rgba, w, h, q) {
     P.drag = -1;
     if (wpCropMode() === 'one') { var i = wpCropI(); P.ws[i].q = P.ws[i].q.slice(0); wpKick(); }
     else wpAllApply();
+    wpCommit();
     wpCropDraw();
   }
   // الإطار → قص كل باتش من أصله
@@ -6634,10 +7023,11 @@ function camFillStats(rgba, w, h, q) {
   /** قص الهوامش البيضاء: بيدوّر على حدود الكتابة في المعاينة ويقص حواليها (بيظهر في الإطار و«رجّع القص» بيرجّعه). */
   function wpTrim() {
     var P = V.wp, t = wpTgts(), i, n = 0, wait = false; if (!P) return;
+    wpArm();
     for (i = 0; i < t.length; i++) { var k = t[i], tl = P.tl[k]; if (!tl || tl.key !== wpKey(P.ws[k])) { wait = true; continue; } if (wpTrimOne(k)) n++; }
     if (wait && !n) { toast('استنى المعاينة تخلص وجرّب تاني'); return; }
     if (!n) { toast('مفيش هوامش بيضا تتقص'); return; }
-    P.cr = null; wpUi(); wpKick(); wpRender();
+    P.cr = null; wpCommit(); wpUi(); wpKick(); wpRender();
     toast('اتقصت الهوامش البيضا' + (P.n > 1 ? ' (' + n + ' باتش)' : ''));
   }
   function wpTrimOne(i) {
@@ -6688,6 +7078,7 @@ function camFillStats(rgba, w, h, q) {
     V.wp = null;
     busy();
     if (!list.length) { showBatch(); toast('مفيش تغيير'); return; }
+    histArm();
     V.bulk = { wh: 1, sid: s.id, list: list, k: 0, ok: 0, reset: false, rotCh: rotCh };
     wNext();
   }
@@ -6724,7 +7115,7 @@ function camFillStats(rgba, w, h, q) {
           for (k in nw) if (nw.hasOwnProperty(k)) old[k] = nw[k];
           old.pos = L.geo || !old.pos ? defTagPos(old, tagAspect(s)) : fitTagPos(old.pos, old, tagAspect(s));
         }
-        if (A && L.f !== r.file) A.del(L.f);
+        if (L.f !== r.file) delKeep(L.f);
         b.ok++;
       } else if (A && r.file) A.del(r.file);
     }
@@ -6754,7 +7145,7 @@ function camFillStats(rgba, w, h, q) {
     var sl = [['wpB', 'b'], ['wpC', 'c'], ['wpS', 's'], ['wpA', 'a']], i;
     for (i = 0; i < sl.length; i++) (function (id, key) {
       $(id).oninput = function () { wpSl(id, key); };
-      $(id).onchange = function () { wpSl(id, key); };
+      $(id).onchange = function () { wpSl(id, key, true); };
     })(sl[i][0], sl[i][1]);
     zSetup('wpStage', ['wpMain', 'wpTag'], { busy: function () { return !!(V.wp && V.wp.tab === 1); } });
   }
@@ -6814,9 +7205,11 @@ function camFillStats(rgba, w, h, q) {
       s = { id: 's' + now(), kind: 'receipt', created: now(), date: todayDate(), dm: todayDM(), name: p.name, unit: p.unit, sent: false, fresh: false, files: [] };
       S.sessions.push(s);
     }
+    histArmS(s);
     s.files.push({ f: o.f, t: o.t, w: o.w, h: o.h, o: o.o || '', q: o.q || null, fl: o.fl || '', u: o.u || '', r: o.r || 0, a: o.a || 0, c: o.c || 0, b: o.b || 0, s: o.s || 0, nt: o.nt ? 1 : 0 });
     markChanged(s);
     S.archive.splice(i, 1);
+    histCommitS(s);
     save();
     toast('رجع لإيصالات ' + (s.date || '') + ' — رقم ' + s.files.length);
     openArch();
@@ -6827,7 +7220,7 @@ function camFillStats(rgba, w, h, q) {
       if (!y) return;
       var k = archIdx(at); if (k < 0) return;
       S.archive.splice(k, 1); save();
-      if (A) A.del(o.f);
+      delKeep(o.f);
       openArch();
     });
   }
@@ -6836,7 +7229,7 @@ function camFillStats(rgba, w, h, q) {
     ask('تمسح كل الأرشيف (' + n + ')؟<br><small>الصور هتتمسح نهائياً من التطبيق.</small>', 'امسح الكل', 'إلغاء', function (y) {
       if (!y) return;
       var l = S.archive, i; S.archive = []; save();
-      if (A) for (i = 0; i < l.length; i++) A.del(l[i].f);
+      for (i = 0; i < l.length; i++) delKeep(l[i].f);
       openArch();
     });
   }
@@ -6856,6 +7249,7 @@ function camFillStats(rgba, w, h, q) {
   }
   function rdBegin() {
     var p = V.rdP, s = cur(); if (!p || !s || s.files.length < 2) { V.rdP = null; return; }
+    histArm();
     var r = p.el.getBoundingClientRect(), g = p.el.cloneNode(true);
     g.removeAttribute('onclick'); g.className = 'th drag'; g.removeAttribute('data-i');
     g.style.position = 'fixed'; g.style.margin = '0'; g.style.zIndex = '60'; g.style.left = r.left + 'px'; g.style.top = r.top + 'px';
@@ -7385,6 +7779,7 @@ function camFillStats(rgba, w, h, q) {
     // عشان التحديث ميطلّعش اختيار حفظ من غير تعديل — وأي تعديل بعد كده يطلّعه عادي
     if (!s.ext.sig || s.ext.sig.indexOf('v2|') !== 0) { s.ext.sig = sig; save(); return; }
     if (sig === s.ext.sig) return;
+    if (V.histT && now() < V.histT) { extCheckSoon(); return; } // لسه بيتراجع خطوات — الاختيار يستنى
     // لسه في شغل شغال (قص/معرض/تجميع الصورة/فلتر على الكل/حوار مفتوح): نستنى لما يخلص
     // ونطلّع الاختيار مرة واحدة. قراية الأرقام مش بتأخّر الاختيار — هي مش جوه الملف المحفوظ
     if (V.bulk || V.mJob || (s.parts && s.batch && s.batch.stale) || qLeft() > 0 ||
@@ -7616,6 +8011,7 @@ function camFillStats(rgba, w, h, q) {
       return;
     }
     if (ctx === 'rec' && s && s.kind === 'receipt') {
+      histArm();
       for (i = 0; i < g.items.length; i++) s.files.push(ofItem(g.items[i]));
       s.fresh = false; markChanged(s); save(); showReceipts();
       toast(g.pdf ? 'اتضافت صفحات الـPDF (' + g.items.length + ') على ملف الإيصالات زي ما هي ✓' : 'اتضافت الصورة على ملف الإيصالات ✓');
@@ -7637,7 +8033,7 @@ function camFillStats(rgba, w, h, q) {
       S.cur = bs.id; save();
       for (i = 0; i < g.items.length; i++) ofAppend('batch', g.items[i]);
       if (bs.batch) { bs.batch.on = false; bs.batch.nt = 1; bs.batch.fx = 1; }
-      save(); showBatch(); extBase(bs); save();
+      save(); showBatch(); extBase(bs); delete histMap()[bs.id]; save();
       toast('الصورة اتفتحت كباتش زي ما هي ✓ ولو عايز الورقة شغّلها من زرار «ورقة»');
       ofNext(); return;
     }
@@ -7646,13 +8042,14 @@ function camFillStats(rgba, w, h, q) {
     for (i = 0; i < g.items.length; i++) rs.files.push(ofItem(g.items[i]));
     S.cur = rs.id; V.selRec = -1;
     save();
-    showReceipts(); extBase(rs); save();
+    showReceipts(); extBase(rs); delete histMap()[rs.id]; save();
     toast('الـPDF اتفتح كملف إيصالات زي ما هو ✓');
     ofNext();
   }
   function ofPick(w) { pgClose(); } // مفيش سؤال خلاص — دي بس عشان أي نداء قديم ميوقعش الصفحة
   function ofAppend(kind, it) {
     var s = cur(); if (!s) return;
+    histArm();
     var o = ofItem(it);
     if (kind === 'rec') {
       if (s.kind !== 'receipt') return;
@@ -7815,9 +8212,33 @@ function camFillStats(rgba, w, h, q) {
   window.onEdited = function (r) {
     busy();
     var e = V.ed;
-    if (!r || !r.ok) { toast('معرفتش أعدّل الصورة — جرّب تاني'); return; }
+    if (!r || !r.ok) { toast(e && e.mode === 'draw' ? 'معرفتش أكتب على الصورة — جرّب تاني' : 'معرفتش أعدّل الصورة — جرّب تاني'); return; }
     if (!e) return;
     V.ed = null;
+    histArm();
+    if (e.mode === 'draw') {
+      V.ink = null;
+      var sd = cur(); if (!sd) { goHome(); return; }
+      var od = edTargetItem(sd, e.tgt);
+      if (od) archAdd(sd, od, e.tgt.kind === 'rec' ? 'r' : 'batch', 'rep'); // النسخة اللي قبل الكتابة في الأرشيف
+      var nd = { f: r.file, t: r.thumb, w: r.w, h: r.h, o: '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0, nt: od && od.nt ? 1 : 0 };
+      if (e.tgt.kind === 'rec') {
+        sd.files[e.tgt.idx] = nd; markChanged(sd); save();
+        if (e.from === 'pview') pageView(e.tgt.idx); else showReceipts();
+        toast('الكتابة اتحطت على الصفحة ✓ والنسخة اللي قبلها في الأرشيف');
+      } else if (sd.parts) {
+        nd.ocr = od ? od.ocr : { st: 'run' };
+        sd.parts[e.tgt.idx] = nd; sd.sent = false; save();
+        mergeParts(sd, 'الكتابة اتحطت على الباتش ✓ والنسخة اللي قبلها في الأرشيف');
+        showBatch();
+      } else {
+        var ob = sd.batch || {};
+        sd.batch = { f: nd.f, t: nd.t, w: nd.w, h: nd.h, pos: ob.pos || null, on: ob.on, nt: nd.nt, fx: ob.fx ? 1 : 0, o: '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0 };
+        sd.sent = false; save(); showBatch();
+        toast('الكتابة اتحطت على الباتش ✓ والنسخة اللي قبلها في الأرشيف');
+      }
+      return;
+    }
     var s = cur(); if (!s) { goHome(); return; }
     var old = edTargetItem(s, e.tgt);
     if (old) archAdd(s, old, e.tgt.kind === 'rec' ? 'r' : 'batch', 'rep'); // النسخة اللي قبل التعديل بتفضل في الأرشيف/ملفاتي
@@ -7907,6 +8328,7 @@ function camFillStats(rgba, w, h, q) {
   function recTag(i) {
     var s = cur(); if (!s || s.kind !== 'receipt' || !s.files[i]) return;
     var it = s.files[i];
+    histArm();
     it.nt = it.nt ? 0 : 1;
     markChanged(s); save();
     toast(it.nt ? 'اتشالت ورقة البيانات من الصورة رقم ' + (i + 1) + ' — الصورة زي ما هي' : 'اتضافت ورقة البيانات على الصورة رقم ' + (i + 1) + ' ✓');
@@ -7941,6 +8363,7 @@ function camFillStats(rgba, w, h, q) {
     if (sc === 'wadjP') { wpCancel(); return; }
     if (sc === 'pview') { showReceipts(); return; }
     if (sc === 'edplace') { edCancel(); return; }
+    if (sc === 'ink') { inkCancel(); return; }
     if (sc === 'aview') { openArch(); return; }
     goHome();
   };
@@ -7957,6 +8380,7 @@ function camFillStats(rgba, w, h, q) {
     else if (V.screen === 'sysView') sysView();
     else if (V.screen === 'pview') pageView(V.pg);
     else if (V.screen === 'edplace') edLayout();
+    else if (V.screen === 'ink') inkLayout();
   };
   function resume() {
     var f = S.flow, s = cur();
@@ -7992,6 +8416,7 @@ function camFillStats(rgba, w, h, q) {
     $('cropOpen').innerHTML = ic('folder', TC('#4FC3F7')); $('resOpen').innerHTML = ic('folder', TC('#4FC3F7')); // زي فولدر «ملفاتي»
   }
   function initUi2() {
+    inkInit();
     $('lgImg').src = $('barLogo').src;
     var ins = [['inName', 'lfN'], ['inUnit', 'lfU']], i;
     for (i = 0; i < ins.length; i++) (function (a, b) {
@@ -8021,7 +8446,7 @@ function camFillStats(rgba, w, h, q) {
     archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
     wAdjOpen: wAdjOpen, wpOk: wpOk, wpTab: wpTab, wpTgt: wpTgt, wpPick: wpPick, wpRot: wpRot, wpAng0: wpAng0, wpCropBack: wpCropBack,
     wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpTrim: wpTrim, appUpdCheck: appUpdCheck,
-    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase };
+    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase, histUndo: histUndo, histRedo: histRedo, histArm: histArm, flowUndo: flowUndo, flowRedo: flowRedo, wpHistUndo: wpHistUndo, wpHistRedo: wpHistRedo, inkBatch: inkBatch, inkRec: inkRec, inkPv: inkPv, inkCancel: inkCancel, inkApply: inkApply, inkUndoStroke: inkUndoStroke, inkClear: inkClear, inkCol: inkCol, inkWid: inkWid };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;
   for (k in G) if (G.hasOwnProperty(k)) window[k] = G[k];
@@ -8032,7 +8457,7 @@ function camFillStats(rgba, w, h, q) {
   // v7 (الموقع): التحديث مبيعملش reload وهو بيقص/بيعالج صورة أو الكاميرا/المعرض مفتوحين
   window.A2RCanReload = function () {
     if ($('busy').style.display === 'block' || V.bulk || V.waitPrev || V.rd || V.wp || V.wpJ) return false;
-    if (V.screen === 'crop' || V.screen === 'result') return false;
+    if (V.screen === 'crop' || V.screen === 'result' || V.screen === 'ink') return false;
     if (S && S.flow && S.flow.stage === 'await') return false;
     return true;
   };
