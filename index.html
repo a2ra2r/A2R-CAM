@@ -1781,13 +1781,15 @@ input{-webkit-user-select:text;user-select:text}
   function saveItem(c, cb) {
     toJpeg(c, jpegQ(), function (jb) {
       if (!jb) { cb(null); return; }
-      var name = 'of_' + now() + '_' + Math.floor(Math.random() * 100000) + '.jpg', tn = name.replace('.jpg', '_t.jpg');
+      var name = 'of_' + now() + '_' + Math.floor(Math.random() * 100000) + '.jpg', tn = name.replace('.jpg', '_t.jpg'),
+        on = name.replace('.jpg', '_o.jpg'); // نسخة «الأصل» — من غيرها الفلتر/التدوير/التحسين مبيشتغلوش على الملف الخارجي
       var k = Math.min(1, 260 / Math.max(c.width, c.height));
       var tc = drawScaled(c, c.width, c.height, Math.max(1, Math.round(c.width * k)), Math.max(1, Math.round(c.height * k)));
       toJpeg(tc, 75, function (tb) {
-        var left = tb ? 2 : 1;
-        function saved() { if (--left > 0) return; cb({ f: name, t: tn, w: c.width, h: c.height }); }
+        var left = tb ? 3 : 2;
+        function saved() { if (--left > 0) return; cb({ f: name, t: tn, o: on, w: c.width, h: c.height }); }
         putFile(name, jb, saved);
+        putFile(on, jb, saved);
         if (tb) putFile(tn, tb, saved);
       });
     });
@@ -1970,7 +1972,7 @@ input{-webkit-user-select:text;user-select:text}
             freeImg(bu); freeImg(ou);
             saveItem(c, function (it) {
               if (!it) call('onEdited', { ok: false });
-              else call('onEdited', { ok: true, file: it.f, thumb: it.t, w: it.w, h: it.h });
+              else call('onEdited', { ok: true, file: it.f, thumb: it.t, orig: it.o || '', w: it.w, h: it.h });
               next();
             });
           } catch (e2) { freeImg(bu); freeImg(ou); call('onEdited', { ok: false }); next(); }
@@ -5800,13 +5802,14 @@ function camFillStats(rgba, w, h, q) {
     }
     if (w === 'edit') {
       if (!A || !A.reopen) { toast('التعديل محتاج آخر نسخة من التطبيق'); return; }
+      // من غير أصل (ملف خارجي اتفتح قبل كده): التعديل من الصورة الحالية نفسها زي ما هي
       var hasO = !!(p.o && (!A.exists || A.exists(p.o)));
-      if (!hasO) { toast('الصورة دي مفيهاش أصل — صوّرها تاني'); return; }
-      S.flow = { stage: 'await', sid: S.cur, tg: 'part', edit: i, q: p.q, o: true, rot: p.r || 0, fl: p.fl || S.filter.batch, direct: false,
-        a: p.a || 0, c: p.c || 0, b: p.b || 0, s: p.s || 0 };
+      S.flow = { stage: 'await', sid: S.cur, tg: 'part', edit: i, q: hasO ? p.q : null, o: hasO, rot: hasO ? (p.r || 0) : 0,
+        fl: hasO ? (p.fl || S.filter.batch) : 'original', direct: false,
+        a: hasO ? (p.a || 0) : 0, c: hasO ? (p.c || 0) : 0, b: hasO ? (p.b || 0) : 0, s: hasO ? (p.s || 0) : 0 };
       save();
       busy('بيفتح الباتش...');
-      A.reopen(p.o);
+      A.reopen(hasO ? p.o : p.f);
       return;
     }
     S.pickTg = 'part'; S.pickEd = i; save();
@@ -6172,11 +6175,19 @@ function camFillStats(rgba, w, h, q) {
   // كل التغييرات بتظهر في المعاينة (نسخة صغيرة لكل باتش من أصله) — والصورة الحقيقية بتتعمل من الأصل بالمقاس الكامل لما يدوس «تمام» بس.
   // «الورقة ظاهرة/مخفية» للمعاينة بس: مبيتحفظش ومبيأثرش على الباتش ولا الصورة اللي بتتبعت، وكل مرة الصفحة بتتفتح الورقة بتظهر.
   function wItems(s) { return s.parts ? s.parts : (s.batch ? [s.batch] : []); }
-  function wHasO(it) { return !!(it && it.o && (!A.exists || A.exists(it.o))); }
+  // الملف المفتوح من بره (أو بعد إضافة/مسح جوه الصورة) كان بييجي من غير «أصل» فالظبط
+  // كان بيرفض يشتغل والتعديل مبيتطبقش. دلوقتي له أصل من لحظة فتحه، واللي اتفتح قبل
+  // كده من غير أصل بيتعدّل من صورته الحالية نفسها وبعد أول تعديل بيبقى له أصل.
+  function wSrc(it) { return it && it.o && (!A.exists || A.exists(it.o)) ? it.o : (it && it.f) || ''; }
+  function wHasO(it) { var src = wSrc(it); return !!(src && (!A.exists || A.exists(src))); }
   function wClamp(v, a, b) { v = Math.round(v * 100) / 100; return v < a ? a : (v > b ? b : v); }
   function wpQ(q) { return q && q.length === 8 ? q : quadArr(window.CamDetect.inset(0)); }
   function wpQEq(a, b) { var i; a = wpQ(a); b = wpQ(b); for (i = 0; i < 8; i++) if (Math.abs(a[i] - b[i]) > 0.0005) return false; return true; }
   function wpSet(it) {
+    // من غير أصل: الصورة الحالية هي الأساس زي ما هي (أي فلتر/لف قديم مطبوع عليها خلاص)،
+    // فالبداية «أصلي» من غير لف ولا ضبط — والتعديل الجديد بس هو اللي يتطبق
+    if (!(it.o && (!A.exists || A.exists(it.o))))
+      return { fl: 'original', r: 0, b: 0, c: 0, s: 0, a: 0, q: wpQ(null).slice(0), trim: it.tm != null ? !!it.tm : !!S.trim };
     return { fl: it.fl || S.filter.batch, r: it.r || 0, b: it.b || 0, c: it.c || 0, s: it.s || 0, a: it.a || 0, q: wpQ(it.q).slice(0), trim: it.tm != null ? !!it.tm : !!S.trim };
   }
   function wpGeo(a, b) { return a.r !== b.r || Math.abs(a.a - b.a) > 0.01 || !wpQEq(a.q, b.q) || a.trim !== b.trim; }
@@ -6412,7 +6423,7 @@ function camFillStats(rgba, w, h, q) {
     V.wpJ = { wp: P, i: cand, st: op ? 'open' : 'prev' };
     if (!op) { wpPrev(); return; }
     P.ogT[cand] = 1;
-    try { A.reopen(it.o); } catch (e) { V.wpJ = null; P.ok[cand] = false; toast('معرفتش أفتح أصل باتش ' + (cand + 1)); }
+    try { A.reopen(wSrc(it)); } catch (e) { V.wpJ = null; P.ok[cand] = false; toast('معرفتش أفتح أصل باتش ' + (cand + 1)); }
   }
   function wpPrev() {
     var J = V.wpJ, P = J.wp, w = P.ws[J.i];
@@ -6689,7 +6700,7 @@ function camFillStats(rgba, w, h, q) {
     S.flow = { stage: 'await', sid: s.id, tg: '', edit: L.i, q: L.tg.q, o: true, rot: L.tg.r, fl: L.tg.fl,
       a: L.tg.a, c: L.tg.c, b: L.tg.b, s: L.tg.s };
     save();
-    A.reopen(it.o);
+    A.reopen(wSrc(it));
   }
   function wStep() {
     var f = S.flow, L = V.bulk.list[V.bulk.k];
@@ -7325,39 +7336,61 @@ function camFillStats(rgba, w, h, q) {
 
   // ---------------- حفظ الملف المفتوح من بره (واتساب/ملفات/فولدر): على نفس الملف أو ملف جديد ----------------
   // الملف اللي اتفتح من بره بيبقى له s.ext فيه الـURI/الاسم الأصلي. أي تعديل على محتواه
-  // (مسح، ترتيب، إضافة، تبديل، قص/فلتر، ورقة) بيطلّع اختيار: «حفظ على نفس الملف» (كتابة فوق
-  // الأصلي في مكانه بنفس الـURI) أو «إنشاء ملف جديد» (المستخدم يختار مكانه). لو الأصلي جاي
-  // للقراية بس (من POS2/تطبيق تاني) بيظهر بوضوح اختيار نفس الملف مرة واحدة من مختار النظام
-  // بإذن كتابة ثابت وبعدها الحفظ الجاي مباشر، أو إنشاء جديد، أو رجوع — مفيش حفظ صامت أبداً.
+  // مهما كان بسيط (مسح، ترتيب، إضافة، تبديل، قص، تدوير، فلتر، تحسين/ضبط، ورقة البيانات
+  // ومكانها وحجمها، الاسم/الوحدة/التاريخ اللي على الورقة، صورة السيستم) بيطلّع اختيار:
+  // «حفظ على نفس الملف» (كتابة فوق الأصلي في مكانه بنفس الـURI) أو «إنشاء ملف جديد»
+  // (المستخدم يختار مكانه). لو الأصلي جاي للقراية بس (من POS2/تطبيق تاني) بيظهر بوضوح
+  // اختيار نفس الملف مرة واحدة من مختار النظام بإذن كتابة ثابت وبعدها الحفظ الجاي مباشر،
+  // أو إنشاء جديد، أو رجوع — مفيش حفظ صامت أبداً.
+  // البصمة بتشمل كل اللي بيأثر على الملف المحفوظ، مش اسم الصورة بس — عشان تعديل بسيط
+  // مبيبدّلش اسم الملف (زي الاسم/الوحدة على الورقة أو صورة السيستم) يطلّع الاختيار برضو.
+  // اللي مبيتحسبش: خانات الأرقام (مش جوه الملف المحفوظ، والقراية بتملاها لوحدها فكانت
+  // هتطلّع الاختيار عند الفتح من غير تعديل)، وحالة القراية/الإرسال وبصمة المكررة.
+  function extItemSig(it) {
+    if (!it) return '';
+    return [it.f || '', it.t || '', it.w || 0, it.h || 0, it.o || '', JSON.stringify(it.q || null),
+      it.fl || '', it.u || '', it.r || 0, it.a || 0, it.c || 0, it.b || 0, it.s || 0,
+      it.nt ? 1 : 0, it.fx ? 1 : 0, it.tm == null ? '' : (it.tm ? 1 : 0),
+      JSON.stringify(it.w0 || null)].join(':');
+  }
   function extSig(s) {
     if (!s || !s.ext) return '';
-    var i, a = [];
+    var i, a = [], head = 'v2|' + s.kind + '|' + (s.name || '') + '|' + (s.unit || '') + '|' +
+      (s.date || '') + '|' + (s.dm || '') + '|';
     if (s.kind === 'receipt') {
-      for (i = 0; s.files && i < s.files.length; i++) a.push(s.files[i].f + (s.files[i].nt ? 'n' : 't'));
-      return 'r|' + a.join(',');
+      for (i = 0; s.files && i < s.files.length; i++) a.push(extItemSig(s.files[i]));
+      return head + a.join(',');
     }
-    if (s.parts) { for (i = 0; i < s.parts.length; i++) a.push(s.parts[i].f); }
-    else if (s.batch) a.push(s.batch.f);
+    if (s.parts) { for (i = 0; i < s.parts.length; i++) a.push(extItemSig(s.parts[i])); }
     var b = s.batch || {};
-    return 'b|' + a.join(',') + '|' + (b.on ? '1' : '0') + (b.nt ? 'n' : '') + '|' +
-      (b.on && b.pos ? Math.round(b.pos.cx * 200) + ',' + Math.round(b.pos.cy * 200) + ',' + Math.round(b.pos.s * 200) : '');
+    return head + a.join(',') + '|' + extItemSig(s.batch) + '|' + (b.on ? '1' : '0') + '|' +
+      (b.pos ? Math.round(b.pos.cx * 200) + ',' + Math.round(b.pos.cy * 200) + ',' + Math.round(b.pos.s * 200) : '') + '|' +
+      (b.m0 ? 1 : 0) + ':' + JSON.stringify(b.pa || null) + '|' +
+      (s.sys ? (s.sys.f || '') + ':' + (s.sys.w || 0) + 'x' + (s.sys.h || 0) : '');
   }
   function extBase(s) { if (s && s.ext) s.ext.sig = extSig(s); }
   function extCheckSoon() {
-    if (V.extT || V.extBusy) return;
+    if (V.extBusy) return;
+    // كل حفظ بيأجّل الفحص شوية: التعديلات المتتالية (كتابة/تكبير الورقة/فلتر على الكل)
+    // بتطلّع الاختيار مرة واحدة بعد ما يخلّص، مش في نص التعديل
+    if (V.extT) clearTimeout(V.extT);
     V.extT = setTimeout(function () { V.extT = null; extCheck(); }, 350);
   }
   function extCheck() {
     if (!S || V.extBusy || V.extAsk) return;
     var s = cur();
-    if (!s || !s.ext || !s.ext.sig) return;
+    if (!s || !s.ext) return;
     var sig = extSig(s);
+    // ملف اتفتح بنسخة قديمة (بصمة قديمة أو مفيش بصمة): البصمة الحالية هي الأساس،
+    // عشان التحديث ميطلّعش اختيار حفظ من غير تعديل — وأي تعديل بعد كده يطلّعه عادي
+    if (!s.ext.sig || s.ext.sig.indexOf('v2|') !== 0) { s.ext.sig = sig; save(); return; }
     if (sig === s.ext.sig) return;
-    // لسه في شغل شغال (قص/معرض/تجميع/فلتر على الكل/حوار مفتوح): نستنى لما يخلص ونطلّع الاختيار مرة واحدة
-    if (V.bulk || V.mJob || (s.parts && s.batch && s.batch.stale) || (s.parts && s.ocr && s.ocr.st === 'run') || qLeft() > 0 ||
+    // لسه في شغل شغال (قص/معرض/تجميع الصورة/فلتر على الكل/حوار مفتوح): نستنى لما يخلص
+    // ونطلّع الاختيار مرة واحدة. قراية الأرقام مش بتأخّر الاختيار — هي مش جوه الملف المحفوظ
+    if (V.bulk || V.mJob || (s.parts && s.batch && s.batch.stale) || qLeft() > 0 ||
         (S.flow && (S.flow.stage === 'crop' || S.flow.stage === 'result' || S.flow.stage === 'await')) ||
         $('dlg').style.display === 'block' || $('busy').style.display === 'block') { extCheckSoon(); return; }
-    if (V.screen !== 'receipts' && V.screen !== 'batch' && V.screen !== 'pview') return; // هيسأل لما يرجع للملف
+    if (V.screen !== 'receipts' && V.screen !== 'batch' && V.screen !== 'pview') { extCheckSoon(); return; } // هيسأل لما يرجع للملف — والفحص بيتكرر عشان الاختيار ميضيعش
     if (s.kind === 'receipt' && !(s.files && s.files.length)) {
       s.ext.sig = sig; save();
       toast('الملف بقى فاضي — مفيش حاجة تتحفظ على الملف الأصلي، وهو زي ما هو');
@@ -7788,7 +7821,7 @@ function camFillStats(rgba, w, h, q) {
     var s = cur(); if (!s) { goHome(); return; }
     var old = edTargetItem(s, e.tgt);
     if (old) archAdd(s, old, e.tgt.kind === 'rec' ? 'r' : 'batch', 'rep'); // النسخة اللي قبل التعديل بتفضل في الأرشيف/ملفاتي
-    var ni = { f: r.file, t: r.thumb, w: r.w, h: r.h, o: '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0, nt: old && old.nt ? 1 : 0 };
+    var ni = { f: r.file, t: r.thumb, w: r.w, h: r.h, o: r.orig || '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0, nt: old && old.nt ? 1 : 0 };
     if (e.tgt.kind === 'rec') {
       s.files[e.tgt.idx] = ni; markChanged(s); save(); showReceipts();
     } else if (s.parts) {
@@ -7796,7 +7829,7 @@ function camFillStats(rgba, w, h, q) {
       s.parts[e.tgt.idx] = ni; save(); partsChanged(s, '');
     } else {
       var on = s.batch ? s.batch.on : true;
-      s.batch = { f: ni.f, t: ni.t, w: ni.w, h: ni.h, pos: null, on: on, nt: ni.nt, fx: s.batch && s.batch.fx ? 1 : 0, o: '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0 };
+      s.batch = { f: ni.f, t: ni.t, w: ni.w, h: ni.h, pos: null, on: on, nt: ni.nt, fx: s.batch && s.batch.fx ? 1 : 0, o: ni.o, q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0 };
       s.batch.pos = defTagPos(s.batch, tagAspect(s));
       s.sent = false; ocrReset(s); save(); showBatch(); ocrStart(s);
     }
