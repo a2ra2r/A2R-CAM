@@ -1760,7 +1760,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.3';
+  var WEB_VER = 'web 3.4';
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -1857,7 +1857,63 @@ input{-webkit-user-select:text;user-select:text}
       })();
     });
   }
+  var extHandles = {}; // مقبض الملف الأصلي (لو المتصفح ادّاه) عشان الحفظ يبقى فوق نفس الملف في مكانه
   function openFileWeb() {
+    // متصفح بيدعم اختيار ملف بمقبض قابل للكتابة: نفتح بيه عشان «حفظ على نفس الملف» يشتغل فعلاً.
+    // لو مش مدعوم أو وقع، بنرجع لاختيار الملف العادي زي ما هو بالظبط (والحفظ على الأصلي هيقول إنه مش قابل للكتابة).
+    if (W.showOpenFilePicker) {
+      var doneP = false;
+      try {
+        W.showOpenFilePicker({ multiple: true, types: [{ description: 'صورة أو PDF', accept: { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'], 'application/pdf': ['.pdf'] } }] }).then(function (hs) {
+          if (doneP) return; doneP = true;
+          var list = [], k = 0;
+          (function one() {
+            if (k >= hs.length) { openFileList(list); return; }
+            var h = hs[k++];
+            h.getFile().then(function (f) { f._extHandle = h; list.push(f); one(); }, function () { one(); });
+          })();
+        }, function (e) {
+          if (doneP) return; doneP = true;
+          if (e && e.name === 'AbortError') { call('onOpenFiles', { ok: false, err: 'cancel' }); return; }
+          openFileInput();
+        });
+        return;
+      } catch (e0) { /* نكمل بالاختيار العادي */ }
+    }
+    openFileInput();
+  }
+  function openFileList(list) {
+    if (!list.length) { call('onOpenFiles', { ok: false, err: 'cancel' }); return; }
+    job(function (next) {
+      var items = [], k = 0, pdfBad = false;
+      (function one() {
+        if (k >= list.length) {
+          if (items.length) call('onOpenFiles', { ok: true, items: items });
+          else call('onOpenFiles', { ok: false, err: pdfBad ? 'pdfweb' : 'decode' });
+          next(); return;
+        }
+        var f = list[k], grp = 'g' + now() + '_' + k;
+        var isPdf = /pdf/i.test(f.type || '') || /\.pdf$/i.test(f.name || '');
+        k++;
+        function tag(its) {
+          var j;
+          for (j = 0; j < its.length; j++) {
+            its[j].srcName = f.name || '';
+            its[j].srcMime = f.type || (isPdf ? 'application/pdf' : 'image/jpeg');
+            if (f._extHandle) {
+              var key = 'h' + now() + '_' + Math.floor(Math.random() * 1000000);
+              extHandles[key] = f._extHandle;
+              its[j].srcKey = key;
+            }
+          }
+          items = items.concat(its);
+        }
+        if (isPdf) pdfFileItems(f, grp, function (its) { if (!its.length) pdfBad = true; tag(its); one(); });
+        else imgFileItem(f, function (it) { if (it) { it.pdf = 0; it.grp = grp; tag([it]); } one(); });
+      })();
+    });
+  }
+  function openFileInput() {
     var inp = D.createElement('input'), done = false, chk = null;
     inp.type = 'file'; inp.accept = 'image/*,application/pdf,.pdf'; inp.multiple = true;
     inp.style.cssText = 'position:fixed;left:-999px;top:0;width:1px;height:1px;opacity:0';
@@ -1870,22 +1926,7 @@ input{-webkit-user-select:text;user-select:text}
       var fs = inp.files, list = [], i;
       done = true; fin();
       for (i = 0; fs && i < fs.length; i++) list.push(fs[i]);
-      if (!list.length) { call('onOpenFiles', { ok: false, err: 'cancel' }); return; }
-      job(function (next) {
-        var items = [], k = 0, pdfBad = false;
-        (function one() {
-          if (k >= list.length) {
-            if (items.length) call('onOpenFiles', { ok: true, items: items });
-            else call('onOpenFiles', { ok: false, err: pdfBad ? 'pdfweb' : 'decode' });
-            next(); return;
-          }
-          var f = list[k], grp = 'g' + now() + '_' + k;
-          var isPdf = /pdf/i.test(f.type || '') || /\.pdf$/i.test(f.name || '');
-          k++;
-          if (isPdf) pdfFileItems(f, grp, function (its) { if (!its.length) pdfBad = true; items = items.concat(its); one(); });
-          else imgFileItem(f, function (it) { if (it) { it.pdf = 0; it.grp = grp; items.push(it); } one(); });
-        })();
-      });
+      openFileList(list);
     };
     try { inp.addEventListener('cancel', cancel); } catch (e) { /* ignore */ }
     W.addEventListener('focus', onFocus);
@@ -1936,6 +1977,107 @@ input{-webkit-user-select:text;user-select:text}
     openGalleryMulti: function () { pick(false, true); },
     openFile: function () { openFileWeb(); },
     composeEdit: function (json) { composeEditWeb(json); },
+    // حفظ الملف المعدّل: «نفس الملف» فوق الأصلي بمقبضه لو موجود، و«جديد» بمختار حفظ (أو تنزيل لو مفيش).
+    // مفيش حفظ صامت في مكان تاني: لو الأصلي مش قابل للكتابة بنرجّع err='nowrite' والصفحة بتقول كده بوضوح.
+    saveEdited: function (json) {
+      var a;
+      try { a = JSON.parse(json); } catch (e) { call('onSaveEdited', { ok: false, err: 'json' }); return; }
+      function done(r) { r.sid = a.sid || ''; r.mode = a.mode || ''; call('onSaveEdited', r); }
+      function blobOf(cb) {
+        if (a.kind === 'receipt') {
+          var i;
+          for (i = 0; i < a.files.length; i++) if (!mem[a.files[i]]) { cb(null); return; }
+          buildPdf(a.files, a.name, a.unit, a.date, function (pb) { cb(pb); }, false, a.nt || null);
+          return;
+        }
+        var m = mem[a.file];
+        if (!m) { cb(null); return; }
+        if (!a.on && a.mime !== 'image/png' && a.mime !== 'image/webp') { cb(m.b); return; } // من غير ورقة: الصورة المعدّلة زي ما هي
+        loadImg(m.b, function (im, u) {
+          if (!im) { freeImg(u); cb(null); return; }
+          try {
+            var Wd = im.naturalWidth, Hd = im.naturalHeight, c = canvas(Wd, Hd), g = c.getContext('2d');
+            g.drawImage(im, 0, 0);
+            freeImg(u);
+            var ty0 = 1e9, ty1 = -1e9;
+            if (a.on) {
+              var t = tagAtWidth(Wd * a.s, a.name, a.unit, a.date, true, null, a.s);
+              ty0 = a.cy * Wd - t.height / 2; ty1 = ty0 + t.height;
+              g.drawImage(t, a.cx * Wd - t.width / 2, ty0);
+            }
+            var cr = cropRows(a.pa, Hd, ty0, ty1);
+            if (cr) {
+              var hh = 0, yy = 0, q;
+              for (q = 0; q < cr.length; q++) hh += cr[q][1] - cr[q][0];
+              var c2 = canvas(Wd, hh), g2 = c2.getContext('2d');
+              g2.fillStyle = '#fff'; g2.fillRect(0, 0, Wd, hh);
+              for (q = 0; q < cr.length; q++) { g2.drawImage(c, 0, cr[q][0], Wd, cr[q][1] - cr[q][0], 0, yy, Wd, cr[q][1] - cr[q][0]); yy += cr[q][1] - cr[q][0]; }
+              c.width = 1; c.height = 1; c = c2;
+            }
+            if (a.mime === 'image/png' || a.mime === 'image/webp') {
+              // صيغة الناتج زي صيغة الأصلي
+              if (c.toBlob) c.toBlob(function (bb) { cb(bb); }, a.mime, 0.95);
+              else toJpeg(c, 95, function (jb) { cb(jb); });
+            } else toJpeg(c, 95, function (jb) { cb(jb); });
+          } catch (e2) { freeImg(u); cb(null); }
+        });
+      }
+      function writeTo(handle, blob, where, extraKey) {
+        function go() {
+          handle.createWritable().then(function (w) {
+            w.write(blob).then(function () {
+              w.close().then(function () { done({ ok: true, where: where, name: handle.name || a.title || '', srcKey: extraKey || '' }); },
+                function () { done({ ok: false, err: 'nowrite' }); });
+            }, function () { try { w.abort(); } catch (e) { /* ignore */ } done({ ok: false, err: 'nowrite' }); });
+          }, function () { done({ ok: false, err: 'nowrite' }); });
+        }
+        if (handle.queryPermission) {
+          handle.queryPermission({ mode: 'readwrite' }).then(function (st) {
+            if (st === 'granted') { go(); return; }
+            if (handle.requestPermission) handle.requestPermission({ mode: 'readwrite' }).then(function (st2) {
+              if (st2 === 'granted') go(); else done({ ok: false, err: 'nowrite' });
+            }, function () { done({ ok: false, err: 'nowrite' }); });
+            else done({ ok: false, err: 'nowrite' });
+          }, function () { go(); });
+        } else go();
+      }
+      // ملف جديد: مختار الحفظ بيفتح على طول مع الضغطة (المتصفح بيطلب حركة مستخدم)،
+      // والناتج بيتبني بعد ما يختار مكانه. لو مفيش مختار حفظ بيتنزّل باسمه في التنزيلات.
+      var pickP = null;
+      if (a.mode === 'new' && W.showSaveFilePicker) {
+        var types = a.kind === 'receipt'
+          ? [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }]
+          : [{ description: 'صورة', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } }];
+        try { pickP = W.showSaveFilePicker({ suggestedName: a.title || 'file', types: types }); }
+        catch (e0) { pickP = null; }
+      }
+      job(function (next) {
+        blobOf(function (blob) {
+          if (!blob) { done({ ok: false, err: 'build' }); next(); return; }
+          if (a.mode === 'same') {
+            var h = a.srcKey ? extHandles[a.srcKey] : null;
+            if (!h || !h.createWritable) { done({ ok: false, err: 'nowrite' }); next(); return; }
+            writeTo(h, blob, 'same');
+            next(); return;
+          }
+          if (pickP) {
+            pickP.then(function (h2) {
+              var key = 'h' + now() + '_' + Math.floor(Math.random() * 1000000);
+              extHandles[key] = h2;
+              // المفتاح بيرجع للصفحة عشان التعديل الجاي يكتب على نفس الملف الجديد لو اختار «نفس الملف»
+              writeTo(h2, blob, 'new', key);
+            }, function (e) {
+              if (e && e.name === 'AbortError') done({ ok: false, err: 'cancel' });
+              else { download({ b: blob, n: a.title || 'file' }); done({ ok: true, where: 'download', name: a.title || '' }); }
+            });
+            next(); return;
+          }
+          download({ b: blob, n: a.title || 'file' });
+          done({ ok: true, where: 'download', name: a.title || '' });
+          next();
+        });
+      });
+    },
     queueCount: function () { return qkeys.length; },
     queueNext: function () { job(nextQueued); },
     queueClear: function () { for (var i = 0; i < qkeys.length; i++) delFile(qkeys[i]); qkeys = []; },
@@ -4068,6 +4210,7 @@ function camFillStats(rgba, w, h, q) {
     try { localStorage.setItem(KEY, j); } catch (e) { stFull(true); return; }
     // نسخة سليمة احتياطية كل دقيقة على الأكتر (ولو المساحة مكفتهاش، بنسيب القديمة ومش بنزعّل حد)
     if (now() - bakT > 60000) { bakT = now(); if (!lsSet(BAK, j)) { /* ignore */ } }
+    extCheckSoon(); // ملف مفتوح من بره واتعدّل؟ اختيار الحفظ يظهر
   }
   // بعد ما الشاشة تجهز: لو الحالة كانت بايظة، نعرّف الموظف
   function loadNoteShow() {
@@ -6970,6 +7113,135 @@ function camFillStats(rgba, w, h, q) {
     toast(S.light ? 'الصور الجاية هتبقى أخف (أحسن للموبايلات الضعيفة)' : 'الصور الجاية بالجودة العالية');
   }
 
+  // ---------------- حفظ الملف المفتوح من بره (واتساب/ملفات/فولدر): على نفس الملف أو ملف جديد ----------------
+  // الملف اللي اتفتح من بره بيبقى له s.ext فيه الـURI/الاسم الأصلي. أي تعديل على محتواه
+  // (مسح، ترتيب، إضافة، تبديل، قص/فلتر، ورقة) بيطلّع اختيار: «حفظ على نفس الملف» (كتابة فوق
+  // الأصلي في مكانه بنفس الـURI) أو «إنشاء ملف جديد» (المستخدم يختار مكانه). لو الأصلي مش
+  // قابل للكتابة بتظهر رسالة واضحة واختيار إنشاء جديد — مفيش حفظ صامت في مكان تاني.
+  function extSig(s) {
+    if (!s || !s.ext) return '';
+    var i, a = [];
+    if (s.kind === 'receipt') {
+      for (i = 0; s.files && i < s.files.length; i++) a.push(s.files[i].f + (s.files[i].nt ? 'n' : 't'));
+      return 'r|' + a.join(',');
+    }
+    if (s.parts) { for (i = 0; i < s.parts.length; i++) a.push(s.parts[i].f); }
+    else if (s.batch) a.push(s.batch.f);
+    var b = s.batch || {};
+    return 'b|' + a.join(',') + '|' + (b.on ? '1' : '0') + (b.nt ? 'n' : '') + '|' +
+      (b.on && b.pos ? Math.round(b.pos.cx * 200) + ',' + Math.round(b.pos.cy * 200) + ',' + Math.round(b.pos.s * 200) : '');
+  }
+  function extBase(s) { if (s && s.ext) s.ext.sig = extSig(s); }
+  function extCheckSoon() {
+    if (V.extT || V.extBusy) return;
+    V.extT = setTimeout(function () { V.extT = null; extCheck(); }, 350);
+  }
+  function extCheck() {
+    if (!S || V.extBusy || V.extAsk) return;
+    var s = cur();
+    if (!s || !s.ext || !s.ext.sig) return;
+    var sig = extSig(s);
+    if (sig === s.ext.sig) return;
+    // لسه في شغل شغال (قص/معرض/تجميع/فلتر على الكل/حوار مفتوح): نستنى لما يخلص ونطلّع الاختيار مرة واحدة
+    if (V.bulk || V.mJob || (s.parts && s.batch && s.batch.stale) || (s.parts && s.ocr && s.ocr.st === 'run') || qLeft() > 0 ||
+        (S.flow && (S.flow.stage === 'crop' || S.flow.stage === 'result' || S.flow.stage === 'await')) ||
+        $('dlg').style.display === 'block' || $('busy').style.display === 'block') { extCheckSoon(); return; }
+    if (V.screen !== 'receipts' && V.screen !== 'batch' && V.screen !== 'pview') return; // هيسأل لما يرجع للملف
+    if (s.kind === 'receipt' && !(s.files && s.files.length)) {
+      s.ext.sig = sig; save();
+      toast('الملف بقى فاضي — مفيش حاجة تتحفظ على الملف الأصلي، وهو زي ما هو');
+      return;
+    }
+    if (s.kind === 'batch' && !s.batch) { s.ext.sig = sig; save(); return; }
+    extAsk(s, sig);
+  }
+  function extName(s) { return (s.ext && (s.ext.name || s.ext.name2)) || (s.kind === 'receipt' ? 'ملف الإيصالات' : 'صورة الباتش'); }
+  function extAsk(s, sig) {
+    V.extAsk = s.id;
+    var nm = esc(extName(s));
+    ask('<b>عدّلت الملف اللي فتحته من بره</b><br>«' + nm + '»<br>تحفظ التعديل فين؟',
+      'حفظ على نفس الملف', 'إنشاء ملف جديد', function (y) {
+        V.extAsk = '';
+        if (y) extSave(s, sig, 'same');
+        else extSave(s, sig, 'new');
+      });
+  }
+  function extSpec(s, mode) {
+    var o = { sid: s.id, mode: mode, kind: s.kind, name: s.name, unit: s.unit, date: s.date,
+      uri: (s.ext && s.ext.uri) || '', srcKey: (s.ext && s.ext.srcKey) || '',
+      mime: (s.ext && s.ext.mime) || '' };
+    if (s.kind === 'receipt') {
+      o.files = s.files.map(function (x) { return x.f; });
+      o.nt = s.files.map(function (x) { return x.nt ? 1 : 0; });
+      o.title = pdfName(s);
+      o.mime = 'application/pdf';
+    } else {
+      o.file = s.batch.f;
+      o.cx = s.batch.pos ? s.batch.pos.cx : 0.5;
+      o.cy = s.batch.pos ? s.batch.pos.cy : 0.5;
+      o.s = s.batch.pos ? s.batch.pos.s : 1;
+      o.on = !!s.batch.on;
+      o.pa = s.batch.m0 && s.batch.pa ? s.batch.pa : null;
+      o.title = 'باتش ' + unitFile(s.unit) + ' ' + s.dm + (o.mime === 'image/png' ? '.png' : o.mime === 'image/webp' ? '.webp' : '.jpg');
+      if (!o.mime || o.mime.indexOf('image/') !== 0) o.mime = 'image/jpeg';
+    }
+    return o;
+  }
+  function extSave(s, sig, mode) {
+    if (!A || !A.saveEdited) {
+      ask('<b>الحفظ على الملف محتاج آخر نسخة من التطبيق</b><br>التعديل محفوظ جوه التطبيق في «ملفاتي» بس، والملف الأصلي زي ما هو.', 'تمام', '', function () {});
+      s.ext.sig = sig; save();
+      return;
+    }
+    V.extBusy = s.id; V.extSig = sig; V.extMode = mode;
+    busy(mode === 'same' ? 'بيحفظ على نفس الملف...' : 'بيعمل ملف جديد...');
+    try { A.saveEdited(JSON.stringify(extSpec(s, mode))); }
+    catch (e) { busy(); V.extBusy = ''; extFail(s, sig, 'err'); }
+  }
+  function extFail(s, sig, err) {
+    if (err === 'cancel') {
+      s.ext.sig = extSig(s); save();
+      toast('ما اتحفظش ملف جديد — التعديل موجود جوه التطبيق، والملف الأصلي زي ما هو');
+      return;
+    }
+    if (err === 'nowrite') {
+      V.extAsk = s.id;
+      ask('<b>الملف الأصلي مش قابل للكتابة</b><br>«' + esc(extName(s)) + '» اتفتح للقراية بس (زي ملفات واتساب)، فمعرفتش أكتب فوقه في مكانه.<br>التعديل مااتحفظش في أي مكان تاني.',
+        'إنشاء ملف جديد', 'رجوع', function (y) {
+          V.extAsk = '';
+          if (y) extSave(s, sig, 'new');
+          else { s.ext.sig = extSig(s); save(); toast('التعديل موجود جوه التطبيق في «ملفاتي» — والملف الأصلي زي ما هو'); }
+        });
+      return;
+    }
+    V.extAsk = s.id;
+    ask('<b>الحفظ ما تمّش</b><br>معرفتش أكتب الملف المعدّل. التعديل موجود جوه التطبيق، والملف الأصلي زي ما هو ومفيش حاجة اتحفظت في مكان تاني.',
+      'إنشاء ملف جديد', 'رجوع', function (y) {
+        V.extAsk = '';
+        if (y) extSave(s, sig, 'new');
+        else { s.ext.sig = extSig(s); save(); }
+      });
+  }
+  window.onSaveEdited = function (r) {
+    busy();
+    var sid = (r && r.sid) || V.extBusy, s = sess(sid), sig = V.extSig || '';
+    V.extBusy = '';
+    if (!s || !s.ext) return;
+    if (r && r.ok) {
+      s.ext.sig = extSig(s);
+      if (r.uri) { s.ext.uri = r.uri; } // الملف الجديد بقى هو «نفس الملف» للتعديل الجاي
+      if (r.srcKey) { s.ext.srcKey = r.srcKey; }
+      if (r.name) { s.ext.name = r.name; }
+      save();
+      toast(r.where === 'download' ? 'اتعمل ملف جديد واتنزّل: ' + (r.name || '') + ' ✓'
+        : r.where === 'share' ? 'اختار هتحفظ الملف الجديد فين'
+        : 'اتحفظ على نفس الملف في مكانه ✓' + (r.name ? ' «' + r.name + '»' : ''));
+      extCheckSoon();
+      return;
+    }
+    extFail(s, sig || extSig(s), (r && r.err) || 'err');
+  };
+
   // ---------------- رجوع / استكمال ----------------
   // ---------------- تعديل الملفات (زي A2R): فتح صورة/PDF من بره، إضافة/مسح إيصال بشبكة ٣×٥ ----------------
   function mkSession(kind) {
@@ -7046,18 +7318,25 @@ function camFillStats(rgba, w, h, q) {
     }
     // فتح ملف على طول من غير سؤال: صورة = الباتش، PDF = ملف الإيصالات على التعديل.
     // اللي في الملف يظهر زي ما هو بالظبط من غير أي إضافة عليه.
+    // وبنفتكر الملف الأصلي (URI/اسم) عشان أي تعديل بعد كده يسأل: حفظ على نفس الملف ولا ملف جديد.
+    var src0 = g.items[0] || {};
+    var ext0 = { uri: src0.src || '', srcKey: src0.srcKey || '', name: src0.srcName || '', mime: src0.srcMime || '', pdf: g.pdf ? 1 : 0, sig: '' };
     if (!g.pdf) {
       var bs = mkSession('batch');
+      bs.ext = ext0;
       S.cur = bs.id; save();
       for (i = 0; i < g.items.length; i++) ofAppend('batch', g.items[i]);
-      if (bs.batch) { bs.batch.on = false; bs.batch.nt = 1; bs.batch.fx = 1; save(); showBatch(); }
+      if (bs.batch) { bs.batch.on = false; bs.batch.nt = 1; bs.batch.fx = 1; }
+      save(); showBatch(); extBase(bs); save();
       toast('الصورة اتفتحت كباتش زي ما هي ✓ ولو عايز الورقة شغّلها من زرار «ورقة»');
       ofNext(); return;
     }
     var rs = mkSession('receipt');
+    rs.ext = ext0;
     for (i = 0; i < g.items.length; i++) rs.files.push(ofItem(g.items[i]));
-    S.cur = rs.id; V.selRec = -1; save();
-    showReceipts();
+    S.cur = rs.id; V.selRec = -1;
+    save();
+    showReceipts(); extBase(rs); save();
     toast('الـPDF اتفتح كملف إيصالات زي ما هو ✓');
     ofNext();
   }
@@ -7326,7 +7605,7 @@ function camFillStats(rgba, w, h, q) {
   function batchAddInside() { var s = cur(); if (!s || !s.batch) return; if (s.parts) { toast('دوس على الباتش نفسه من الشريط اللي تحت واختار «إضافة إيصال جواه»'); return; } edAddInside('batch', -1); }
   function batchErase() { var s = cur(); if (!s || !s.batch) return; if (s.parts) { toast('دوس على الباتش نفسه من الشريط اللي تحت واختار «مسح إيصال منه»'); return; } edEraseStart('batch', -1); }
   window.onBackKey = function () {
-    if ($('dlg').style.display === 'block') { dlgClose(false); return; }
+    if ($('dlg').style.display === 'block') { if (!V.extAsk) dlgClose(false); return; } // اختيار الحفظ لازم يختار، الرجوع ميقفلوش
     if ($('menu').style.display === 'block') { closeMenu(); return; }
     if ($('sheet').style.display === 'block') { sheetCancel(); return; }
     if ($('psheet').style.display === 'block') { pgClose(); return; }
