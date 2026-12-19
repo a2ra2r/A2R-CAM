@@ -2138,7 +2138,41 @@ jobs:
                                   android.graphics.Canvas c = new android.graphics.Canvas(out);
                                   c.drawColor(0xFFFFFFFF);
                                   c.drawBitmap(base, expand ? colW : 0, 0, null);
-                                  if ("erase".equals(mode)) {
+                                  if ("draw".equals(mode)) {
+                                      // كتابة وتوقيع بقلم الإصبع: خطوط بنسب من مقاس الصورة بتتحرق فيها
+                                      JSONArray sts = a.optJSONArray("strokes");
+                                      if (sts == null || sts.length() == 0) throw new Exception("strokes");
+                                      for (int si = 0; si < sts.length(); si++) {
+                                          JSONObject st2 = sts.optJSONObject(si);
+                                          if (st2 == null) continue;
+                                          JSONArray pts = st2.optJSONArray("pts");
+                                          if (pts == null || pts.length() == 0) continue;
+                                          android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                                          int col = 0xFF111111;
+                                          try { col = 0xFF000000 | Integer.parseInt(st2.optString("c", "#111111").replace("#", ""), 16); } catch (Exception e2) { /* ignore */ }
+                                          p.setColor(col);
+                                          p.setStyle(android.graphics.Paint.Style.STROKE);
+                                          p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                                          p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+                                          p.setStrokeWidth(Math.max(1f, (float) st2.optDouble("w", 0.006) * bw));
+                                          if (pts.length() == 1) {
+                                              JSONArray q0 = pts.optJSONArray(0);
+                                              if (q0 != null) {
+                                                  p.setStyle(android.graphics.Paint.Style.FILL);
+                                                  c.drawCircle((float) q0.optDouble(0) * bw, (float) q0.optDouble(1) * bh, p.getStrokeWidth() / 2f, p);
+                                              }
+                                              continue;
+                                          }
+                                          android.graphics.Path path = new android.graphics.Path();
+                                          for (int pj = 0; pj < pts.length(); pj++) {
+                                              JSONArray q = pts.optJSONArray(pj);
+                                              if (q == null) continue;
+                                              float x = (float) q.optDouble(0) * bw, y = (float) q.optDouble(1) * bh;
+                                              if (pj == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                                          }
+                                          c.drawPath(path, p);
+                                      }
+                                  } else if ("erase".equals(mode)) {
                                       android.graphics.Paint p = new android.graphics.Paint();
                                       p.setColor(0xFFFFFFFF);
                                       int col = a.optInt("col", -1), row = a.optInt("row", -1);
