@@ -250,6 +250,7 @@ jobs:
               private static final int REQ_GAL = 12;
               private static final int REQ_FILE = 13; // فتح ملف (صورة/PDF) من أي برنامج
               private static final int REQ_SAVE_NEW = 14; // إنشاء ملف جديد للمعدّل (المستخدم يختار مكانه)
+              private static final int REQ_SAVE_PICK = 15; // اختيار نفس الملف الأصلي مرة واحدة بإذن كتابة ثابت
               private static final int REQ_BK_SAVE = 21; // v0.47: النسخة الاحتياطية ZIP — مكان الحفظ
               private static final int REQ_BK_OPEN = 22; // v0.47: النسخة الاحتياطية ZIP — اختيار الملف للاسترجاع
               private static final int MAX_SIDE = 2400;   // أقصى ضلع لصورة الكاميرا بعد التجهيز
@@ -528,6 +529,7 @@ jobs:
                   super.onActivityResult(req, res, data);
                   if (req == REQ_BK_SAVE || req == REQ_BK_OPEN) { bkResult(req, res, data); return; }
                   if (req == REQ_SAVE_NEW) { saveNewResult(res, data); return; }
+                  if (req == REQ_SAVE_PICK) { savePickResult(res, data); return; }
                   if (req == REQ_FILE) {
               if (res != RESULT_OK || data == null) {
                   JSONObject o = new JSONObject();
@@ -1042,8 +1044,10 @@ jobs:
 
               // ---------------- حفظ الملف المعدّل: على نفس الملف في مكانه أو إنشاء ملف جديد ----------------
               // الناتج بيتعمل الأول في ملف مؤقت جوه التطبيق، وبعدين بيتنسخ فوق الهدف. لو الهدف
-              // مش قابل للكتابة (واتساب بيبعت للقراية بس) بنرجّع err=nowrite والصفحة بتقول كده
-              // بوضوح وبتعرض إنشاء جديد — مفيش حفظ صامت في مكان تاني أبداً.
+              // مش قابل للكتابة (الملف جاي من POS2/واتساب للقراية بس) بنرجّع err=nowrite والصفحة
+              // بتعرض بوضوح: اختيار نفس الملف مرة واحدة من مختار النظام (ACTION_OPEN_DOCUMENT
+              // بإذن كتابة ثابت) وبعدها الحفظ فوقه في مكانه والحفظ الجاي مباشر، أو إنشاء جديد،
+              // أو رجوع — مفيش حفظ صامت في مكان تاني أبداً.
               private void saveDone(JSONObject a, boolean ok, String err, String where, String uri, String name) {
                   JSONObject o = new JSONObject();
                   try {
@@ -1054,6 +1058,7 @@ jobs:
                       o.put("name", name == null ? "" : name);
                       o.put("sid", a == null ? "" : a.optString("sid", ""));
                       o.put("mode", a == null ? "" : a.optString("mode", ""));
+                      o.put("picked", a == null ? "" : a.optString("_picked", ""));
                   } catch (Exception e) { /* ignore */ }
                   call("onSaveEdited", o);
               }
@@ -1128,10 +1133,14 @@ jobs:
                           File tmp = null;
                           OutputStream os = null;
                           InputStream in = null;
+                          boolean built = false;
                           try {
                               tmp = buildEdited(a);
+                              built = true;
                               // "wt" = كتابة مع تصفير الملف الأول، عشان ميفضلش بقايا من النسخة القديمة
-                              os = getContentResolver().openOutputStream(target, "wt");
+                              os = "file".equals(target.getScheme())
+                                      ? new FileOutputStream(new File(target.getPath()))
+                                      : getContentResolver().openOutputStream(target, "wt");
                               if (os == null) throw new SecurityException("open");
                               in = new FileInputStream(tmp);
                               byte[] buf = new byte[65536];
@@ -1142,10 +1151,14 @@ jobs:
                               in.close(); in = null;
                               saveDone(a, true, null, where, target.toString(), displayName(target));
                           } catch (Throwable t) {
-                              // صلاحية مرفوضة = الأصلي للقراية بس. غير كده خطأ حفظ عادي.
-                              boolean noWrite = t instanceof SecurityException
-                                      || String.valueOf(t).indexOf("Permission") >= 0
-                                      || String.valueOf(t).indexOf("permission") >= 0;
+                              // صلاحية مرفوضة في مرحلة الكتابة = الأصلي للقراية بس (الصفحة هتعرض
+                              // اختيار نفس الملف مرة واحدة). فشل تجهيز الناتج نفسه خطأ حفظ عادي.
+                              String m = String.valueOf(t).toLowerCase();
+                              boolean noWrite = built && (t instanceof SecurityException
+                                      || m.indexOf("permission") >= 0
+                                      || m.indexOf("read-only") >= 0 || m.indexOf("readonly") >= 0
+                                      || m.indexOf("not permitted") >= 0 || m.indexOf("access denied") >= 0
+                                      || m.indexOf("unsupportedoperation") >= 0);
                               saveDone(a, false, noWrite ? "nowrite" : "write", null, null, null);
                           } finally {
                               try { if (os != null) os.close(); } catch (Throwable t) { /* ignore */ }
@@ -1154,6 +1167,111 @@ jobs:
                           }
                       }
                   });
+              }
+
+              /** هل الملف اللي اختاره المستخدم هو نفسه الأصلي؟ بنتأكد قبل أي كتابة:
+                  نفس الـdocument id لو الاتنين من نفس المزوّد، أو نفس الاسم ونفس نوع الملف.
+                  لو مش هو، مفيش كتابة فوقه أبداً وبنرجّع wrongfile للصفحة تقول كده بوضوح. */
+              private boolean samePickedFile(JSONObject a, Uri picked) {
+                  try {
+                      String origUri = a.optString("uri", "");
+                      if (Build.VERSION.SDK_INT >= 19 && origUri.length() > 0) {
+                          Uri orig = Uri.parse(origUri);
+                          if (android.provider.DocumentsContract.isDocumentUri(this, orig)
+                                  && android.provider.DocumentsContract.isDocumentUri(this, picked)
+                                  && String.valueOf(orig.getAuthority()).equals(String.valueOf(picked.getAuthority()))) {
+                              String d1 = android.provider.DocumentsContract.getDocumentId(orig);
+                              String d2 = android.provider.DocumentsContract.getDocumentId(picked);
+                              return d1 != null && d1.equals(d2);
+                          }
+                      }
+                  } catch (Throwable t) { /* نكمل بفحص الاسم والنوع */ }
+                  String origName = a.optString("origName", "");
+                  String pickedName = displayName(picked);
+                  if (origName.length() > 0 && (pickedName.length() == 0 || !origName.equalsIgnoreCase(pickedName)))
+                      return false;
+                  String want = a.optString("mime", "");
+                  String got = null;
+                  try { got = getContentResolver().getType(picked); } catch (Throwable t) { /* ignore */ }
+                  if (want.length() > 0 && got != null && got.length() > 0
+                          && !"application/octet-stream".equals(got)) {
+                      boolean wantPdf = want.indexOf("pdf") >= 0;
+                      boolean gotPdf = got.indexOf("pdf") >= 0;
+                      boolean wantImg = want.startsWith("image/");
+                      boolean gotImg = got.startsWith("image/");
+                      if ((wantPdf && !gotPdf) || (wantImg && !gotImg)) return false;
+                  }
+                  return true;
+              }
+
+              /** اختيار نفس الملف الأصلي مرة واحدة من مختار النظام بإذن كتابة ثابت:
+                  ده الحل لما الملف جاي من تطبيق تاني (POS2/واتساب) للقراية بس. بعد الاختيار
+                  بنكتب فوقه في مكانه، والـURI الجديد بيرجع للصفحة تحفظه للأصل فالحفظ الجاي مباشر. */
+              private void pickSameFile(final JSONObject a, final String json) {
+                  if (Build.VERSION.SDK_INT < 19) { saveDone(a, false, "nopick", null, null, null); return; }
+                  ui.post(new Runnable() {
+                      @Override
+                      public void run() {
+                          try {
+                              String mime = a.optString("mime", "");
+                              if (mime.length() == 0)
+                                  mime = "receipt".equals(a.optString("kind", "")) ? "application/pdf" : "image/*";
+                              // نوع صورة غير قياسي (heic/jpg) ممكن يخفي الملف من المختار: نعمّمه
+                              if (mime.startsWith("image/") && !"image/jpeg".equals(mime) && !"image/png".equals(mime)
+                                      && !"image/webp".equals(mime) && !"image/gif".equals(mime) && !"image/bmp".equals(mime))
+                                  mime = "image/*";
+                              Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                              i.addCategory(Intent.CATEGORY_OPENABLE);
+                              i.setType(mime);
+                              i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                      | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                      | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                              // نفتح المختار عند مكان الملف الأصلي لو النظام يعرفه (أندرويد 8+)
+                              if (Build.VERSION.SDK_INT >= 26) {
+                                  try {
+                                      String ou = a.optString("uri", "");
+                                      if (ou.length() > 0) {
+                                          Uri orig = Uri.parse(ou);
+                                          if (android.provider.DocumentsContract.isDocumentUri(MainActivity.this, orig))
+                                              i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, orig);
+                                      }
+                                  } catch (Throwable t) { /* المختار يفتح عادي */ }
+                              }
+                              saveState = json;
+                              startActivityForResult(i, REQ_SAVE_PICK);
+                          } catch (Throwable t) {
+                              saveState = null;
+                              saveDone(a, false, "nopick", null, null, null);
+                          }
+                      }
+                  });
+              }
+
+              private void savePickResult(int res, Intent data) {
+                  final String json = saveState;
+                  saveState = null;
+                  JSONObject a = null;
+                  try { a = json == null ? null : new JSONObject(json); } catch (Exception e) { /* ignore */ }
+                  Uri u = (res == RESULT_OK && data != null) ? data.getData() : null;
+                  if (a == null || u == null) { saveDone(a, false, "pickcancel", null, null, null); return; }
+                  if (!samePickedFile(a, u)) {
+                      try { a.put("_picked", displayName(u)); } catch (Exception e) { /* ignore */ }
+                      saveDone(a, false, "wrongfile", null, null, null);
+                      return;
+                  }
+                  // إذن ثابت قراية وكتابة على نفس الملف: الحفظ الجاي مباشر من غير اختيار تاني.
+                  // لو النظام مادّاش إذن ثابت، الكتابة دلوقتي تتم والصفحة تقول كده بصراحة.
+                  boolean persisted = false;
+                  if (Build.VERSION.SDK_INT >= 19
+                          && (data.getFlags() & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
+                      int take = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                              | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                      if (take != 0) {
+                          try { getContentResolver().takePersistableUriPermission(u, take); persisted = true; }
+                          catch (Throwable t) { /* الكتابة دلوقتي لسه شغالة بالإذن المؤقت */ }
+                      }
+                  }
+                  writeEdited(a, u, persisted ? "samepick" : "samepicknp");
               }
 
               private void saveNewResult(int res, Intent data) {
@@ -1209,6 +1327,11 @@ jobs:
                   public void saveEdited(final String json) {
                       final JSONObject a;
                       try { a = new JSONObject(json); } catch (Exception e) { saveDone(null, false, "json", null, null, null); return; }
+                      if ("samepick".equals(a.optString("mode", ""))) {
+                          // الأصلي جاي للقراية بس: المستخدم يختار نفس الملف مرة واحدة بإذن كتابة ثابت
+                          pickSameFile(a, json);
+                          return;
+                      }
                       if ("same".equals(a.optString("mode", ""))) {
                           String uri = a.optString("uri", "");
                           if (uri.length() == 0) { saveDone(a, false, "nowrite", null, null, null); return; }
