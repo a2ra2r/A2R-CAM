@@ -272,6 +272,17 @@ input{-webkit-user-select:text;user-select:text}
 .mfrow .foldb{display:table-cell;width:52px;text-align:left;vertical-align:middle}
 .mfrow .foldb button{width:46px;height:40px;border:2px solid #1976D2;background:#EAF6FF;border-radius:12px;padding:0}
 .mfrow .foldb button img{width:26px;height:26px;vertical-align:middle}
+/* بحث «ملفاتي» بالاسم والتاريخ */
+.mfs{display:table;width:100%;margin:0 0 10px;border-spacing:6px 0}
+.mfs>div{display:table-cell;vertical-align:middle}
+.mfs .q{position:relative}
+.mfs input{width:100%;height:44px;border:1.5px solid #b9d2ee;border-radius:12px;background:#fff;padding:0 12px;font-size:15px;font-family:sans-serif;color:#0D2A5C;outline:none;box-sizing:border-box}
+.mfs input:focus{border-color:#1976D2}
+.mfs .d{width:148px}
+.mfs .d input{direction:ltr;text-align:center;font-size:14px;padding:0 6px}
+.mfs .x{width:44px}
+.mfs .x button{width:44px;height:44px;border:1.5px solid #b9d2ee;background:#fff;border-radius:12px;font-size:18px;color:#d32f2f;padding:0}
+.mfcnt{font-size:12px;color:#5b7aa6;margin:0 2px 8px}
 .fc2{padding-left:96px}
 .fc2 .ed{position:absolute;left:48px;top:50%;margin-top:-22px;width:44px;height:44px;border:0;background:none;padding:0}
 .fc2 .ed img{width:24px;height:24px}
@@ -4436,19 +4447,54 @@ function camFillStats(rgba, w, h, q) {
     e.innerHTML = ic(sent ? 'ok' : 'no', TC(sent ? '#2E9E4A' : '#8a99ad')) + (sent ? 'تم الإرسال' : 'لم يُرسل');
   }
   function when(t) { return dayKey(t) === dayKey() ? 'النهارده ' + time12(t) : (dayKey(t) === dayKey(now() - 864e5) ? 'امبارح ' + time12(t) : esc(new Date(t).getDate() + '/' + (new Date(t).getMonth() + 1)) + ' ' + time12(t)); }
-  function renderFiles() {
+  // بحث «ملفاتي» بالاسم والتاريخ: كلمة من الاسم/الوحدة/نوع الشغل، أو تاريخ يوم بعينه
+  function mfNorm(t) {
+    var ar = '٠١٢٣٤٥٦٧٨٩', b = '', i, ch, k;
+    t = String(t == null ? '' : t).toLowerCase();
+    for (i = 0; i < t.length; i++) {
+      ch = t.charAt(i); k = ar.indexOf(ch);
+      if (k >= 0) ch = String(k);
+      else if (ch === 'إ' || ch === 'أ' || ch === 'آ') ch = 'ا';
+      else if (ch === 'ة') ch = 'ه';
+      else if (ch === 'ى') ch = 'ي';
+      else if (ch === 'ـ') continue;
+      b += ch;
+    }
+    return b.replace(/\s+/g, ' ').replace(/^ | $/g, '');
+  }
+  function mfTitle(s) {
+    var f = s.fields || {};
+    return s.kind === 'batch' ? ('الباتش - ' + unitFile(s.unit) + ' ' + s.dm + (f.t ? ' - ' + f.t : '')) : ('إيصالات الدفع (' + (s.files ? s.files.length : 0) + ' صورة)');
+  }
+  function mfMatch(s) {
+    var q = mfNorm(V.mfq || ''), d = V.mfd || '';
+    if (d) {
+      var p = d.split('-'), dk = (+p[0]) + '-' + (+p[1]) + '-' + (+p[2]);
+      var sd = String(s.date || '').split('/'), sk = sd.length === 3 ? (+sd[2]) + '-' + (+sd[1]) + '-' + (+sd[0]) : '';
+      if (dayKey(s.created) !== dk && sk !== dk && !(s.sentAt && dayKey(s.sentAt) === dk)) return false;
+    }
+    if (!q) return true;
+    var dt = new Date(s.created);
+    var hay = mfNorm(mfTitle(s) + ' ' + (s.name || '') + ' ' + (s.unit || '') + ' ' + (s.date || '') + ' ' + (s.dm || '') + ' ' +
+      dt.getDate() + '/' + (dt.getMonth() + 1) + '/' + dt.getFullYear() + ' ' + dt.getDate() + '.' + (dt.getMonth() + 1));
+    var ws = q.split(' '), i;
+    for (i = 0; i < ws.length; i++) if (ws[i] && hay.indexOf(ws[i]) < 0) return false;
+    return true;
+  }
+  function mfSearch(v) { V.mfq = v; mfListFill(); }
+  function mfDate(v) { V.mfd = v || ''; mfListFill(); }
+  function mfClear() { V.mfq = ''; V.mfd = ''; renderFiles(); }
+  window.mfSearch = mfSearch; window.mfDate = mfDate; window.mfClear = mfClear;
+  function mfListHtml() {
     var l = S.sessions.slice().sort(function (a, b) { return b.created - a.created; });
-    var h = '', i, s, th, ti, sub, f;
+    var h = '', i, s, th, ti, sub, shown = 0, filtering = !!(mfNorm(V.mfq || '') || V.mfd);
     for (i = 0; i < l.length; i++) {
       s = l[i];
-      if (s.kind === 'batch') {
-        f = s.fields || {};
-        ti = 'الباتش - ' + esc(unitFile(s.unit) + ' ' + s.dm) + (f.t ? ' - ' + esc(f.t) : '');
-        th = s.batch ? '<div class="th2" style="background-image:url(' + RU('w/' + s.batch.t) + ')"></div>' : '<div class="th2 pdf">' + ic('receipt', TC('#1976D2')) + '</div>';
-      } else {
-        ti = 'إيصالات الدفع (' + (s.files ? s.files.length : 0) + ' صورة)';
-        th = (s.files && s.files.length) ? '<div class="th2" style="background-image:url(' + RU('w/' + s.files[0].t) + ')"></div>' : '<div class="th2 pdf">' + ic('pdf', TC('#d32f2f')) + '</div>';
-      }
+      if (!mfMatch(s)) continue;
+      shown++;
+      ti = esc(mfTitle(s));
+      if (s.kind === 'batch') th = s.batch ? '<div class="th2" style="background-image:url(' + RU('w/' + s.batch.t) + ')"></div>' : '<div class="th2 pdf">' + ic('receipt', TC('#1976D2')) + '</div>';
+      else th = (s.files && s.files.length) ? '<div class="th2" style="background-image:url(' + RU('w/' + s.files[0].t) + ')"></div>' : '<div class="th2 pdf">' + ic('pdf', TC('#d32f2f')) + '</div>';
       sub = s.sent ? ('اتبعت ✓ ' + when(s.sentAt || s.created) + ' - اضغط للتعديل') : (s.wasSent ? ('اتبعت قبل كده ✓ واتعدّل - ' + when(s.created) + ' - ابعته تاني') : ('لسه متبعتش - ' + when(s.created) + ' - اضغط للتعديل'));
       if (WEBP && s.pend && !s.sent) sub = 'شاركته - لسه متأكدتش إنه وصل - اضغط وأكّد';
       if (sessUn(s)) sub += '<br><b style="color:#d32f2f">فيه صور مش محفوظة (المساحة اتملت)</b>';
@@ -4457,10 +4503,20 @@ function camFillStats(rgba, w, h, q) {
         '<button class="ed" title="تعديل" onclick="editSession(event,\'' + s.id + '\')">' + ic('edit', TC('#1976D2')) + '</button>' +
         '<button class="dl" onclick="delSession(event,\'' + s.id + '\')">' + ic('del', TC('#d32f2f')) + '</button><div style="clear:both"></div></div>';
     }
+    if (filtering) h = '<div class="mfcnt">' + (shown ? ('النتائج: ' + shown + ' من ' + l.length) : 'مفيش حاجة مطابقة للبحث ده') + '</div>' + h;
     var na = S.archive.length;
-    if (na) h += '<div class="fc2 arc" onclick="openArch()"><div class="th2 pdf">' + ic('arch', TC('#1976D2')) + '</div>' +
+    if (na && !filtering) h += '<div class="fc2 arc" onclick="openArch()"><div class="th2 pdf">' + ic('arch', TC('#1976D2')) + '</div>' +
       '<div class="a">الأرشيف (' + na + ')</div><div class="b">الصور اللي اتشالت أو اتبدّلت — بتتمسح بإيدك بس</div><div style="clear:both"></div></div>';
-    $('files').innerHTML = '<div class="mfrow"><div class="mf">ملفاتي</div><div class="foldb"><button title="افتح ملف من الجهاز" onclick="openFileTap(\'home\')">' + ic('folder', TC('#1976D2')) + '</button></div></div>' + h + (ST() ? '<div id="stm" class="stm"></div>' : '');
+    return h;
+  }
+  function mfListFill() { var e = $('mfList'); if (e) e.innerHTML = mfListHtml(); }
+  function renderFiles() {
+    var filtering = !!(mfNorm(V.mfq || '') || V.mfd);
+    var bar = S.sessions.length ? '<div class="mfs"><div class="q"><input id="mfq" type="text" placeholder="ابحث بالاسم أو الوحدة أو التاريخ..." value="' + esc(V.mfq || '') + '" oninput="mfSearch(this.value)"></div>' +
+      '<div class="d"><input id="mfd" type="date" title="ابحث بتاريخ يوم" value="' + esc(V.mfd || '') + '" onchange="mfDate(this.value)"></div>' +
+      (filtering ? '<div class="x"><button title="امسح البحث" onclick="mfClear()">&#10005;</button></div>' : '') + '</div>' : '';
+    $('files').innerHTML = '<div class="mfrow"><div class="mf">ملفاتي</div><div class="foldb"><button title="افتح ملف من الجهاز" onclick="openFileTap(\'home\')">' + ic('folder', TC('#1976D2')) + '</button></div></div>' +
+      bar + '<div id="mfList">' + mfListHtml() + '</div>' + (ST() ? '<div id="stm" class="stm"></div>' : '');
     meterFill();
   }
   function delSession(ev, id) {
@@ -4998,8 +5054,12 @@ function camFillStats(rgba, w, h, q) {
       return;
     }
     if (V.bulk) { if (V.bulk.wh) wDone(r); else bulkDone(r); return; }
+    if (!r.ok) { busy(); toast('الذاكرة مكفتش أو حصلت مشكلة، جرّب تاني'); return; }
+    if (!cur()) { busy(); goHome(); return; }
+    dupGate(r, function () { procCommit(r); }); // كشف المكررة قبل الحفظ
+  };
+  function procCommit(r) {
     busy();
-    if (!r.ok) { toast('الذاكرة مكفتش أو حصلت مشكلة، جرّب تاني'); return; }
     var s = cur(); if (!s) { goHome(); return; }
     var tgt = (S.flow && S.flow.tg) || '';
     S.pickTg = '';
@@ -5064,7 +5124,118 @@ function camFillStats(rgba, w, h, q) {
       qToast(it, s.files.length);
       nextFromQueue();
     }
-  };
+    dupStamp(s, r); // بصمة الصورة الجديدة تتخزن معاها عشان الكشف الجاي يبقى أسرع
+  }
+  // ---------------- كشف الصورة المكررة قبل الحفظ ----------------
+  // بصمة شكلية (dHash) من الصورة المصغرة: نفس الورقة متصورة تاني أو نفس صورة المعرض
+  // بتطلع بصمة قريبة جداً. المقارنة: صور الشغل الحالي + شغل نفس النوع آخر ٧ أيام.
+  // أي عطل في الكشف = الحفظ يكمّل عادي، الكشف عمره ما يمنع الحفظ لوحده.
+  function dhOf(thumb, cb) {
+    if (!thumb) { cb(null); return; }
+    V.dhC = V.dhC || {};
+    if (V.dhC[thumb]) { cb(V.dhC[thumb]); return; }
+    var done = false;
+    function fin(v) { if (done) return; done = true; if (v) V.dhC[thumb] = v; cb(v); }
+    setTimeout(function () { fin(null); }, 2500);
+    try {
+      var im = new Image();
+      im.onload = function () {
+        try {
+          var c = document.createElement('canvas'); c.width = 9; c.height = 8;
+          var g = c.getContext('2d');
+          g.drawImage(im, 0, 0, 9, 8);
+          var px = g.getImageData(0, 0, 9, 8).data, b = '', x, y, i1, i2;
+          for (y = 0; y < 8; y++) for (x = 0; x < 8; x++) {
+            i1 = (y * 9 + x) * 4; i2 = i1 + 4;
+            b += (px[i1] * 299 + px[i1 + 1] * 587 + px[i1 + 2] * 114) > (px[i2] * 299 + px[i2 + 1] * 587 + px[i2 + 2] * 114) ? '1' : '0';
+          }
+          fin(b);
+        } catch (e) { fin(null); }
+      };
+      im.onerror = function () { fin(null); };
+      im.src = RU('w/' + thumb);
+    } catch (e2) { fin(null); }
+  }
+  function dhDist(a, b) {
+    if (!a || !b || a.length !== b.length) return 99;
+    var d = 0, i;
+    for (i = 0; i < a.length; i++) if (a.charAt(i) !== b.charAt(i)) d++;
+    return d;
+  }
+  function dupItems(x) {
+    var l = [], i;
+    if (!x) return l;
+    if (x.kind === 'receipt') { for (i = 0; x.files && i < x.files.length; i++) l.push({ it: x.files[i], lb: 'إيصال رقم ' + (i + 1) }); }
+    else {
+      if (x.parts) { for (i = 0; i < x.parts.length; i++) l.push({ it: x.parts[i], lb: 'باتش رقم ' + (i + 1) }); }
+      else if (x.batch) l.push({ it: x.batch, lb: 'صورة الباتش' });
+      if (x.sys) l.push({ it: x.sys, lb: 'صورة السيستم' });
+    }
+    return l;
+  }
+  function dupStamp(s, r) {
+    if (!s || !r || !V._dh) return;
+    var l = dupItems(s), i;
+    for (i = 0; i < l.length; i++) if (l[i].it.f === r.file) { l[i].it.dh = V._dh; save(); return; }
+  }
+  function dupGate(r, go) {
+    var s = cur(), tg = (S.flow && S.flow.tg) || '';
+    V._dh = null;
+    if (!s || tg === 'edplace' || !r.thumb) { go(); return; } // تعديل جوه صورة: مش صورة جديدة
+    // اللي هيتبدّل بالصورة دي مش بيتحسب مكرر منها
+    var skip = {}, ed = S.flow && S.flow.edit >= 0 ? S.flow.edit : -1, i, j;
+    if (tg === 'sys' && s.sys) skip[s.sys.f] = 1;
+    else if (s.kind === 'batch' && tg !== 'add' && tg !== 'part') { var bl = dupItems(s); for (i = 0; i < bl.length; i++) if (bl[i].lb !== 'صورة السيستم') skip[bl[i].it.f] = 1; }
+    else if (ed >= 0 && s.kind === 'receipt' && s.files[ed]) skip[s.files[ed].f] = 1;
+    else if (ed >= 0 && tg === 'part' && s.parts && s.parts[ed]) skip[s.parts[ed].f] = 1;
+    var cands = [], week = now() - 7 * 864e5;
+    for (i = 0; i < S.sessions.length; i++) {
+      var x = S.sessions[i];
+      if (x !== s && (x.kind !== s.kind || x.created < week)) continue;
+      var l = dupItems(x);
+      for (j = 0; j < l.length; j++) {
+        if (!l[j].it || !l[j].it.f || skip[l[j].it.f] || l[j].it.f === r.file) continue;
+        cands.push({ it: l[j].it, lb: l[j].lb + (x === s ? ' في الشغل ده' : ' في «ملفاتي» بتاريخ ' + (x.date || '')) });
+      }
+    }
+    if (!cands.length) { go(); return; }
+    busy('بيتأكد إن الصورة مش مكررة...');
+    dhOf(r.thumb, function (h) {
+      V._dh = h;
+      var best = null, k = 0, dirty = false;
+      function step() {
+        if (best && best.d <= 2) return finish();
+        if (k >= cands.length) return finish();
+        var cd = cands[k++];
+        if (r.orig && cd.it.o && cd.it.o === r.orig) { best = { d: 0, lb: cd.lb, exact: true }; return finish(); }
+        if (!h) return finish(); // معرفناش نحسب بصمة الجديدة: نكمّل من غير تنبيه
+        if (cd.it.dh) { var d0 = dhDist(h, cd.it.dh); if (d0 <= 6 && (!best || d0 < best.d)) best = { d: d0, lb: cd.lb }; return step(); }
+        dhOf(cd.it.t, function (h2) {
+          if (h2 && !cd.it.dh) { cd.it.dh = h2; dirty = true; }
+          var d = dhDist(h, h2);
+          if (d <= 6 && (!best || d < best.d)) best = { d: d, lb: cd.lb };
+          step();
+        });
+      }
+      function finish() {
+        busy();
+        if (dirty) save();
+        if (!best) { go(); return; }
+        ask('<b style="color:#d32f2f">خد بالك: الصورة دي ' + (best.d <= 2 ? 'مكررة' : 'شبه مكررة') + '!</b><br>' +
+          'شكلها نفس ' + esc(best.lb) + ' اللي محفوظة قبل كده.' +
+          '<br><small>لو دي نفس الورقة متصورة تاني دوس «إلغاء» ومش هتتحفظ. لو ورقة تانية شبهها دوس «أكمل واحفظ».</small>',
+          'أكمل واحفظ', 'إلغاء', function (y) {
+            if (y) { go(); return; }
+            if (A) { A.del(r.file); if (r.thumb) A.del(r.thumb); if (r.orig) A.del(r.orig); }
+            S.flow = null; S.pickTg = ''; save();
+            toast('اتلغى — الصورة المكررة مااتحفظتش');
+            if (cur() && qLeft() > 0) { showReceipts(); nextFromQueue(); }
+            else backToSession();
+          });
+      }
+      step();
+    });
+  }
   function backToCrop() { S.flow.stage = 'crop'; save(); startCrop(false); }
   function confirmShot() {
     busy('بيحفظ الورقة بالجودة الكاملة...');
