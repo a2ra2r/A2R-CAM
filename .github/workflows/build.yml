@@ -113,7 +113,9 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
               <!-- الكاميرا بتتفتح بتطبيق الكاميرا نفسه (Intent) فمش محتاجين إذن CAMERA -->
-              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="22" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
               <!-- تحديث التطبيق من GitHub (بيدوّر على نسخة جديدة وينزّلها) -->
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -1068,6 +1070,7 @@ jobs:
                           } catch (Throwable t) { /* المكان مش معروف */ }
                       }
                       o.put("place", place);
+                      o.put("allfiles", allFilesGranted() ? 1 : 0);
                   } catch (Exception e) { /* ignore */ }
                   call("onSaveEdited", o);
               }
@@ -1149,6 +1152,9 @@ jobs:
                               // كتابة مباشرة على المسار الحقيقي لو النظام سامح (من غير مختار)
                               if (!"file".equals(target.getScheme())) {
                                   String rp = realPathOf(target);
+                                  if (rp == null)
+                                      rp = findFileOnStorage(target,
+                                              a.optString("origName", ""));
                                   File direct = rp == null ? null : new File(rp);
                                   long wantSize = sizeOf(target);
                                   if (direct != null && direct.isFile() && direct.canWrite()
@@ -1703,6 +1709,125 @@ jobs:
                * معرّف مزوّد تاني أبداً (msf: وimage: وraw: مش فولدرات وبيفتحوا مكان غلط).
                * الاحتياطي: معرّف externalstorage نفسه، أو فولدر Download لملفات مزوّد التنزيلات.
                */
+
+              // إذن الوصول لكل الملفات: من غيره بحث مكتبة الوسائط عن ملف جاي من
+              // تطبيق تاني بيرجع فاضي، فمكان الأصلي ما بيتعرفش والمختار بيفتح
+              // «الأحدث» والملف مش بينهم. بالإذن ده مرة واحدة بنلاقيه ونكتب مباشر.
+              private boolean allFilesGranted() {
+                  try {
+                      if (Build.VERSION.SDK_INT >= 30)
+                          return android.os.Environment.isExternalStorageManager();
+                      if (Build.VERSION.SDK_INT >= 23)
+                          return checkSelfPermission(
+                              android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                              == android.content.pm.PackageManager.PERMISSION_GRANTED;
+                      return true;
+                  } catch (Throwable t) { return false; }
+              }
+
+              private boolean requestAllFilesAccess() {
+                  try {
+                      if (Build.VERSION.SDK_INT >= 30) {
+                          Intent i = new Intent(android.provider.Settings
+                              .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                              Uri.parse("package:" + getPackageName()));
+                          startActivity(i);
+                          return true;
+                      }
+                      if (Build.VERSION.SDK_INT >= 23) {
+                          requestPermissions(new String[]{
+                              android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                              android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 4109);
+                          return true;
+                      }
+                  } catch (Throwable t) {
+                      try {
+                          startActivity(new Intent(android.provider.Settings
+                              .ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                          return true;
+                      } catch (Throwable t2) { /* مفيش صفحة إذن */ }
+                  }
+                  return false;
+              }
+
+              private final java.util.HashMap<String, String> foundPathCache =
+                      new java.util.HashMap<String, String>();
+
+              // بحث في التخزين نفسه بالاسم (بعد التطبيع) والحجم لما العنوان
+              // جاي من تطبيق تاني ومفيهوش مسار. نسخة واحدة أو محسومة بوقت
+              // التعديل، غير كده null.
+              private String findFileOnStorage(Uri uri, String nameFallback) {
+                  if (!allFilesGranted() || uri == null) return null;
+                  String meta = displayName(uri);
+                  long size = sizeOf(uri);
+                  java.util.HashSet<String> wanted = new java.util.HashSet<String>();
+                  if (meta != null && meta.length() > 0) wanted.add(normName(meta));
+                  if (nameFallback != null && nameFallback.length() > 0)
+                      wanted.add(normName(nameFallback));
+                  if (wanted.isEmpty()) return null;
+                  String key = uri.toString() + "|" + wanted + "|" + size;
+                  String cached = foundPathCache.get(key);
+                  if (cached != null && new File(cached).isFile()) return cached;
+                  java.util.ArrayList<File> matches = new java.util.ArrayList<File>();
+                  java.util.ArrayDeque<Object[]> queue =
+                      new java.util.ArrayDeque<Object[]>();
+                  queue.add(new Object[]{new File("/storage/emulated/0"), 0});
+                  int visited = 0;
+                  while (!queue.isEmpty() && visited < 40000 && matches.size() <= 8) {
+                      Object[] cur = queue.poll();
+                      File dir = (File) cur[0];
+                      int depth = (Integer) cur[1];
+                      File[] kids = null;
+                      try { kids = dir.listFiles(); } catch (Throwable t) { }
+                      if (kids == null) continue;
+                      java.util.Arrays.sort(kids, new java.util.Comparator<File>() {
+                          @Override public int compare(File a, File b) {
+                              int ra = rank(a), rb = rank(b);
+                              return ra != rb ? ra - rb
+                                  : a.getName().compareTo(b.getName());
+                          }
+                          private int rank(File f) {
+                              String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+                              return "android".equals(n) ? 2 : n.startsWith(".") ? 1 : 0;
+                          }
+                      });
+                      for (int i = 0; i < kids.length; i++) {
+                          visited++;
+                          if (visited >= 40000) break;
+                          File f = kids[i];
+                          if (f.isDirectory()) {
+                              String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+                              if (depth < 7 && !".thumbnails".equals(n)
+                                      && !"cache".equals(n) && !".trash".equals(n)
+                                      && !"obb".equals(n))
+                                  queue.add(new Object[]{f, depth + 1});
+                          } else if (f.isFile() && wanted.contains(normName(f.getName()))
+                                  && (size <= 0 || f.length() == size)) {
+                              matches.add(f);
+                              if (matches.size() > 8) break;
+                          }
+                      }
+                  }
+                  File hit = null;
+                  if (matches.size() == 1) hit = matches.get(0);
+                  else if (matches.size() > 1) {
+                      long mod = modifiedOf(uri);
+                      File near = null;
+                      int nearCount = 0;
+                      if (mod > 0) {
+                          for (int i = 0; i < matches.size(); i++) {
+                              if (Math.abs(matches.get(i).lastModified() - mod) <= 2000) {
+                                  near = matches.get(i);
+                                  nearCount++;
+                              }
+                          }
+                      }
+                      if (nearCount == 1) hit = near;
+                  }
+                  if (hit != null) foundPathCache.put(key, hit.getAbsolutePath());
+                  return hit == null ? null : hit.getAbsolutePath();
+              }
+
               private Uri initialUriFor(Uri orig) { return initialUriFor(orig, ""); }
               private Uri initialUriFor(Uri orig, String origName) {
                   if (Build.VERSION.SDK_INT < 19 || orig == null) return null;
@@ -1714,6 +1839,11 @@ jobs:
                       String mp = mediaStoreUniquePath(orig, nm, sizeOf(orig));
                       if (mp != null) {
                           u = externalFolderUri(mp);
+                          if (u != null) return u;
+                      }
+                      String found = findFileOnStorage(orig, nm);
+                      if (found != null) {
+                          u = externalFolderUri(found);
                           if (u != null) return u;
                       }
                       if ("com.android.externalstorage.documents".equals(orig.getAuthority())
@@ -1856,6 +1986,20 @@ jobs:
                               }
                           }
                       });
+                  }
+
+                  @JavascriptInterface
+                  public boolean allFilesAccess() { return allFilesGranted(); }
+
+                  @JavascriptInterface
+                  public boolean requestAllFiles() {
+                      final boolean[] out = new boolean[]{false};
+                      ui.post(new Runnable() {
+                          @Override public void run() {
+                              out[0] = requestAllFilesAccess();
+                          }
+                      });
+                      return true;
                   }
 
                   /** حفظ الملف المعدّل: «نفس الملف» فوق الأصلي بنفس الـURI، أو «جديد» بمختار النظام. */
