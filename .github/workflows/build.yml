@@ -206,6 +206,9 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.content.pm.ResolveInfo;
+          import android.database.Cursor;
+          import android.graphics.BitmapFactory;
+          import android.provider.OpenableColumns;
           import android.graphics.Bitmap;
           import android.net.Uri;
           import android.os.Build;
@@ -246,6 +249,7 @@ jobs:
               private static final int REQ_CAM = 11;
               private static final int REQ_GAL = 12;
               private static final int REQ_FILE = 13; // فتح ملف (صورة/PDF) من أي برنامج
+              private static final int REQ_SAVE_NEW = 14; // إنشاء ملف جديد للمعدّل (المستخدم يختار مكانه)
               private static final int REQ_BK_SAVE = 21; // v0.47: النسخة الاحتياطية ZIP — مكان الحفظ
               private static final int REQ_BK_OPEN = 22; // v0.47: النسخة الاحتياطية ZIP — اختيار الملف للاسترجاع
               private static final int MAX_SIDE = 2400;   // أقصى ضلع لصورة الكاميرا بعد التجهيز
@@ -262,6 +266,7 @@ jobs:
               private volatile File previewFile = null;
               private Updater upd; // تحديث التطبيق من GitHub
               private volatile String bkState = null;      // بيانات الصفحة اللي هتتحط في الـZIP (مستنية مكان الحفظ)
+              private volatile String saveState = null;    // مواصفة حفظ الملف المعدّل (مستنية مكان الملف الجديد)
               private volatile String restoreState = null; // بيانات الصفحة اللي اتقرت من الـZIP (الصفحة بتاخدها وتدمجها)
 
               static File publicBase() {
@@ -522,6 +527,7 @@ jobs:
               protected void onActivityResult(int req, final int res, final Intent data) {
                   super.onActivityResult(req, res, data);
                   if (req == REQ_BK_SAVE || req == REQ_BK_OPEN) { bkResult(req, res, data); return; }
+                  if (req == REQ_SAVE_NEW) { saveNewResult(res, data); return; }
                   if (req == REQ_FILE) {
               if (res != RESULT_OK || data == null) {
                   JSONObject o = new JSONObject();
@@ -544,7 +550,7 @@ jobs:
                   call("onOpenFiles", o);
                   return;
               }
-              importUris(us, false);
+              importUris(us, false, data.getFlags());
               return;
                   }
                   if (req != REQ_CAM && req != REQ_GAL) return;
@@ -927,7 +933,35 @@ jobs:
                   }
               }
 
-              private void importUris(final ArrayList<Uri> us, final boolean ext) {
+              /** اسم الملف الأصلي زي ما هو عند صاحبه (للعرض في سؤال الحفظ). */
+              private String displayName(Uri u) {
+                  try {
+                      Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+                      if (c != null) {
+                          try {
+                              if (c.moveToFirst()) {
+                                  String n = c.getString(0);
+                                  if (n != null && n.length() > 0) return n;
+                              }
+                          } finally { c.close(); }
+                      }
+                  } catch (Throwable t) { /* ignore */ }
+                  try {
+                      String seg = u.getLastPathSegment();
+                      if (seg != null && seg.length() > 0) return Uri.decode(seg);
+                  } catch (Throwable t) { /* ignore */ }
+                  return "";
+              }
+
+              private void importUris(final ArrayList<Uri> us, final boolean ext, int flags) {
+                  // لو البرنامج اللي بعت الملف ادّى صلاحية ثابتة (قراية/كتابة)، ناخدها عشان الحفظ
+                  // على نفس الملف يفضل شغال حتى بعد ما التطبيق يتقفل ويتفتح.
+                  if (Build.VERSION.SDK_INT >= 19 && (flags & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
+                      int take = flags & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                      if (take != 0) for (Uri u : us) {
+                          try { getContentResolver().takePersistableUriPermission(u, take); } catch (Throwable t) { /* ignore */ }
+                      }
+                  }
                   if (ext) call("onOpenBusy", null); // ملف من بره: «بيفتح الملف» لحد ما يظهر على طول، مش واجهة البداية
                   worker.execute(new Runnable() {
                       @Override
@@ -943,6 +977,7 @@ jobs:
                                   try { mime = getContentResolver().getType(u); } catch (Throwable t) { /* ignore */ }
                                   boolean pdf = mime != null && mime.indexOf("pdf") >= 0;
                                   if (!pdf && mime == null && u.toString().toLowerCase().endsWith(".pdf")) pdf = true;
+                                  int before = items.length();
                                   try {
                                       if (pdf) {
                                           pdfItems(u, grp, items);
@@ -961,6 +996,16 @@ jobs:
                                       String m = String.valueOf(t.getMessage());
                                       if (m != null && m.indexOf("pdfold") >= 0) err = "pdfold";
                                       else if (err.length() == 0) err = "decode";
+                                  }
+                                  // الملف الأصلي (URI + اسم + نوع) بيروح للصفحة: أي تعديل بعد كده
+                                  // يسأل حفظ على نفس الملف في مكانه ولا إنشاء ملف جديد.
+                                  for (int k = before; k < items.length(); k++) {
+                                      try {
+                                          JSONObject it = items.getJSONObject(k);
+                                          it.put("src", u.toString());
+                                          it.put("srcName", displayName(u));
+                                          it.put("srcMime", mime == null ? (pdf ? "application/pdf" : "image/jpeg") : mime);
+                                      } catch (Throwable t) { /* ignore */ }
                                   }
                               }
                               o.put("ok", items.length() > 0);
@@ -992,9 +1037,141 @@ jobs:
                           if (u != null && !us.contains(u)) us.add(u);
                       }
                   } catch (Throwable t) { /* ignore */ }
-                  if (!us.isEmpty()) importUris(us, true);
+                  if (!us.isEmpty()) importUris(us, true, i.getFlags());
               }
 
+              // ---------------- حفظ الملف المعدّل: على نفس الملف في مكانه أو إنشاء ملف جديد ----------------
+              // الناتج بيتعمل الأول في ملف مؤقت جوه التطبيق، وبعدين بيتنسخ فوق الهدف. لو الهدف
+              // مش قابل للكتابة (واتساب بيبعت للقراية بس) بنرجّع err=nowrite والصفحة بتقول كده
+              // بوضوح وبتعرض إنشاء جديد — مفيش حفظ صامت في مكان تاني أبداً.
+              private void saveDone(JSONObject a, boolean ok, String err, String where, String uri, String name) {
+                  JSONObject o = new JSONObject();
+                  try {
+                      o.put("ok", ok);
+                      o.put("err", err == null ? "" : err);
+                      o.put("where", where == null ? "" : where);
+                      o.put("uri", uri == null ? "" : uri);
+                      o.put("name", name == null ? "" : name);
+                      o.put("sid", a == null ? "" : a.optString("sid", ""));
+                      o.put("mode", a == null ? "" : a.optString("mode", ""));
+                  } catch (Exception e) { /* ignore */ }
+                  call("onSaveEdited", o);
+              }
+
+              private int[] paOfSave(JSONObject a) {
+                  try {
+                      JSONArray x = a.optJSONArray("pa");
+                      if (x == null || x.length() < 3) return null;
+                      return new int[]{x.getInt(0), x.getInt(1), x.getInt(2)};
+                  } catch (Exception e) {
+                      return null;
+                  }
+              }
+
+              /** بيجهّز الناتج المعدّل (PDF الإيصالات أو صورة الباتش بالورقة) في ملف مؤقت. */
+              private File buildEdited(JSONObject a) throws Exception {
+                  File dir = new File(getCacheDir(), "saveout");
+                  dir.mkdirs();
+                  if ("receipt".equals(a.optString("kind", ""))) {
+                      JSONArray fs = a.getJSONArray("files");
+                      if (fs.length() == 0) throw new Exception("empty");
+                      File[] imgs = new File[fs.length()];
+                      for (int i = 0; i < imgs.length; i++) {
+                          String n = fs.getString(i);
+                          if (!safeName(n)) throw new Exception("name");
+                          imgs[i] = new File(workDir(), n);
+                          if (!imgs[i].exists()) throw new Exception("missing " + (i + 1));
+                      }
+                      boolean[] nt = new boolean[imgs.length];
+                      JSONArray nta = a.optJSONArray("nt");
+                      if (nta != null) for (int i = 0; i < imgs.length && i < nta.length(); i++) nt[i] = nta.optInt(i, 0) != 0;
+                      File out = new File(dir, "edited_" + System.currentTimeMillis() + ".pdf");
+                      if (!Pdf.build(imgs, out, a.optString("name", ""), a.optString("unit", ""), a.optString("date", ""), nt))
+                          throw new Exception("pdf");
+                      return out;
+                  }
+                  String file = a.getString("file");
+                  if (!safeName(file)) throw new Exception("name");
+                  File src = new File(workDir(), file);
+                  if (!src.exists()) throw new Exception("missing");
+                  File out = new File(dir, "edited_" + System.currentTimeMillis() + ".jpg");
+                  boolean ok = Img.composeBatch(src, out,
+                          (float) a.optDouble("cx", 0.5), (float) a.optDouble("cy", 0.5), (float) a.optDouble("s", 1),
+                          a.optBoolean("on", false), a.optString("name", ""), a.optString("unit", ""), a.optString("date", ""), paOfSave(a));
+                  if (!ok) throw new Exception("compose");
+                  // صيغة الناتج زي صيغة الأصلي (PNG/WebP ميتكتبش جواه JPEG)
+                  String mime = a.optString("mime", "");
+                  if ("image/png".equals(mime) || "image/webp".equals(mime)) {
+                      Bitmap b = BitmapFactory.decodeFile(out.getAbsolutePath());
+                      if (b == null) throw new Exception("decode");
+                      File conv = new File(dir, "edited_" + System.currentTimeMillis() + ("image/png".equals(mime) ? ".png" : ".webp"));
+                      OutputStream os = new FileOutputStream(conv);
+                      boolean cok;
+                      try {
+                          cok = b.compress("image/png".equals(mime) ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.WEBP, 95, os);
+                      } finally {
+                          try { os.close(); } catch (Throwable t) { /* ignore */ }
+                          b.recycle();
+                      }
+                      if (!cok) { conv.delete(); throw new Exception("convert"); }
+                      out.delete();
+                      return conv;
+                  }
+                  return out;
+              }
+
+              /** نسخ الناتج فوق الهدف بنفس الـURI (كتابة فوق الأصلي في مكانه). */
+              private void writeEdited(final JSONObject a, final Uri target, final String where) {
+                  worker.execute(new Runnable() {
+                      @Override
+                      public void run() {
+                          File tmp = null;
+                          OutputStream os = null;
+                          InputStream in = null;
+                          try {
+                              tmp = buildEdited(a);
+                              // "wt" = كتابة مع تصفير الملف الأول، عشان ميفضلش بقايا من النسخة القديمة
+                              os = getContentResolver().openOutputStream(target, "wt");
+                              if (os == null) throw new SecurityException("open");
+                              in = new FileInputStream(tmp);
+                              byte[] buf = new byte[65536];
+                              int n;
+                              while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                              os.flush();
+                              os.close(); os = null;
+                              in.close(); in = null;
+                              saveDone(a, true, null, where, target.toString(), displayName(target));
+                          } catch (Throwable t) {
+                              // صلاحية مرفوضة = الأصلي للقراية بس. غير كده خطأ حفظ عادي.
+                              boolean noWrite = t instanceof SecurityException
+                                      || String.valueOf(t).indexOf("Permission") >= 0
+                                      || String.valueOf(t).indexOf("permission") >= 0;
+                              saveDone(a, false, noWrite ? "nowrite" : "write", null, null, null);
+                          } finally {
+                              try { if (os != null) os.close(); } catch (Throwable t) { /* ignore */ }
+                              try { if (in != null) in.close(); } catch (Throwable t) { /* ignore */ }
+                              if (tmp != null) tmp.delete();
+                          }
+                      }
+                  });
+              }
+
+              private void saveNewResult(int res, Intent data) {
+                  final String json = saveState;
+                  saveState = null;
+                  JSONObject a = null;
+                  try { a = json == null ? null : new JSONObject(json); } catch (Exception e) { /* ignore */ }
+                  Uri u = (res == RESULT_OK && data != null) ? data.getData() : null;
+                  if (u == null || a == null) { saveDone(a, false, "cancel", null, null, null); return; }
+                  // الملف الجديد صلاحيته ثابتة: التعديل الجاي يقدر يكتب عليه لو اختار «نفس الملف»
+                  if (Build.VERSION.SDK_INT >= 19) {
+                      try {
+                          getContentResolver().takePersistableUriPermission(u,
+                                  Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                      } catch (Throwable t) { /* ignore */ }
+                  }
+                  writeEdited(a, u, "new");
+              }
               @Override
               protected void onNewIntent(Intent i) {
                   super.onNewIntent(i);
@@ -1027,6 +1204,78 @@ jobs:
                       });
                   }
 
+                  /** حفظ الملف المعدّل: «نفس الملف» فوق الأصلي بنفس الـURI، أو «جديد» بمختار النظام. */
+                  @JavascriptInterface
+                  public void saveEdited(final String json) {
+                      final JSONObject a;
+                      try { a = new JSONObject(json); } catch (Exception e) { saveDone(null, false, "json", null, null, null); return; }
+                      if ("same".equals(a.optString("mode", ""))) {
+                          String uri = a.optString("uri", "");
+                          if (uri.length() == 0) { saveDone(a, false, "nowrite", null, null, null); return; }
+                          writeEdited(a, Uri.parse(uri), "same");
+                          return;
+                      }
+                      ui.post(new Runnable() {
+                          @Override
+                          public void run() {
+                              String mime = a.optString("mime", "");
+                              if (mime.length() == 0) mime = "receipt".equals(a.optString("kind", "")) ? "application/pdf" : "image/jpeg";
+                              String title = a.optString("title", "");
+                              if (title.length() == 0) title = "receipt".equals(a.optString("kind", "")) ? "receipts.pdf" : "batch.jpg";
+                              if (Build.VERSION.SDK_INT >= 19) {
+                                  try {
+                                      Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                                      i.addCategory(Intent.CATEGORY_OPENABLE);
+                                      i.setType(mime);
+                                      i.putExtra(Intent.EXTRA_TITLE, title);
+                                      if (!getPackageManager().queryIntentActivities(i, 0).isEmpty()) {
+                                          saveState = json;
+                                          startActivityForResult(i, REQ_SAVE_NEW);
+                                          return;
+                                      }
+                                  } catch (Throwable t) { /* نكمل بالمشاركة */ }
+                              }
+                              // أندرويد قديم/مفيش مختار حفظ: مشاركة والمستخدم يختار يحفظ فين بنفسه
+                              shareEdited(a, mime, title);
+                          }
+                      });
+                  }
+
+                  /** آخر حل للملف الجديد: الناتج بيتبعت بمشاركة والمستخدم يختار مكانه (مفيش مكان صامت). */
+                  private void shareEdited(final JSONObject a, final String mime, final String title) {
+                      worker.execute(new Runnable() {
+                          @Override
+                          public void run() {
+                              try {
+                                  File tmp = buildEdited(a);
+                                  File base = getExternalCacheDir();
+                                  if (base == null) base = getCacheDir();
+                                  File dir = new File(base, "saveout");
+                                  dir.mkdirs();
+                                  final File out = new File(dir, title.replaceAll("[\\/:*?\"<>|]", " ").trim());
+                                  if (!copyFile(tmp, out)) throw new Exception("copy");
+                                  tmp.delete();
+                                  ui.post(new Runnable() {
+                                      @Override
+                                      public void run() {
+                                          try {
+                                              Intent i = new Intent(Intent.ACTION_SEND);
+                                              i.setType(mime);
+                                              i.putExtra(Intent.EXTRA_STREAM, shareUri(out));
+                                              i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                              startActivity(Intent.createChooser(i, "احفظ الملف الجديد"));
+                                              saveDone(a, true, null, "share", "", out.getName());
+                                          } catch (Throwable t) {
+                                              saveDone(a, false, "write", null, null, null);
+                                          }
+                                      }
+                                  });
+                              } catch (Throwable t) {
+                                  saveDone(a, false, "write", null, null, null);
+                              }
+                          }
+                      });
+                  }
                   /** إضافة إيصال جوه صورة (مكان فاضي/سحب/حجم/تكبير على جنب) أو مسح خانة ٣×٥ منها. */
                   @JavascriptInterface
                   public void composeEdit(final String json) {
