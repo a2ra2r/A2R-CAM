@@ -1064,7 +1064,7 @@ jobs:
                       if ("nowrite".equals(err) && a != null) {
                           try {
                               String ou = a.optString("uri", "");
-                              if (ou.length() > 0 && initialUriFor(Uri.parse(ou)) != null) place = 1;
+                              if (ou.length() > 0 && initialUriFor(Uri.parse(ou), a.optString("origName", "")) != null) place = 1;
                           } catch (Throwable t) { /* المكان مش معروف */ }
                       }
                       o.put("place", place);
@@ -1205,6 +1205,18 @@ jobs:
               /** هل الملف اللي اختاره المستخدم هو نفسه الأصلي؟ بنتأكد قبل أي كتابة:
                   نفس الـdocument id لو الاتنين من نفس المزوّد، أو نفس الاسم ونفس نوع الملف.
                   لو مش هو، مفيش كتابة فوقه أبداً وبنرجّع wrongfile للصفحة تقول كده بوضوح. */
+              /** تطبيع الاسم: الهمزة وأشكالها والتشكيل والتطويل وة/ه وى/ي
+                  اختلافات كتابة لنفس الملف، مش ملف تاني. */
+              private String normName(String s) {
+                  if (s == null) return "";
+                  String t = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC);
+                  t = t.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
+                      .replace('ٱ', 'ا').replace('ؤ', 'و').replace('ئ', 'ي')
+                      .replace('ى', 'ي').replace('ة', 'ه');
+                  t = t.replaceAll("[\u064B-\u0652\u0670\u0640]", "");
+                  return t.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ");
+              }
+
               private boolean samePickedFile(JSONObject a, Uri picked) {
                   try {
                       String origUri = a.optString("uri", "");
@@ -1215,7 +1227,9 @@ jobs:
                                   && String.valueOf(orig.getAuthority()).equals(String.valueOf(picked.getAuthority()))) {
                               String d1 = android.provider.DocumentsContract.getDocumentId(orig);
                               String d2 = android.provider.DocumentsContract.getDocumentId(picked);
-                              return d1 != null && d1.equals(d2);
+                              if (d1 != null && d1.equals(d2)) return true;
+                              // معرّف مختلف مش رفض لوحده: نفس الملف ممكن ييجي
+                              // بمعرّف من مزوّد ويتختار بمعرّف تاني، نكمل للاسم
                           }
                       }
                   } catch (Throwable t) { /* نكمل بفحص الاسم والنوع */ }
@@ -1226,13 +1240,17 @@ jobs:
                       if (ou.length() > 0) {
                           String op = realPathOf(Uri.parse(ou));
                           String pp = realPathOf(picked);
-                          if (op != null && pp != null)
-                              return normPath(op).equalsIgnoreCase(normPath(pp));
+                          if (op != null && pp != null
+                                  && normName(normPath(op)).equals(normName(normPath(pp))))
+                              return true;
+                          // مسار مختلف مش رفض لوحده لو الاسم بعد التطبيع هو
+                          // نفسه: المسار الأصلي ممكن يكون مستنتج غلط
                       }
                   } catch (Throwable t) { /* نكمل بفحص الاسم والنوع */ }
                   String origName = a.optString("origName", "");
                   String pickedName = displayName(picked);
-                  if (origName.length() > 0 && (pickedName.length() == 0 || !origName.equalsIgnoreCase(pickedName)))
+                  if (origName.length() > 0 && (pickedName.length() == 0
+                          || !normName(origName).equals(normName(pickedName))))
                       return false;
                   String want = a.optString("mime", "");
                   String got = null;
@@ -1566,18 +1584,33 @@ jobs:
                       String[] proj = Build.VERSION.SDK_INT >= 29
                               ? new String[]{"_data", "relative_path", "_display_name", "volume_name", "datemodified"}
                               : new String[]{"_data", "datemodified"};
-                      String sel = size > 0 ? "_display_name=? AND _size=?" : "_display_name=?";
-                      String[] args = size > 0 ? new String[]{name, String.valueOf(size)} : new String[]{name};
-                      Cursor c = getContentResolver().query(
-                              MediaStore.Files.getContentUri("external"), proj, sel, args, null);
+                      // البحث بالاسم الحرفي بيفشل مع اختلاف الهمزة: ندور
+                      // بالحجم وبعدين بالامتداد ونطابق بعد التطبيع
+                      String ext = name.lastIndexOf('.') > 0
+                              ? name.substring(name.lastIndexOf('.') + 1) : "";
+                      String[][] passes = size > 0
+                              ? new String[][]{{"_size=?", String.valueOf(size)},
+                                  {"_display_name LIKE ?", "%." + ext}}
+                              : new String[][]{{"_display_name LIKE ?", "%." + ext}};
+                      Cursor c = null;
+                      for (String[] pass : passes) {
+                          if (pass[1].length() <= 2) continue;
+                          c = getContentResolver().query(
+                                  MediaStore.Files.getContentUri("external"), proj,
+                                  pass[0], new String[]{pass[1]}, null);
+                          if (c != null && c.getCount() > 0) break;
+                          if (c != null) { c.close(); c = null; }
+                      }
                       if (c == null) return null;
                       ArrayList<String> paths = new ArrayList<String>();
                       ArrayList<String> modPaths = new ArrayList<String>();
                       long mod = -2;
                       try {
                           int rows = 0;
-                          while (c.moveToNext() && rows++ < 50) {
+                          while (c.moveToNext() && rows++ < 5000) {
                               String p = pathFromCursor(c);
+                              if (p != null && !normName(new File(p).getName())
+                                      .equals(normName(name))) continue;
                               if (p == null || paths.contains(p)) continue;
                               paths.add(p);
                               int mi = c.getColumnIndex("datemodified");
@@ -1659,11 +1692,19 @@ jobs:
                * معرّف مزوّد تاني أبداً (msf: وimage: وraw: مش فولدرات وبيفتحوا مكان غلط).
                * الاحتياطي: معرّف externalstorage نفسه، أو فولدر Download لملفات مزوّد التنزيلات.
                */
-              private Uri initialUriFor(Uri orig) {
+              private Uri initialUriFor(Uri orig) { return initialUriFor(orig, ""); }
+              private Uri initialUriFor(Uri orig, String origName) {
                   if (Build.VERSION.SDK_INT < 19 || orig == null) return null;
                   try {
                       Uri u = externalFolderUri(realPathOf(orig));
                       if (u != null) return u;
+                      String nm = origName != null && origName.length() > 0
+                              ? origName : displayName(orig);
+                      String mp = mediaStoreUniquePath(orig, nm, sizeOf(orig));
+                      if (mp != null) {
+                          u = externalFolderUri(mp);
+                          if (u != null) return u;
+                      }
                       if ("com.android.externalstorage.documents".equals(orig.getAuthority())
                               && android.provider.DocumentsContract.isDocumentUri(this, orig)) {
                           String docId = android.provider.DocumentsContract.getDocumentId(orig);
@@ -1715,7 +1756,7 @@ jobs:
                                   try {
                                       String ou = a.optString("uri", "");
                                       if (ou.length() > 0) {
-                                          Uri init = initialUriFor(Uri.parse(ou));
+                                          Uri init = initialUriFor(Uri.parse(ou), a.optString("origName", ""));
                                           if (init != null)
                                               i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, init);
                                       }
@@ -1840,7 +1881,7 @@ jobs:
                                           try {
                                               String ou = a.optString("uri", "");
                                               if (ou.length() > 0) {
-                                                  Uri init = initialUriFor(Uri.parse(ou));
+                                                  Uri init = initialUriFor(Uri.parse(ou), a.optString("origName", ""));
                                                   if (init != null)
                                                       i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, init);
                                               }
