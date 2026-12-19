@@ -505,7 +505,7 @@ input{-webkit-user-select:text;user-select:text}
 </div></div>
 <div id="busy"><div><i class="bsp"></i><span id="busyT">جاري المعالجة...</span></div></div>
 <div id="toast"></div>
-<div id="dlg"><div class="b"><div id="dlgT" style="margin-bottom:14px"></div><div class="trow" style="margin:0"><div><button class="btn alt" id="dlgNo">لا</button></div><div><button class="btn" id="dlgYes">نعم</button></div></div></div></div>
+<div id="dlg"><div class="b"><div id="dlgT" style="margin-bottom:14px"></div><div class="trow" style="margin:0"><div><button class="btn alt" id="dlgNo">لا</button></div><div><button class="btn" id="dlgYes">نعم</button></div></div><div class="trow" id="dlgThirdRow" style="margin:0;display:none"><div><button class="btn alt" id="dlgThird">رجوع</button></div></div></div></div>
 
 <script>
 /* A2R CAM — المظهر (ألوان + داكن/فاتح/النظام زي A2R). ES5 ومن غير متغيرات CSS (أندرويد 4.1):
@@ -1978,7 +1978,9 @@ input{-webkit-user-select:text;user-select:text}
     openFile: function () { openFileWeb(); },
     composeEdit: function (json) { composeEditWeb(json); },
     // حفظ الملف المعدّل: «نفس الملف» فوق الأصلي بمقبضه لو موجود، و«جديد» بمختار حفظ (أو تنزيل لو مفيش).
-    // مفيش حفظ صامت في مكان تاني: لو الأصلي مش قابل للكتابة بنرجّع err='nowrite' والصفحة بتقول كده بوضوح.
+    // لو الأصلي مش قابل للكتابة بنرجّع err='nowrite' والصفحة بتعرض بوضوح اختيار نفس الملف مرة
+    // واحدة من مختار النظام (samepick) عشان ناخد مقبض قابل للكتابة ونحفظ فوقه في مكانه،
+    // والمقبض بيتحفظ للأصل فالحفظ الجاي مباشر — مفيش حفظ صامت في مكان تاني أبداً.
     saveEdited: function (json) {
       var a;
       try { a = JSON.parse(json); } catch (e) { call('onSaveEdited', { ok: false, err: 'json' }); return; }
@@ -2051,9 +2053,37 @@ input{-webkit-user-select:text;user-select:text}
         try { pickP = W.showSaveFilePicker({ suggestedName: a.title || 'file', types: types }); }
         catch (e0) { pickP = null; }
       }
+      // اختيار نفس الملف مرة واحدة: المختار بيفتح على طول مع الضغطة (حركة مستخدم)،
+      // وبعد الاختيار بنتأكد إنه نفس اسم الأصلي قبل أي كتابة — غيره = wrongfile ومفيش كتابة.
+      var samePickP = null;
+      if (a.mode === 'samepick' && W.showOpenFilePicker) {
+        var types2 = a.kind === 'receipt'
+          ? [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }]
+          : [{ description: 'صورة', accept: { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'] } }];
+        try { samePickP = W.showOpenFilePicker({ multiple: false, types: types2 }); }
+        catch (e1) { samePickP = null; }
+      }
       job(function (next) {
         blobOf(function (blob) {
           if (!blob) { done({ ok: false, err: 'build' }); next(); return; }
+          if (a.mode === 'samepick') {
+            if (!samePickP) { done({ ok: false, err: 'nopick' }); next(); return; }
+            samePickP.then(function (hs) {
+              var h = hs && hs[0];
+              if (!h) { done({ ok: false, err: 'pickcancel' }); return; }
+              if (a.origName && h.name && a.origName.toLowerCase() !== h.name.toLowerCase()) {
+                done({ ok: false, err: 'wrongfile', picked: h.name }); return;
+              }
+              var key = 'h' + now() + '_' + Math.floor(Math.random() * 1000000);
+              extHandles[key] = h;
+              // المفتاح بيرجع للصفحة تحفظه للأصل: الحفظ الجاي على نفس الملف مباشر
+              writeTo(h, blob, 'samepick', key);
+            }, function (e) {
+              if (e && e.name === 'AbortError') done({ ok: false, err: 'pickcancel' });
+              else done({ ok: false, err: 'nopick' });
+            });
+            next(); return;
+          }
           if (a.mode === 'same') {
             var h = a.srcKey ? extHandles[a.srcKey] : null;
             if (!h || !h.createWritable) { done({ ok: false, err: 'nowrite' }); next(); return; }
@@ -4259,12 +4289,20 @@ function camFillStats(rgba, w, h, q) {
     }, ms || 6000);
   }
   function busy(t) { if (t) { $('busyT').textContent = t; $('busy').style.display = 'block'; } else $('busy').style.display = 'none'; }
-  var dlgCb = null;
+  var dlgCb = null, dlgThirdCb = null;
   function ask(msg, yes, no, cb) {
     $('dlgT').innerHTML = msg; $('dlgYes').textContent = yes; $('dlgNo').textContent = no;
     $('dlgNo').parentNode.style.display = no ? '' : 'none';
+    $('dlgThirdRow').style.display = 'none'; dlgThirdCb = null;
     var bx = document.querySelector('#dlg .b'); if (bx) bx.className = 'b';
     dlgCb = cb; $('dlg').style.display = 'block';
+  }
+  // نفس حوار ask بالظبط وزيادة اختيار تالت تحته (لما الاختيارات ٣: نفس الملف/جديد/رجوع)
+  function ask3(msg, yes, no, third, cb) {
+    ask(msg, yes, no, function (y) { cb(y ? 'yes' : 'no'); });
+    $('dlgThird').textContent = third;
+    $('dlgThirdRow').style.display = '';
+    dlgThirdCb = function () { cb('third'); };
   }
   window.A2RUI = { ask: ask, toast: toast, busy: busy };
   // ---------------- v7.3: المساحة (الموقع بس — في التطبيق A2RStore مش موجود فمفيش حاجة بتتغير) ----------------
@@ -4352,9 +4390,10 @@ function camFillStats(rgba, w, h, q) {
       if (u.est && u.quota && u.usage / u.quota > 0.9) toast('خد بالك: المساحة قربت تتملي (' + Math.round(u.usage / u.quota * 100) + '%) — امسح شغل قديم من «ملفاتي»');
     });
   }
-  function dlgClose(v) { $('dlg').style.display = 'none'; var c = dlgCb; dlgCb = null; if (c) c(v); }
+  function dlgClose(v) { $('dlg').style.display = 'none'; var c = dlgCb; dlgCb = null; dlgThirdCb = null; if (c) c(v); }
   $('dlgYes').onclick = function () { dlgClose(true); };
   $('dlgNo').onclick = function () { dlgClose(false); };
+  $('dlgThird').onclick = function () { $('dlg').style.display = 'none'; var c = dlgThirdCb; dlgCb = null; dlgThirdCb = null; if (c) c(); };
   function H() { return window.innerHeight || document.documentElement.clientHeight; }
   function W() { return window.innerWidth || document.documentElement.clientWidth; }
 
@@ -7116,8 +7155,9 @@ function camFillStats(rgba, w, h, q) {
   // ---------------- حفظ الملف المفتوح من بره (واتساب/ملفات/فولدر): على نفس الملف أو ملف جديد ----------------
   // الملف اللي اتفتح من بره بيبقى له s.ext فيه الـURI/الاسم الأصلي. أي تعديل على محتواه
   // (مسح، ترتيب، إضافة، تبديل، قص/فلتر، ورقة) بيطلّع اختيار: «حفظ على نفس الملف» (كتابة فوق
-  // الأصلي في مكانه بنفس الـURI) أو «إنشاء ملف جديد» (المستخدم يختار مكانه). لو الأصلي مش
-  // قابل للكتابة بتظهر رسالة واضحة واختيار إنشاء جديد — مفيش حفظ صامت في مكان تاني.
+  // الأصلي في مكانه بنفس الـURI) أو «إنشاء ملف جديد» (المستخدم يختار مكانه). لو الأصلي جاي
+  // للقراية بس (من POS2/تطبيق تاني) بيظهر بوضوح اختيار نفس الملف مرة واحدة من مختار النظام
+  // بإذن كتابة ثابت وبعدها الحفظ الجاي مباشر، أو إنشاء جديد، أو رجوع — مفيش حفظ صامت أبداً.
   function extSig(s) {
     if (!s || !s.ext) return '';
     var i, a = [];
@@ -7169,6 +7209,7 @@ function camFillStats(rgba, w, h, q) {
   function extSpec(s, mode) {
     var o = { sid: s.id, mode: mode, kind: s.kind, name: s.name, unit: s.unit, date: s.date,
       uri: (s.ext && s.ext.uri) || '', srcKey: (s.ext && s.ext.srcKey) || '',
+      origName: (s.ext && s.ext.name) || '',
       mime: (s.ext && s.ext.mime) || '' };
     if (s.kind === 'receipt') {
       o.files = s.files.map(function (x) { return x.f; });
@@ -7193,20 +7234,47 @@ function camFillStats(rgba, w, h, q) {
       s.ext.sig = sig; save();
       return;
     }
-    V.extBusy = s.id; V.extSig = sig; V.extMode = mode;
-    busy(mode === 'same' ? 'بيحفظ على نفس الملف...' : 'بيعمل ملف جديد...');
+    V.extBusy = s.id; V.extSig = sig; V.extMode = mode; V.extOldUri = (s.ext && s.ext.uri) || '';
+    busy(mode === 'same' ? 'بيحفظ على نفس الملف...'
+      : mode === 'samepick' ? 'اختار نفس الملف «' + extName(s) + '» من مختار النظام...'
+      : 'بيعمل ملف جديد...');
     try { A.saveEdited(JSON.stringify(extSpec(s, mode))); }
     catch (e) { busy(); V.extBusy = ''; extFail(s, sig, 'err'); }
   }
-  function extFail(s, sig, err) {
+  function extPickAsk(s, sig, msg) {
+    V.extAsk = s.id;
+    ask3(msg, 'اختار نفس الملف', 'إنشاء ملف جديد', 'رجوع', function (c) {
+      V.extAsk = '';
+      if (c === 'yes') extSave(s, sig, 'samepick');
+      else if (c === 'no') extSave(s, sig, 'new');
+      else { s.ext.sig = extSig(s); save(); toast('التعديل موجود جوه التطبيق في «ملفاتي» — والملف الأصلي زي ما هو'); }
+    });
+  }
+  function extFail(s, sig, err, picked) {
+    var nm = esc(extName(s));
     if (err === 'cancel') {
       s.ext.sig = extSig(s); save();
       toast('ما اتحفظش ملف جديد — التعديل موجود جوه التطبيق، والملف الأصلي زي ما هو');
       return;
     }
     if (err === 'nowrite') {
+      extPickAsk(s, sig, V.extMode === 'samepick'
+        ? '<b>الملف اللي اخترته لسه مش قابل للكتابة</b><br>«' + nm + '» معرفتش أكتب فوقه حتى بعد الاختيار، فما اتحفظش حاجة في أي مكان تاني.<br>جرّب تختار نفس الملف تاني من مكانه الأصلي، أو اعمل ملف جديد.'
+        : '<b>الملف الأصلي جاي للقراية بس</b><br>«' + nm + '» اتفتح من تطبيق تاني من غير إذن كتابة، فمعرفتش أكتب فوقه في مكانه.<br>اختار <b>نفس الملف</b> مرة واحدة من مختار النظام عشان آخد إذن كتابة ثابت، وبعدها هحفظ فوقه في مكانه والحفظ الجاي هيبقى مباشر من غير اختيار.<br>التعديل مااتحفظش في أي مكان تاني.');
+      return;
+    }
+    if (err === 'pickcancel') {
+      extPickAsk(s, sig, '<b>ما اخترتش الملف</b><br>ما اتحفظش حاجة، و«' + nm + '» الأصلي زي ما هو والتعديل موجود جوه التطبيق.<br>لو عايز تحفظ فوق نفس الملف في مكانه، اختاره مرة واحدة من مختار النظام.');
+      return;
+    }
+    if (err === 'wrongfile') {
+      extPickAsk(s, sig, '<b>ده مش نفس الملف الأصلي</b><br>' + (picked ? 'اللي اخترته «' + esc(picked) + '» و' : '') +
+        'الأصلي «' + nm + '»، فما كتبتش فوق اللي اخترته ولا حفظت في أي مكان تاني.<br>اختار نفس الملف الأصلي بالظبط عشان أحفظ فوقه في مكانه.');
+      return;
+    }
+    if (err === 'nopick') {
       V.extAsk = s.id;
-      ask('<b>الملف الأصلي مش قابل للكتابة</b><br>«' + esc(extName(s)) + '» اتفتح للقراية بس (زي ملفات واتساب)، فمعرفتش أكتب فوقه في مكانه.<br>التعديل مااتحفظش في أي مكان تاني.',
+      ask('<b>مختار النظام مش متاح هنا</b><br>معرفتش أفتح مختار الملفات عشان آخد إذن كتابة على «' + nm + '»، فما اتحفظش حاجة فوقه ولا في أي مكان تاني.',
         'إنشاء ملف جديد', 'رجوع', function (y) {
           V.extAsk = '';
           if (y) extSave(s, sig, 'new');
@@ -7224,22 +7292,33 @@ function camFillStats(rgba, w, h, q) {
   }
   window.onSaveEdited = function (r) {
     busy();
-    var sid = (r && r.sid) || V.extBusy, s = sess(sid), sig = V.extSig || '';
+    var sid = (r && r.sid) || V.extBusy, s = sess(sid), sig = V.extSig || '', i2, s2, oldUri = V.extOldUri || '';
     V.extBusy = '';
     if (!s || !s.ext) return;
     if (r && r.ok) {
       s.ext.sig = extSig(s);
-      if (r.uri) { s.ext.uri = r.uri; } // الملف الجديد بقى هو «نفس الملف» للتعديل الجاي
+      if (r.uri) {
+        s.ext.uri = r.uri; // الملف الجديد/المختار بقى هو «نفس الملف» للتعديل الجاي
+        // نفس الأصل مفتوح في أكتر من ملف جوه التطبيق: كلهم ياخدوا الـURI اللي بقى قابل للكتابة
+        if (r.mode === 'samepick' && oldUri && oldUri !== r.uri) {
+          for (i2 = 0; i2 < S.sessions.length; i2++) {
+            s2 = S.sessions[i2];
+            if (s2 !== s && s2.ext && s2.ext.uri === oldUri) { s2.ext.uri = r.uri; if (r.name) s2.ext.name = r.name; }
+          }
+        }
+      }
       if (r.srcKey) { s.ext.srcKey = r.srcKey; }
       if (r.name) { s.ext.name = r.name; }
       save();
       toast(r.where === 'download' ? 'اتعمل ملف جديد واتنزّل: ' + (r.name || '') + ' ✓'
         : r.where === 'share' ? 'اختار هتحفظ الملف الجديد فين'
+        : r.where === 'samepick' ? 'اتحفظ على نفس الملف في مكانه ✓ وبقى إذن الكتابة محفوظ — الحفظ الجاي مباشر'
+        : r.where === 'samepicknp' ? 'اتحفظ على نفس الملف في مكانه ✓ (النظام مادّاش إذن ثابت، فممكن يطلب اختيار نفس الملف مرة تانية في حفظ جاي)'
         : 'اتحفظ على نفس الملف في مكانه ✓' + (r.name ? ' «' + r.name + '»' : ''));
       extCheckSoon();
       return;
     }
-    extFail(s, sig || extSig(s), (r && r.err) || 'err');
+    extFail(s, sig || extSig(s), (r && r.err) || 'err', (r && r.picked) || '');
   };
 
   // ---------------- رجوع / استكمال ----------------
