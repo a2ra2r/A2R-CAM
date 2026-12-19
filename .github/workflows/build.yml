@@ -1150,7 +1150,9 @@ jobs:
                               if (!"file".equals(target.getScheme())) {
                                   String rp = realPathOf(target);
                                   File direct = rp == null ? null : new File(rp);
-                                  if (direct != null && direct.isFile() && direct.canWrite()) {
+                                  long wantSize = sizeOf(target);
+                                  if (direct != null && direct.isFile() && direct.canWrite()
+                                          && (wantSize <= 0 || direct.length() == wantSize)) {
                                       try {
                                           os = new FileOutputStream(direct);
                                           in = new FileInputStream(tmp);
@@ -1407,7 +1409,7 @@ jobs:
 
               /** وقت تعديل الأصلي بالملي ثانية لو المزوّد بيقوله، لفكّ تعادل النسخ المكررة بس. */
               private long modifiedOf(Uri u) {
-                  String[] cols = {"last_modified", "datemodified"};
+                  String[] cols = {"last_modified", "date_modified"};
                   for (int i = 0; i < cols.length; i++) {
                       try {
                           Cursor c = getContentResolver().query(u, new String[]{cols[i]}, null, null, null);
@@ -1415,7 +1417,7 @@ jobs:
                               try {
                                   if (c.moveToFirst() && !c.isNull(0)) {
                                       long v = c.getLong(0);
-                                      if (v > 0) return "datemodified".equals(cols[i]) ? v * 1000L : v;
+                                      if (v > 0) return "date_modified".equals(cols[i]) ? v * 1000L : v;
                                   }
                               } finally { c.close(); }
                           }
@@ -1548,6 +1550,15 @@ jobs:
                               addCand(cand, strong, "/storage/emulated/0/Android/data/" + pkg + "/cache/" + rest, false);
                           }
                       }
+                      // جذر FileProvider هو الذاكرة الداخلية نفسها: الأجزاء كلها
+                      // هي المسار النسبي (فولدر تطبيق تاني في الجذر مثلاً)
+                      String auth2 = uri.getAuthority();
+                      if (auth2 != null && auth2.contains("fileprovider")
+                              && !auth2.startsWith("com.whatsapp") && seg.size() >= 2
+                              && seg.get(seg.size() - 1).indexOf('.') > 0
+                              && !"media".equals(seg.get(0)) && !"files".equals(seg.get(0))
+                              && !"cache".equals(seg.get(0)) && !"data".equals(seg.get(0)))
+                          addCand(cand, strong, "/storage/emulated/0/" + joinSeg(seg, 0), true);
                       String firstStrong = null;
                       for (int i = 0; i < cand.size(); i++) {
                           String p = cand.get(i);
@@ -1564,7 +1575,7 @@ jobs:
                           }
                           if (firstStrong == null && strong.get(i).booleanValue()) {
                               String fn = f.getName();
-                              if (name == null || name.length() == 0 || fn.equalsIgnoreCase(name))
+                              if (name == null || name.length() == 0 || normName(fn).equals(normName(name)))
                                   firstStrong = p;
                           }
                       }
@@ -1582,8 +1593,8 @@ jobs:
                   if (name == null || name.length() == 0) return null;
                   try {
                       String[] proj = Build.VERSION.SDK_INT >= 29
-                              ? new String[]{"_data", "relative_path", "_display_name", "volume_name", "datemodified"}
-                              : new String[]{"_data", "datemodified"};
+                              ? new String[]{"_data", "relative_path", "_display_name", "volume_name", "date_modified"}
+                              : new String[]{"_data", "date_modified"};
                       // البحث بالاسم الحرفي بيفشل مع اختلاف الهمزة: ندور
                       // بالحجم وبعدين بالامتداد ونطابق بعد التطبيع
                       String ext = name.lastIndexOf('.') > 0
@@ -1613,7 +1624,7 @@ jobs:
                                       .equals(normName(name))) continue;
                               if (p == null || paths.contains(p)) continue;
                               paths.add(p);
-                              int mi = c.getColumnIndex("datemodified");
+                              int mi = c.getColumnIndex("date_modified");
                               if (mi >= 0 && !c.isNull(mi)) {
                                   if (mod == -2) mod = modifiedOf(orig);
                                   if (mod > 0 && Math.abs(mod / 1000L - c.getLong(mi)) <= 2
