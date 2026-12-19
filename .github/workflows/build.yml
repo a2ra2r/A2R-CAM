@@ -1059,6 +1059,15 @@ jobs:
                       o.put("sid", a == null ? "" : a.optString("sid", ""));
                       o.put("mode", a == null ? "" : a.optString("mode", ""));
                       o.put("picked", a == null ? "" : a.optString("_picked", ""));
+                      // هل عرفنا فولدر الأصلي؟ الصفحة تقول «هيفتح على مكانه» بس لو عرفناه فعلاً
+                      int place = 0;
+                      if ("nowrite".equals(err) && a != null) {
+                          try {
+                              String ou = a.optString("uri", "");
+                              if (ou.length() > 0 && initialUriFor(Uri.parse(ou)) != null) place = 1;
+                          } catch (Throwable t) { /* المكان مش معروف */ }
+                      }
+                      o.put("place", place);
                   } catch (Exception e) { /* ignore */ }
                   call("onSaveEdited", o);
               }
@@ -1210,6 +1219,17 @@ jobs:
                           }
                       }
                   } catch (Throwable t) { /* نكمل بفحص الاسم والنوع */ }
+                  // مسار الأصلي ومسار المختار معروفين بيقين ومختلفين = نسخة تانية بنفس الاسم،
+                  // مفيش كتابة فوقها أبداً حتى لو الاسم والنوع زي الأصلي بالظبط.
+                  try {
+                      String ou = a.optString("uri", "");
+                      if (ou.length() > 0) {
+                          String op = realPathOf(Uri.parse(ou));
+                          String pp = realPathOf(picked);
+                          if (op != null && pp != null)
+                              return normPath(op).equalsIgnoreCase(normPath(pp));
+                      }
+                  } catch (Throwable t) { /* نكمل بفحص الاسم والنوع */ }
                   String origName = a.optString("origName", "");
                   String pickedName = displayName(picked);
                   if (origName.length() > 0 && (pickedName.length() == 0 || !origName.equalsIgnoreCase(pickedName)))
@@ -1229,95 +1249,441 @@ jobs:
               }
 
 
-              /** المسار الحقيقي للملف لو قدرنا نعرفه: معرّف مستند، أو _data،
-                  أو مكتبة الوسائط بالاسم والحجم. بيفتح الكتابة المباشرة ومكان الملف. */
-              private String realPathOf(Uri uri) {
+              /** تطبيع المسار: صيغ مختلفة لنفس المكان (/sdcard و/storage/self/primary) تبقى صيغة واحدة. */
+              private String normPath(String p) {
+                  if (p == null) return null;
+                  p = p.replace('\\', '/');
+                  while (p.indexOf("//") >= 0) p = p.replace("//", "/");
+                  if (p.length() > 1 && p.endsWith("/")) p = p.substring(0, p.length() - 1);
+                  if ("/sdcard".equals(p)) return "/storage/emulated/0";
+                  if (p.startsWith("/sdcard/")) return "/storage/emulated/0/" + p.substring("/sdcard/".length());
+                  if ("/storage/self/primary".equals(p)) return "/storage/emulated/0";
+                  if (p.startsWith("/storage/self/primary/"))
+                      return "/storage/emulated/0/" + p.substring("/storage/self/primary/".length());
+                  if ("/data/media/0".equals(p)) return "/storage/emulated/0";
+                  if (p.startsWith("/data/media/0/"))
+                      return "/storage/emulated/0/" + p.substring("/data/media/0/".length());
+                  return p;
+              }
+
+              private boolean isVolumeId(String v) {
+                  return v != null && v.matches("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}");
+              }
+
+              /** مسار من صف استعلام: _data لو موجود، وإلا relative_path + اسم الملف (أندرويد 10+). */
+              private String pathFromCursor(Cursor c) {
                   try {
-                      if ("file".equals(uri.getScheme())) return uri.getPath();
-                      if (Build.VERSION.SDK_INT >= 19) {
-                          try {
-                              String docId = android.provider.DocumentsContract.getDocumentId(uri);
-                              if (docId != null && docId.indexOf(':') > 0) {
-                                  String type = docId.substring(0, docId.indexOf(':'));
-                                  String rest = docId.substring(docId.indexOf(':') + 1);
-                                  if ("primary".equals(type)) return "/storage/emulated/0/" + rest;
-                                  if ("home".equals(type)) return "/storage/emulated/0/Documents/" + rest;
-                                  if ("raw".equals(type)) return rest;
-                                  if (type.indexOf('-') > 0) return "/storage/" + type + "/" + rest;
-                              }
-                          } catch (Throwable t) { /* نكمل */ }
+                      int di = c.getColumnIndex("_data");
+                      if (di >= 0 && !c.isNull(di)) {
+                          String p = c.getString(di);
+                          if (p != null && p.length() > 0) return normPath(p);
                       }
-                      Cursor c = getContentResolver().query(uri, new String[]{"_data"}, null, null, null);
-                      if (c != null) {
-                          try {
-                              if (c.moveToFirst() && !c.isNull(0)) {
-                                  String p = c.getString(0);
-                                  if (p != null && p.length() > 0) return p;
-                              }
-                          } finally { c.close(); }
-                      }
-                      String name = displayName(uri);
-                      long size = -1;
-                      Cursor c2 = getContentResolver().query(uri,
-                              new String[]{OpenableColumns.SIZE}, null, null, null);
-                      if (c2 != null) {
-                          try { if (c2.moveToFirst() && !c2.isNull(0)) size = c2.getLong(0); }
-                          finally { c2.close(); }
-                      }
-                      if (name.length() > 0) {
-                          String sel = size > 0 ? "_display_name=? AND _size=?" : "_display_name=?";
-                          String[] args = size > 0
-                                  ? new String[]{name, String.valueOf(size)} : new String[]{name};
-                          Cursor c3 = getContentResolver().query(
-                                  MediaStore.Files.getContentUri("external"),
-                                  new String[]{"_data"}, sel, args, null);
-                          if (c3 != null) {
-                              try {
-                                  if (c3.moveToFirst() && !c3.isNull(0)) {
-                                      String p = c3.getString(0);
-                                      if (p != null && new File(p).isFile()) return p;
+                      if (Build.VERSION.SDK_INT >= 29) {
+                          int ri = c.getColumnIndex("relative_path");
+                          int ni = c.getColumnIndex("_display_name");
+                          if (ri >= 0 && ni >= 0 && !c.isNull(ni)) {
+                              String nm = c.getString(ni);
+                              String rel = c.isNull(ri) ? "" : c.getString(ri);
+                              if (nm != null && nm.length() > 0) {
+                                  if (rel == null) rel = "";
+                                  rel = rel.replace('\\', '/');
+                                  while (rel.startsWith("/")) rel = rel.substring(1);
+                                  while (rel.endsWith("/")) rel = rel.substring(0, rel.length() - 1);
+                                  String base = "/storage/emulated/0";
+                                  int vi = c.getColumnIndex("volume_name");
+                                  if (vi >= 0 && !c.isNull(vi)) {
+                                      String vol = c.getString(vi);
+                                      if (vol != null && vol.length() > 0 && !"external_primary".equals(vol))
+                                          base = "/storage/" + vol;
                                   }
-                              } finally { c3.close(); }
+                                  return normPath(base + "/" + (rel.length() > 0 ? rel + "/" : "") + nm);
+                              }
                           }
                       }
-                  } catch (Throwable t) { /* مفيش مسار معروف */ }
+                  } catch (Throwable t) { /* مفيش مسار في الصف ده */ }
                   return null;
               }
 
-              /** مكان الملف الأصلي كعنوان مستند فولدر، عشان المختار يفتح على
-                  الفولدر اللي فيه الملف على طول بدل ما المستخدم يدوّر عليه. */
-              private Uri initialUriFor(Uri orig) {
+              private String[] pathProj() {
+                  return Build.VERSION.SDK_INT >= 29
+                          ? new String[]{"_data", "relative_path", "_display_name", "volume_name"}
+                          : new String[]{"_data"};
+              }
+
+              /** مسار الملف من المزوّد نفسه لو بيرد على _data/relative_path (MediaStore مثلاً). */
+              private String queryUriPath(Uri u) {
+                  try {
+                      Cursor c = getContentResolver().query(u, pathProj(), null, null, null);
+                      if (c != null) {
+                          try { if (c.moveToFirst()) return pathFromCursor(c); }
+                          finally { c.close(); }
+                      }
+                  } catch (Throwable t) {
+                      // مزوّد بيرفض عمود مش عنده (FileProvider مثلاً): نجرب _data لوحده
+                      try {
+                          Cursor c = getContentResolver().query(u, new String[]{"_data"}, null, null, null);
+                          if (c != null) {
+                              try { if (c.moveToFirst()) return pathFromCursor(c); }
+                              finally { c.close(); }
+                          }
+                      } catch (Throwable t2) { /* المزوّد مش بيقول المسار */ }
+                  }
+                  return null;
+              }
+
+              /** مسار ملف في مكتبة الوسائط برقمه: ده فكّ msf:<id> وimage:<id> وأخواتهم. */
+              private String mediaPathById(Uri base, String id) {
+                  if (base == null || id == null || id.length() == 0) return null;
+                  try {
+                      Cursor c = getContentResolver().query(base, pathProj(), "_id=?", new String[]{id}, null);
+                      if (c != null) {
+                          try { if (c.moveToFirst()) return pathFromCursor(c); }
+                          finally { c.close(); }
+                      }
+                  } catch (Throwable t) { /* الرقم مش باين لينا */ }
+                  return null;
+              }
+
+              /** مسار تنزيل برقمه من مدير التنزيلات (docId رقمي بس من مزوّد التنزيلات). */
+              private String downloadsPathById(String id) {
+                  String[] bases = {"content://downloads/public_downloads/", "content://downloads/all_downloads/"};
+                  for (int b = 0; b < bases.length; b++) {
+                      try {
+                          Uri u = Uri.parse(bases[b] + id);
+                          Cursor c = getContentResolver().query(u,
+                                  new String[]{"_data", "local_filename", "local_uri"}, null, null, null);
+                          if (c != null) {
+                              try {
+                                  if (c.moveToFirst()) {
+                                      String p = pathFromCursor(c);
+                                      if (p != null && p.startsWith("/")) return p;
+                                      int li = c.getColumnIndex("local_filename");
+                                      if (li >= 0 && !c.isNull(li)) {
+                                          String lf = c.getString(li);
+                                          if (lf != null && lf.startsWith("/")) return normPath(lf);
+                                      }
+                                      int ui = c.getColumnIndex("local_uri");
+                                      if (ui >= 0 && !c.isNull(ui)) {
+                                          String lu = c.getString(ui);
+                                          if (lu != null && lu.startsWith("file://"))
+                                              return normPath(Uri.parse(lu).getPath());
+                                      }
+                                  }
+                              } finally { c.close(); }
+                          }
+                      } catch (Throwable t) { /* نجرب اللي بعده */ }
+                  }
+                  return null;
+              }
+
+              private long sizeOf(Uri u) {
+                  try {
+                      Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.SIZE}, null, null, null);
+                      if (c != null) {
+                          try { if (c.moveToFirst() && !c.isNull(0)) return c.getLong(0); }
+                          finally { c.close(); }
+                      }
+                  } catch (Throwable t) { /* الحجم مش معروف */ }
+                  return -1;
+              }
+
+              /** وقت تعديل الأصلي بالملي ثانية لو المزوّد بيقوله، لفكّ تعادل النسخ المكررة بس. */
+              private long modifiedOf(Uri u) {
+                  String[] cols = {"last_modified", "datemodified"};
+                  for (int i = 0; i < cols.length; i++) {
+                      try {
+                          Cursor c = getContentResolver().query(u, new String[]{cols[i]}, null, null, null);
+                          if (c != null) {
+                              try {
+                                  if (c.moveToFirst() && !c.isNull(0)) {
+                                      long v = c.getLong(0);
+                                      if (v > 0) return "datemodified".equals(cols[i]) ? v * 1000L : v;
+                                  }
+                              } finally { c.close(); }
+                          }
+                      } catch (Throwable t) { /* العمود ده مش عند المزوّد */ }
+                  }
+                  return -1;
+              }
+
+              /**
+               * فكّ معرّف المستند لمسار حقيقي حسب المزوّد نفسه، مش حسب شكل المعرّف بس:
+               * externalstorage: ‏primary:/home:/<volume>: = مسار نسبي، raw: = مسار كامل.
+               * downloads: ‏raw: مسار كامل، msf:<id> رقم في مكتبة الوسائط، ورقم بس = تنزيل.
+               * media: ‏image:/video:/audio:/document:<id> رقم في مكتبة الوسائط.
+               * أي مزوّد تاني معرّفه مش مسار ومبنخمّنش منه (msf: وimage: مش فولدرات).
+               */
+              private String docIdPath(Uri uri) {
                   if (Build.VERSION.SDK_INT < 19) return null;
                   try {
-                      String auth = orig.getAuthority();
-                      try {
-                          String docId = android.provider.DocumentsContract.getDocumentId(orig);
-                          if (docId != null && auth != null) {
-                              String parent = docId.indexOf('/') >= 0
-                                      ? docId.substring(0, docId.lastIndexOf('/'))
-                                      : docId.substring(0, docId.indexOf(':') + 1);
-                              return android.provider.DocumentsContract.buildDocumentUri(auth, parent);
+                      if (!android.provider.DocumentsContract.isDocumentUri(this, uri)) return null;
+                      String auth = uri.getAuthority();
+                      String docId = android.provider.DocumentsContract.getDocumentId(uri);
+                      if (auth == null || docId == null) return null;
+                      int colon = docId.indexOf(':');
+                      String type = colon > 0 ? docId.substring(0, colon) : "";
+                      String rest = colon >= 0 ? docId.substring(colon + 1) : docId;
+                      if ("com.android.externalstorage.documents".equals(auth)) {
+                          if (rest.length() == 0) return null;
+                          if ("primary".equals(type)) return normPath("/storage/emulated/0/" + rest);
+                          if ("home".equals(type)) return normPath("/storage/emulated/0/Documents/" + rest);
+                          if ("raw".equals(type) && rest.startsWith("/")) return normPath(rest);
+                          if (isVolumeId(type)) return normPath("/storage/" + type + "/" + rest);
+                          return null;
+                      }
+                      if ("com.android.providers.downloads.documents".equals(auth)) {
+                          if ("raw".equals(type) && rest.startsWith("/")) return normPath(rest);
+                          if ("msf".equals(type)) {
+                              String p = mediaPathById(MediaStore.Files.getContentUri("external"), rest);
+                              if (p == null && Build.VERSION.SDK_INT >= 29)
+                                  p = mediaPathById(Uri.parse("content://media/external/downloads"), rest);
+                              if (p == null) p = queryUriPath(Uri.parse("content://media/external/file/" + rest));
+                              if (p == null && Build.VERSION.SDK_INT >= 29)
+                                  p = queryUriPath(Uri.parse("content://media/external/downloads/" + rest));
+                              return p;
                           }
-                      } catch (Throwable t) { /* نكمل بالمسار */ }
-                      String path = realPathOf(orig);
-                      if (path == null) return null;
-                      String parentPath = new File(path).getParent();
-                      if (parentPath == null) return null;
-                      String ext = "com.android.externalstorage.documents";
-                      if ("/storage/emulated/0".equals(parentPath))
-                          return android.provider.DocumentsContract.buildDocumentUri(ext, "primary:");
-                      if (parentPath.startsWith("/storage/emulated/0/"))
-                          return android.provider.DocumentsContract.buildDocumentUri(ext,
-                                  "primary:" + parentPath.substring("/storage/emulated/0/".length()));
-                      if (parentPath.startsWith("/storage/")) {
-                          String rest = parentPath.substring("/storage/".length());
-                          int slash = rest.indexOf('/');
-                          String vol = slash >= 0 ? rest.substring(0, slash) : rest;
-                          if (vol.indexOf('-') > 0) {
-                              String rel = slash >= 0 ? rest.substring(slash + 1) : "";
-                              return android.provider.DocumentsContract.buildDocumentUri(ext, vol + ":" + rel);
+                          String id = "dl".equals(type) ? rest : docId;
+                          if (id.matches("[0-9]+")) return downloadsPathById(id);
+                          return null;
+                      }
+                      if ("com.android.providers.media.documents".equals(auth)) {
+                          Uri base = null;
+                          if ("image".equals(type)) base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                          else if ("video".equals(type)) base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                          else if ("audio".equals(type)) base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+                          else if ("document".equals(type)) base = MediaStore.Files.getContentUri("external");
+                          if (base == null || !rest.matches("[0-9]+")) return null;
+                          String p = mediaPathById(base, rest);
+                          if (p == null) p = mediaPathById(MediaStore.Files.getContentUri("external"), rest);
+                          if (p == null) p = queryUriPath(Uri.withAppendedPath(base, rest));
+                          return p;
+                      }
+                  } catch (Throwable t) { /* مش مستند أو المعرّف مش مسار */ }
+                  return null;
+              }
+
+              private void addCand(ArrayList<String> cand, ArrayList<Boolean> strong, String p, boolean s) {
+                  if (p == null) return;
+                  p = normPath(p);
+                  if (p == null || p.length() < 2 || cand.contains(p)) return;
+                  cand.add(p);
+                  strong.add(Boolean.valueOf(s));
+              }
+
+              private String joinSeg(List<String> seg, int from) {
+                  StringBuilder sb = new StringBuilder();
+                  for (int i = from; i < seg.size(); i++) {
+                      if (i > from) sb.append('/');
+                      sb.append(seg.get(i));
+                  }
+                  return sb.toString();
+              }
+
+              /**
+               * استنتاج المسار من أجزاء عنوان FileProvider (واتساب/POS2 وغيرهم):
+               * ‏.../external_files/Android/media/com.whatsapp/WhatsApp/Media/... أو .../Download/...
+               * مرشّح موجود فعلاً وحجمه مطابق بيكسب. مرشّح قوي (بداية معروفة: Android/WhatsApp/
+               * Download/DCIM/Pictures/Documents...) واسمه هو اسم الأصلي بيُقبل حتى لو النظام مخبّي
+               * الملف عننا (Android/media بتاع تطبيق تاني) — ده مكان الملف نفسه مش تخمين نسخة.
+               * مرشّح موجود بحجم مختلف = نسخة تانية، بيترفض ومبيتاخدش مكانه.
+               */
+              private String pathFromSegments(Uri uri, String name, long size) {
+                  try {
+                      List<String> seg = uri.getPathSegments();
+                      if (seg == null || seg.size() < 2) return null;
+                      ArrayList<String> cand = new ArrayList<String>();
+                      ArrayList<Boolean> strong = new ArrayList<Boolean>();
+                      String[] anchors = {"Android", "Download", "Downloads", "DCIM", "Pictures", "Documents",
+                              "Movies", "Music", "WhatsApp", "WhatsApp Business", "Telegram", "Bluetooth"};
+                      String[] roots = {"external_files", "external", "external_storage", "sdcard", "primary", "root"};
+                      boolean knownRoot = false;
+                      for (int r = 0; r < roots.length; r++) if (roots[r].equals(seg.get(0))) knownRoot = true;
+                      // عنوان فيه المسار الكامل: .../storage/emulated/0/... أو .../storage/<volume>/...
+                      for (int i = 0; i + 1 < seg.size(); i++) {
+                          if ("storage".equals(seg.get(i))) addCand(cand, strong, "/" + joinSeg(seg, i), true);
+                      }
+                      // بداية معروفة جوه الذاكرة الداخلية
+                      for (int i = 0; i + 1 < seg.size(); i++) {
+                          for (int k = 0; k < anchors.length; k++) {
+                              if (!anchors[k].equals(seg.get(i))) continue;
+                              boolean s = i == 0 || (i == 1 && knownRoot) || "Android".equals(anchors[k])
+                                      || anchors[k].startsWith("WhatsApp");
+                              String rel = joinSeg(seg, i);
+                              addCand(cand, strong, "/storage/emulated/0/" + rel, s);
+                              if ("Downloads".equals(anchors[k]))
+                                  addCand(cand, strong, "/storage/emulated/0/Download" + rel.substring("Downloads".length()), s);
                           }
                       }
+                      // جذر FileProvider معروف: external_files غالباً هي الذاكرة الداخلية نفسها
+                      if (knownRoot) addCand(cand, strong, "/storage/emulated/0/" + joinSeg(seg, 1), false);
+                      // مجلدات التطبيق صاحب العنوان: Android/data|media/<pkg>/files|cache/<الباقي>
+                      String auth = uri.getAuthority();
+                      if (auth != null) {
+                          String pkg = auth;
+                          String[] suf = {".fileprovider", ".provider", ".fp", ".files"};
+                          for (int k = 0; k < suf.length; k++)
+                              if (pkg.endsWith(suf[k])) pkg = pkg.substring(0, pkg.length() - suf[k].length());
+                          if (pkg.indexOf('.') > 0 && !pkg.equals(auth)) {
+                              String rest = joinSeg(seg, 1);
+                              addCand(cand, strong, "/storage/emulated/0/Android/media/" + pkg + "/" + rest, false);
+                              addCand(cand, strong, "/storage/emulated/0/Android/data/" + pkg + "/files/" + rest, false);
+                              addCand(cand, strong, "/storage/emulated/0/Android/data/" + pkg + "/cache/" + rest, false);
+                          }
+                      }
+                      String firstStrong = null;
+                      for (int i = 0; i < cand.size(); i++) {
+                          String p = cand.get(i);
+                          File f = new File(p);
+                          boolean isFile = false;
+                          long len = -1;
+                          try { isFile = f.isFile(); if (isFile) len = f.length(); }
+                          catch (Throwable t) { /* النظام مخبّيه */ }
+                          if (isFile) {
+                              // مرشّح قوي قبله مش باين لينا (مكان تطبيق تاني مخفي) بيكسب على
+                              // نسخة ظاهرة بعده بنفس الاسم والحجم: الظاهرة دي ممكن تكون النسخة القديمة.
+                              if ((size <= 0 || len == size) && firstStrong == null) return p;
+                              continue; // موجود بحجم مختلف: نسخة تانية، مش هو
+                          }
+                          if (firstStrong == null && strong.get(i).booleanValue()) {
+                              String fn = f.getName();
+                              if (name == null || name.length() == 0 || fn.equalsIgnoreCase(name))
+                                  firstStrong = p;
+                          }
+                      }
+                      return firstStrong;
+                  } catch (Throwable t) { /* أجزاء العنوان مش بتقول مكان */ }
+                  return null;
+              }
+
+              /**
+               * آخر حل: مكتبة الوسائط بالاسم والحجم، بس لو النتيجة واحدة بس.
+               * أكتر من نسخة بنفس الاسم والحجم = مبنخمّنش أنهي الأصلية (غلطها كتابة فوق نسخة تانية)،
+               * إلا لو وقت التعديل بيطابق نسخة واحدة بس منهم.
+               */
+              private String mediaStoreUniquePath(Uri orig, String name, long size) {
+                  if (name == null || name.length() == 0) return null;
+                  try {
+                      String[] proj = Build.VERSION.SDK_INT >= 29
+                              ? new String[]{"_data", "relative_path", "_display_name", "volume_name", "datemodified"}
+                              : new String[]{"_data", "datemodified"};
+                      String sel = size > 0 ? "_display_name=? AND _size=?" : "_display_name=?";
+                      String[] args = size > 0 ? new String[]{name, String.valueOf(size)} : new String[]{name};
+                      Cursor c = getContentResolver().query(
+                              MediaStore.Files.getContentUri("external"), proj, sel, args, null);
+                      if (c == null) return null;
+                      ArrayList<String> paths = new ArrayList<String>();
+                      ArrayList<String> modPaths = new ArrayList<String>();
+                      long mod = -2;
+                      try {
+                          int rows = 0;
+                          while (c.moveToNext() && rows++ < 50) {
+                              String p = pathFromCursor(c);
+                              if (p == null || paths.contains(p)) continue;
+                              paths.add(p);
+                              int mi = c.getColumnIndex("datemodified");
+                              if (mi >= 0 && !c.isNull(mi)) {
+                                  if (mod == -2) mod = modifiedOf(orig);
+                                  if (mod > 0 && Math.abs(mod / 1000L - c.getLong(mi)) <= 2
+                                          && !modPaths.contains(p))
+                                      modPaths.add(p);
+                              }
+                          }
+                      } finally { c.close(); }
+                      if (paths.size() == 1) return paths.get(0);
+                      if (modPaths.size() == 1) return modPaths.get(0);
+                  } catch (Throwable t) { /* المكتبة مش باينة لينا */ }
+                  return null;
+              }
+
+              /**
+               * المسار الحقيقي للملف لو قدرنا نعرفه بيقين، بالأولوية:
+               * معرّف مستند مفكوك حسب مزوّده، مسار المزوّد نفسه (_data/relative_path)،
+               * رقم MediaStore/تنزيلات، أجزاء عنوان FileProvider، وأخيراً مكتبة الوسائط
+               * بشرط نتيجة واحدة. بيفتح الكتابة المباشرة ومكان الملف في المختار.
+               */
+              private String realPathOf(Uri uri) {
+                  try {
+                      if (uri == null) return null;
+                      if ("file".equals(uri.getScheme())) return normPath(uri.getPath());
+                      String p = docIdPath(uri);
+                      if (p != null) return p;
+                      p = queryUriPath(uri);
+                      if (p != null && p.startsWith("/")) return p;
+                      String auth = uri.getAuthority();
+                      String last = uri.getLastPathSegment();
+                      if (last != null && last.matches("[0-9]+")) {
+                          if ("media".equals(auth)) {
+                              p = mediaPathById(MediaStore.Files.getContentUri("external"), last);
+                              if (p == null) p = mediaPathById(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, last);
+                              if (p != null) return p;
+                          } else if ("downloads".equals(auth)) {
+                              p = downloadsPathById(last);
+                              if (p != null) return p;
+                          }
+                      }
+                      String name = displayName(uri);
+                      long size = sizeOf(uri);
+                      p = pathFromSegments(uri, name, size);
+                      if (p != null) return p;
+                      return mediaStoreUniquePath(uri, name, size);
+                  } catch (Throwable t) { /* مفيش مسار معروف بيقين */ }
+                  return null;
+              }
+
+              /** فولدر الملف كعنوان مستند externalstorage صحيح (primary:/<volume>: + الفولدر). */
+              private Uri externalFolderUri(String path) {
+                  if (Build.VERSION.SDK_INT < 19 || path == null) return null;
+                  String parent = new File(normPath(path)).getParent();
+                  if (parent == null) return null;
+                  String ext = "com.android.externalstorage.documents";
+                  if ("/storage/emulated/0".equals(parent))
+                      return android.provider.DocumentsContract.buildDocumentUri(ext, "primary:");
+                  if (parent.startsWith("/storage/emulated/0/"))
+                      return android.provider.DocumentsContract.buildDocumentUri(ext,
+                              "primary:" + parent.substring("/storage/emulated/0/".length()));
+                  if (parent.startsWith("/storage/")) {
+                      String rest = parent.substring("/storage/".length());
+                      int slash = rest.indexOf('/');
+                      String vol = slash >= 0 ? rest.substring(0, slash) : rest;
+                      if (isVolumeId(vol)) {
+                          String rel = slash >= 0 ? rest.substring(slash + 1) : "";
+                          return android.provider.DocumentsContract.buildDocumentUri(ext, vol + ":" + rel);
+                      }
+                  }
+                  return null;
+              }
+
+              /**
+               * مكان الملف الأصلي عشان المختار يفتح على فولدره على طول:
+               * الأولوية للمسار الحقيقي وتحويله لفولدر externalstorage. مبنبنيش فولدر من
+               * معرّف مزوّد تاني أبداً (msf: وimage: وraw: مش فولدرات وبيفتحوا مكان غلط).
+               * الاحتياطي: معرّف externalstorage نفسه، أو فولدر Download لملفات مزوّد التنزيلات.
+               */
+              private Uri initialUriFor(Uri orig) {
+                  if (Build.VERSION.SDK_INT < 19 || orig == null) return null;
+                  try {
+                      Uri u = externalFolderUri(realPathOf(orig));
+                      if (u != null) return u;
+                      if ("com.android.externalstorage.documents".equals(orig.getAuthority())
+                              && android.provider.DocumentsContract.isDocumentUri(this, orig)) {
+                          String docId = android.provider.DocumentsContract.getDocumentId(orig);
+                          int colon = docId == null ? -1 : docId.indexOf(':');
+                          if (colon > 0) {
+                              String type = docId.substring(0, colon);
+                              String rest = docId.substring(colon + 1);
+                              if ("primary".equals(type) || "home".equals(type) || isVolumeId(type)) {
+                                  String parent = rest.indexOf('/') >= 0
+                                          ? rest.substring(0, rest.lastIndexOf('/')) : "";
+                                  return android.provider.DocumentsContract.buildDocumentUri(
+                                          "com.android.externalstorage.documents", type + ":" + parent);
+                              }
+                          }
+                      }
+                      // آخر حل لملفات مزوّد التنزيلات (msf:/رقم) لو المسار الدقيق مش باين لينا:
+                      // مكانها فولدر Download أو فولدر جواه، فبنفتح على Download نفسه بدل آخر مكان.
+                      if ("com.android.providers.downloads.documents".equals(orig.getAuthority()))
+                          return android.provider.DocumentsContract.buildDocumentUri(
+                                  "com.android.externalstorage.documents", "primary:Download");
                   } catch (Throwable t) { /* المختار يفتح عادي */ }
                   return null;
               }
@@ -1469,6 +1835,17 @@ jobs:
                                       i.addCategory(Intent.CATEGORY_OPENABLE);
                                       i.setType(mime);
                                       i.putExtra(Intent.EXTRA_TITLE, title);
+                                      // الملف الجديد يبدأ من فولدر الأصلي (يقدر يغيّر المكان من المختار)
+                                      if (Build.VERSION.SDK_INT >= 26) {
+                                          try {
+                                              String ou = a.optString("uri", "");
+                                              if (ou.length() > 0) {
+                                                  Uri init = initialUriFor(Uri.parse(ou));
+                                                  if (init != null)
+                                                      i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, init);
+                                              }
+                                          } catch (Throwable t) { /* المختار يفتح عادي */ }
+                                      }
                                       if (!getPackageManager().queryIntentActivities(i, 0).isEmpty()) {
                                           saveState = json;
                                           startActivityForResult(i, REQ_SAVE_NEW);
