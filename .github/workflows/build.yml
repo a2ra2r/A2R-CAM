@@ -892,8 +892,13 @@ jobs:
                           Math.max(1, Math.round(b.getHeight() * k)), true);
                   Img.saveJpeg(t, new File(workDir(), name.replace(".jpg", "_t.jpg")), 75);
                   if (t != b) t.recycle();
+                  // نسخة «الأصل» زي الصور المتصورة: من غيرها «اظبط الصورة» (فلتر/تدوير/تحسين)
+                  // وتعديل الباتش كانوا بيرفضوا يشتغلوا على الملف المفتوح من بره أصلاً
+                  String on = name.replace(".jpg", "_o.jpg");
+                  boolean hasOrig = copyFile(f, new File(workDir(), on));
                   JSONObject o = new JSONObject();
                   o.put("f", name);
+                  o.put("o", hasOrig ? on : "");
                   o.put("t", name.replace(".jpg", "_t.jpg"));
                   o.put("w", b.getWidth());
                   o.put("h", b.getHeight());
@@ -2156,6 +2161,7 @@ jobs:
                                   o.put("ok", true);
                                   o.put("file", it.getString("f"));
                                   o.put("thumb", it.getString("t"));
+                                  o.put("orig", it.optString("o", ""));
                                   o.put("w", out.getWidth());
                                   o.put("h", out.getHeight());
                               } catch (Throwable t) {
