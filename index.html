@@ -7250,11 +7250,35 @@ function camFillStats(rgba, w, h, q) {
       else { s.ext.sig = extSig(s); save(); toast('التعديل موجود جوه التطبيق في «ملفاتي» — والملف الأصلي زي ما هو'); }
     });
   }
-  function extFail(s, sig, err, picked, place) {
+  function extFail(s, sig, err, picked, place, allfiles) {
     var nm = esc(extName(s));
     if (err === 'cancel') {
       s.ext.sig = extSig(s); save();
       toast('ما اتحفظش ملف جديد — التعديل موجود جوه التطبيق، والملف الأصلي زي ما هو');
+      return;
+    }
+    if (err === 'nowrite' && !allfiles && A && A.requestAllFiles) {
+      V.extAsk = s.id;
+      ask3('<b>الملف الأصلي جاي للقراية بس</b><br>«' + nm + '» اتفتح من تطبيق تاني من غير إذن كتابة، والنظام مش بيوري التطبيق مكان ملفات التطبيقات التانية فالمختار بيفتح «الأحدث» والملف مش بينهم.<br>اسمح بالوصول لكل الملفات <b>مرة واحدة</b> وهنلاقي الملف في مكانه ونحفظ فوقه مباشر من غير ما تدوّر عليه. أو اختار نفس الملف بنفسك من المختار.',
+        'اسمح بالوصول لكل الملفات', 'اختار نفس الملف', 'رجوع', function (c) {
+          V.extAsk = '';
+          if (c === 'yes') {
+            try { A.requestAllFiles(); } catch (e) { /* ignore */ }
+            toast('فعّل «السماح بالوصول لإدارة كل الملفات» وارجع، وهنحفظ على طول');
+            var tries = 0;
+            var iv = setInterval(function () {
+              tries++;
+              var granted = false;
+              try { granted = A.allFilesAccess && A.allFilesAccess(); } catch (e) { /* ignore */ }
+              if (granted) { clearInterval(iv); extSave(s, sig, 'same'); }
+              else if (tries > 180) {
+                clearInterval(iv);
+                extPickAsk(s, sig, '<b>لسه محتاجين إذن كتابة</b><br>لو فعّلت إذن الوصول لكل الملفات اختار نفس الملف «' + nm + '» من المختار، والمفروض يفتح على مكانه على طول. أو اعمل ملف جديد.');
+              }
+            }, 1000);
+          } else if (c === 'no') extSave(s, sig, 'samepick');
+          else { s.ext.sig = extSig(s); save(); toast('التعديل موجود جوه التطبيق في «ملفاتي» — والملف الأصلي زي ما هو'); }
+        });
       return;
     }
     if (err === 'nowrite') {
@@ -7321,7 +7345,7 @@ function camFillStats(rgba, w, h, q) {
       extCheckSoon();
       return;
     }
-    extFail(s, sig || extSig(s), (r && r.err) || 'err', (r && r.picked) || '', r && r.place);
+    extFail(s, sig || extSig(s), (r && r.err) || 'err', (r && r.picked) || '', r && r.place, r && r.allfiles);
   };
 
   // ---------------- رجوع / استكمال ----------------
