@@ -5929,7 +5929,7 @@ function camFillStats(rgba, w, h, q) {
     function lay() {
       if (tok !== V.pvTok) return;
       if (!im.complete || !im.naturalWidth || (!it.nt && (!tg.complete || !tg.naturalWidth))) return;
-      var w0 = it.w || im.naturalWidth, h0 = it.h || im.naturalHeight, tw = tg.naturalWidth || 1, th = tg.naturalHeight || 1;
+      var w0 = im.naturalWidth, h0 = im.naturalHeight, tw = tg.naturalWidth || 1, th = tg.naturalHeight || 1;
       // نفس حسابات Pdf.java/buildPdf: عرض الصفحة 595، الورقة 96% ومسافة 2%، وبعدين خط 1 وتحته الإيصال
       var P = 595, pad = P * 0.02, tW = P * 0.96, tH = tW * th / tw, imgH = P * h0 / w0, pageH = it.nt ? imgH : tH + pad * 2 + 1 + imgH;
       var sw = st.offsetWidth, sh = st.offsetHeight, m = 8, k = Math.min((sw - 2 * m) / P, (sh - 2 * m) / pageH);
