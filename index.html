@@ -2123,7 +2123,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.6'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.7'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3207,7 +3207,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'c41d9a72e608'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = '7f3a91c04d2e'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -5153,7 +5153,10 @@ function camFillStats(rgba, w, h, q) {
   // ---------------- الرئيسية ----------------
   function goHome() {
     if (!S.profile) { openSetup(); return; }
-    S.screen = 'home'; S.cur = null; S.flow = null; S.pickTg = ''; save();
+    // لو فيه صورة مستنية من المعرض/الكاميرا أو خطوة قص شغالة، الرجوع للرئيسية
+    // (بانر تحديث مثلاً) ميمسحش الخطوة، وإلا الصورة توصل ومتفتحش لباقي الخطوات.
+    var keepFlow = S.flow && (S.flow.stage === 'await' || S.flow.stage === 'crop' || S.flow.stage === 'result');
+    S.screen = 'home'; if (!keepFlow) { S.cur = null; S.flow = null; S.pickTg = ''; } save();
     var p = S.profile, ac = TC('#4FC3F7');
     $('who').innerHTML = '<div class="r">' + ic('person', ac) + '<span class="n">' + esc(p.name) + '</span></div>' +
       '<div class="r">' + ic('pin', ac) + esc(p.unit) + '</div>' +
@@ -5232,6 +5235,9 @@ function camFillStats(rgba, w, h, q) {
     var h = '', i, s, th, ti, sub, shown = 0, filtering = !!(mfNorm(V.mfq || '') || V.mfd);
     for (i = 0; i < l.length; i++) {
       s = l[i];
+      // جلسة لسه فاضية (اتعملت ولسه مستنية صورة المعرض/الكاميرا) متظهرش في ملفاتي:
+      // كانت بتظهر كارت، والدوس عليه يفتح اختيار المصدر، والدوس بره يمسحها فتختفي.
+      if (s.kind === 'batch' ? (!s.batch && !s.sys && !(s.parts && s.parts.length)) : !(s.files && s.files.length)) continue;
       if (!mfMatch(s)) continue;
       shown++;
       ti = esc(mfTitle(s));
@@ -5416,7 +5422,19 @@ function camFillStats(rgba, w, h, q) {
   window.onPhoto = function (r) {
     if (V.wpJ) { wpOnPhoto(r); return; } // v7.7: معاينة صفحة «اظبط الصورة»
     busy();
+    try { if (A && A.ackPhoto) A.ackPhoto(r && r.t ? r.t : 0); } catch (e) { /* ignore */ }
     if (!S.cur && S.flow && S.flow.sid) S.cur = S.flow.sid;
+    if (!cur()) {
+      // الصورة وصلت بعد ما الشاشة رجعت للرئيسية لأي سبب: اربطها بأحدث جلسة فاضية
+      // مستنية صورة بدل ما تضيع ويفضل كارت فاضي في ملفاتي.
+      var i, best = null;
+      for (i = 0; i < S.sessions.length; i++) {
+        var x = S.sessions[i];
+        var empty = x.kind === 'batch' ? (!x.batch && !x.sys && !(x.parts && x.parts.length)) : !(x.files && x.files.length);
+        if (empty && (!best || x.created > best.created)) best = x;
+      }
+      if (best) { S.cur = best.id; if (!S.flow) S.flow = { stage: 'await', sid: best.id, tg: '' }; }
+    }
     if (!cur()) { goHome(); return; }
     var tg = (S.flow && S.flow.tg) || '', ed = S.flow && S.flow.edit >= 0 ? S.flow.edit : -1, pre = S.flow || {};
     V.fh = null;
@@ -8853,6 +8871,14 @@ function camFillStats(rgba, w, h, q) {
     if (window.A2RTheme) window.A2RTheme.refresh();
     if (WEBP) setTimeout(pendAsk, 700); // v0.50: رجع من واتساب
 
+    // رجع من المعرض/الكاميرا ولسه مستني والصورة في الطابور أو جاهزة: سلّمها تاني
+    if (S.flow && S.flow.stage === 'await') setTimeout(function () {
+      if (!S.flow || S.flow.stage !== 'await') return;
+      try {
+        if (qLeft() > 0) { A.queueNext(); return; }
+        if (A && A.photoReady && A.photoReady() && A.redeliverPhoto) A.redeliverPhoto();
+      } catch (e) { /* ignore */ }
+    }, 2500);
     // لو الكاميرا اتقفلت من غير نتيجة والصفحة لسه مستنية، الـJava بيبعت onPhotoCancel
     if (V.screen === 'batch' || V.screen === 'crop') setTimeout(function () { if (V.screen === 'batch') layoutBatch(); else if (V.screen === 'crop' && V.img) layoutCrop(); }, 200);
   };
@@ -8872,6 +8898,15 @@ function camFillStats(rgba, w, h, q) {
     if (f && s && f.stage === 'await') {
       // التطبيق اتقفل والكاميرا مفتوحة — الصورة جاية من الـJava (onPhoto/onPhotoCancel)
       busy('بيستلم الصورة...');
+      // الصورة اتنسخت للطابور أو اتجهزت ونتيجة onPhoto ضاعت (التطبيق اتقفل وفتح):
+      // اطلب تسليمها تاني بدل ما نستنى ونرجع لجلسة فاضية.
+      setTimeout(function () {
+        if (!S.flow || S.flow.stage !== 'await') return;
+        try {
+          if (qLeft() > 0) { A.queueNext(); return; }
+          if (A && A.photoReady && A.photoReady() && A.redeliverPhoto) A.redeliverPhoto();
+        } catch (e) { /* ignore */ }
+      }, 2500);
       V.awaitT = setTimeout(function () { if ($('busy').style.display === 'block' && S.flow && S.flow.stage === 'await') { busy(); backToSession(); } }, 60000);
       return;
     }
@@ -8952,7 +8987,7 @@ function camFillStats(rgba, w, h, q) {
   window.A2RUpdBanner = function (s) {
     var e = $('updBanner'); if (!e) return;
     if (!s) { e.style.display = 'none'; e.innerHTML = ''; return; }
-    if (s.home && V.screen !== 'home') goHome();
+    if (s.home && V.screen !== 'home' && window.A2RCanReload && window.A2RCanReload()) goHome();
     var pct = (s.pct == null ? null : s.pct + '%');
     var title;
     if (s.downloading) title = 'بينزل التحديث ' + s.v + '…' + (pct ? ' ' + pct + ' من الحجم' : '');
