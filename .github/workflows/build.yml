@@ -268,6 +268,7 @@ jobs:
               private final Handler ui = new Handler(Looper.getMainLooper());
               private volatile File previewFile = null;
               private Updater upd; // تحديث التطبيق من GitHub
+              private volatile boolean photoBusy = false; // نتيجة كاميرا/معرض بتتجهز دلوقتي (منع تسليم مكرر)
               private volatile String bkState = null;      // بيانات الصفحة اللي هتتحط في الـZIP (مستنية مكان الحفظ)
               private volatile String saveState = null;    // مواصفة حفظ الملف المعدّل (مستنية مكان الملف الجديد)
               private volatile String restoreState = null; // بيانات الصفحة اللي اتقرت من الـZIP (الصفحة بتاخدها وتدمجها)
@@ -477,6 +478,18 @@ jobs:
                   });
               }
 
+              /** آخر صورة اتجهزت بتتحفظ لحد ما الصفحة تأكد استلامها (ackPhoto):
+                  لو نتيجة المعرض ضاعت أو التطبيق اتقفل وفتح، الصفحة تطلبها تاني
+                  بدل ما ترجع لجلسة فاضية في ملفاتي. */
+              private void callPhoto(JSONObject o) {
+                  try { getSharedPreferences("photo", MODE_PRIVATE).edit().putString("last", o.toString()).commit(); } catch (Throwable t) { /* ignore */ }
+                  photoBusy = false;
+                  call("onPhoto", o);
+              }
+              private void clearPhoto() {
+                  try { getSharedPreferences("photo", MODE_PRIVATE).edit().remove("last").commit(); } catch (Throwable t) { /* ignore */ }
+              }
+
               /** صور المعرض اللي لسه مستنية (لما تختار كذا صورة مرة واحدة). بتتحفظ في ملفات التطبيق فبتفضل لو أندرويد قفل التطبيق. */
               private File queueDir() {
                   File d = new File(getFilesDir(), "queue");
@@ -509,7 +522,7 @@ jobs:
               private void nextQueued() {
                   JSONObject o = new JSONObject();
                   File[] l = queued();
-                  if (l.length == 0) { call("onPhotoCancel", null); return; }
+                  if (l.length == 0) { photoBusy = false; call("onPhotoCancel", null); return; }
                   File f = l[0];
                   try {
                       o.put("left", l.length - 1);
@@ -519,10 +532,11 @@ jobs:
                       o.put("ok", true);
                       o.put("w", wh[0]); o.put("h", wh[1]); o.put("sw", wh[2]); o.put("sh", wh[3]);
                       o.put("t", System.currentTimeMillis());
-                      call("onPhoto", o);
+                      callPhoto(o);
                   } catch (Throwable t) {
                       f.delete();
                       try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                      photoBusy = false;
                       call("onPhotoFail", o);
                   }
               }
@@ -560,9 +574,11 @@ jobs:
                   }
                   if (req != REQ_CAM && req != REQ_GAL) return;
                   if (res != RESULT_OK) {
+                      photoBusy = false; clearPhoto();
                       call("onPhotoCancel", null);
                       return;
                   }
+                  photoBusy = true;
                   final boolean gal = req == REQ_GAL;
                   worker.execute(new Runnable() {
                       @Override
@@ -592,6 +608,7 @@ jobs:
                               if (n == 0) {
                                   JSONObject o = new JSONObject();
                                   try { o.put("ok", false); o.put("err", "gallery"); } catch (Exception e) { /* ignore */ }
+                                  photoBusy = false;
                                   call("onPhotoFail", o);
                                   return;
                               }
@@ -608,9 +625,10 @@ jobs:
                               o.put("left", 0);
                               o.put("w", wh[0]); o.put("h", wh[1]); o.put("sw", wh[2]); o.put("sh", wh[3]);
                               o.put("t", System.currentTimeMillis());
-                              call("onPhoto", o);
+                              callPhoto(o);
                           } catch (Throwable t) {
                               try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                              photoBusy = false;
                               call("onPhotoFail", o);
                           }
                       }
@@ -2212,6 +2230,7 @@ jobs:
                   }
                   @JavascriptInterface
                   public void openCamera() {
+                      clearPhoto();
                       ui.post(new Runnable() {
                           @Override
                           public void run() {
@@ -2255,6 +2274,7 @@ jobs:
                   public void openGalleryMulti() { gallery(true); }
 
                   private void gallery(final boolean multi) {
+                      clearPhoto();
                       ui.post(new Runnable() {
                           @Override
                           public void run() {
@@ -2284,10 +2304,37 @@ jobs:
                   /** جهّز الصورة الجاية من الطابور (النتيجة بتيجي في onPhoto). */
                   @JavascriptInterface
                   public void queueNext() {
+                      if (photoBusy) return; // النتيجة الأصلية لسه بتتجهز وهتوصل لوحدها
+                      photoBusy = true;
                       worker.execute(new Runnable() {
                           @Override
                           public void run() { nextQueued(); }
                       });
+                  }
+
+                  /** الصفحة استلمت الصورة فعلاً: امسح النسخة المحفوظة للتسليم التاني. */
+                  @JavascriptInterface
+                  public void ackPhoto(long t) {
+                      try {
+                          String last = getSharedPreferences("photo", MODE_PRIVATE).getString("last", null);
+                          if (last == null) return;
+                          if (t == 0 || new JSONObject(last).optLong("t", 0) == t) clearPhoto();
+                      } catch (Throwable e) { clearPhoto(); }
+                  }
+
+                  @JavascriptInterface
+                  public boolean photoReady() {
+                      try { return getSharedPreferences("photo", MODE_PRIVATE).getString("last", null) != null; }
+                      catch (Throwable e) { return false; }
+                  }
+
+                  /** سلّم آخر صورة جاهزة تاني لو onPhoto الأولى ضاعت. */
+                  @JavascriptInterface
+                  public void redeliverPhoto() {
+                      try {
+                          String last = getSharedPreferences("photo", MODE_PRIVATE).getString("last", null);
+                          if (last != null) call("onPhoto", new JSONObject(last));
+                      } catch (Throwable e) { clearPhoto(); }
                   }
 
                   @JavascriptInterface
@@ -2586,7 +2633,7 @@ jobs:
                                   o.put("w", wh[0]); o.put("h", wh[1]); o.put("sw", wh[2]); o.put("sh", wh[3]);
                                   o.put("t", System.currentTimeMillis());
                                   o.put("reopen", name);
-                                  call("onPhoto", o);
+                                  callPhoto(o);
                               } catch (Throwable t) {
                                   try { o.put("ok", false); o.put("err", "reopen"); } catch (Exception e) { /* ignore */ }
                                   call("onPhotoFail", o);
