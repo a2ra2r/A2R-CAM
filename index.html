@@ -431,7 +431,6 @@ input{-webkit-user-select:text;user-select:text}
       <div><div class="lab">الإجمالي<b class="req">*</b></div><input id="fTot" class="fld" type="text" onfocus="histArm()" oninput="saveFields()"></div>
     </div>
     <div class="trow"><div><button class="btn addb" id="addB" onclick="addBatch()"><b>&#65291;</b> ضيف باتش</button></div><div><button class="sysb" id="sysBtn" onclick="sysTap()"><span class="si"><img id="sysIc" alt=""><span class="sk" id="sysOk">&#10003;</span></span><span class="sl">السيستم</span></button></div><div><button class="btn out" id="wAdjB" onclick="wAdjOpen()">اظبط الصورة</button></div></div>
-    <div class="trow"><div><button class="btn out sm" onclick="batchAddInside()">ضيف إيصال جوه الصورة</button></div><div><button class="btn out sm" onclick="batchErase()">مسح إيصال من الصورة</button></div><div><button class="btn out sm" onclick="openFileTap('batch')">افتح ملف</button></div></div>
     <div class="trow"><div><button class="btn alt" onclick="retakeBatch()">إعادة التصوير</button></div><div><button class="btn grn" onclick="sendBatch()">إرسال واتساب</button></div></div>
   </div>
 </div>
@@ -8454,7 +8453,7 @@ function camFillStats(rgba, w, h, q) {
     if (ev && ev.stopPropagation) ev.stopPropagation();
     openSession(id);
     var s = sess(id);
-    if (s) toast(s.kind === 'batch' ? 'تعديل الباتش: «ضيف إيصال جوه الصورة» أو «مسح إيصال من الصورة» تحت' : 'تعديل الإيصالات: دوس على أي صورة واختار الإضافة جواها أو المسح منها');
+    if (s) toast(s.kind === 'batch' ? 'تعديل الباتش: «اظبط الصورة» تحت' : 'تعديل الإيصالات: دوس على أي صورة واختار الإضافة جواها أو المسح منها');
   }
   // الملفات الواصلة (فتح باستخدام/مشاركة/زرار الفولدر): items كل عنصر صورة أو صفحة PDF، وgrp بيجمع صفحات نفس الـPDF
   window.onOpenFiles = function (r) {
