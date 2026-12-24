@@ -2123,7 +2123,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.5'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.6'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3207,7 +3207,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'b09346832033'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = 'c41d9a72e608'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -5431,6 +5431,7 @@ function camFillStats(rgba, w, h, q) {
     }
     if (V.bulk) { save(); if (V.bulk.wh) wStep(); else bulkStep(); return; }
     save();
+    if (tg === 'sys') { S.flow.quad = window.CamDetect.inset(0); S.flow.rot = 0; save(); confirmShot(); return; } // صورة السيستم زي ما اتصورت من غير قص ولا تعديل (زي A2R)
     if (S.flow.quad && pre.direct) { toResult(); return; }
     startCrop(!S.flow.quad);
   };
@@ -5991,7 +5992,8 @@ function camFillStats(rgba, w, h, q) {
   function confirmShot() {
     busy('بيحفظ الورقة بالجودة الكاملة...');
     var k = kindOf(), f = S.flow, src = f && f.src && /_o\.jpg$/.test(f.src) ? f.src : '';
-    if (A) A.process(JSON.stringify(adjArgs({ preview: false, kind: k === 'sys' ? 'sys' : (k === 'batch' ? 'batch' : 'rec'), filter: curFilter(), quad: quadArr(f.quad),
+    if (k === 'sys') { if (A) A.process(JSON.stringify({ preview: false, kind: 'sys', filter: 'original', quad: quadArr(window.CamDetect.inset(0)), rot: 0, keep: false, src: '', angle: 0, c: 0, b: 0, s: 0, trim: false })); return; } // السيستم زي ما اتصور بالظبط
+    if (A) A.process(JSON.stringify(adjArgs({ preview: false, kind: k === 'batch' ? 'batch' : 'rec', filter: curFilter(), quad: quadArr(f.quad),
       rot: f.rot || 0, keep: k === 'receipt' || k === 'batch', src: src }, f))); // v7.5: أصل الباتش بيتحفظ عشان «تعديل»
   }
 
@@ -8873,7 +8875,7 @@ function camFillStats(rgba, w, h, q) {
       V.awaitT = setTimeout(function () { if ($('busy').style.display === 'block' && S.flow && S.flow.stage === 'await') { busy(); backToSession(); } }, 60000);
       return;
     }
-    if (f && s && (f.stage === 'crop' || f.stage === 'result') && f.t) { startCrop(!f.quad); return; }
+    if (f && s && (f.stage === 'crop' || f.stage === 'result') && f.t) { if (f.tg === 'sys') { f.quad = window.CamDetect.inset(0); f.rot = 0; save(); confirmShot(); return; } startCrop(!f.quad); return; }
     if (s && s.kind === 'receipt' && qLeft() > 0) { nextFromQueue(); return; }
     if (qLeft() > 0 && A) A.queueClear();
     S.cur = null; S.flow = null; save();
