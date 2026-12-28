@@ -304,21 +304,21 @@ jobs:
                  return d;
              }
 
-             /** ملفات الشغل كلها في مجلد واحد A2R#CAM متقسم Patches وReceipts وScanner. */
+             /** ملفات الشغل في نفس مجلد A2R#A2R متقسم Patches وReceipts وScanner. */
              private File saveDir(String kind) {
-                 File d;
-                 File pub = publicBase();
-                 if (Build.VERSION.SDK_INT < 23 && pub != null && Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) {
-                     d = new File(pub, "A2R#CAM");
-                 } else {
-                     File base = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
-                     if (base == null) base = getFilesDir();
-                     d = new File(base, "A2R#CAM");
+                 if (!allFilesGranted()) {
+                     ui.post(new Runnable() { public void run() {
+                         Toast.makeText(MainActivity.this,
+                             "اسمح بالوصول لكل الملفات عشان CAM يحفظ في A2R#A2R", Toast.LENGTH_LONG).show();
+                         requestAllFilesAccess();
+                     }});
+                     throw new IllegalStateException("لازم إذن الوصول لكل الملفات للحفظ في A2R#A2R");
                  }
+                 File d = new File(Environment.getExternalStorageDirectory(), "A2R#A2R");
                  for (String k : new String[]{"Patches", "Receipts", "Scanner"}) new File(d, k).mkdirs();
                  d = new File(d, kind);
                  d.mkdirs();
-                 if (!d.isDirectory()) { d = new File(new File(getFilesDir(), "A2R#CAM"), kind); d.mkdirs(); }
+                 if (!d.isDirectory()) throw new IllegalStateException("مش قادر يعمل مجلد A2R#A2R");
                  return d;
              }
 
