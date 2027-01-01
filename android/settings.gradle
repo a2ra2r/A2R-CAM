@@ -1,0 +1,20 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        // Tesseract4Android (قراية الأرقام) موجودة على JitPack بس
+        maven {
+            url 'https://jitpack.io'
+            content { includeGroup 'com.github.adaptech-cz' }
+        }
+    }
+}
+rootProject.name = "A2R-CAM"
+include ':app'

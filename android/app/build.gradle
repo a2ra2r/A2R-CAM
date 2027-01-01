@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.a2r.cam'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.a2r.cam"
+        // أندرويد 4.1 وأحدث (موبايلات وتابلت قديمة) — من غير أي مكتبات Google/androidx
+        minSdk 16
+        targetSdk 33
+        versionCode 1
+        versionName "0.1"
+        // مكتبة Tesseract لموبايلات ARM بس (32 و64 بت) — x86 بيتشال علشان الحجم
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+        encoding 'UTF-8'
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    packagingOptions {
+        // على أندرويد قديم المكتبات بتتفك من الـAPK عادي
+        jniLibs { useLegacyPackaging true }
+    }
+}
+
+dependencies {
+    // Tesseract 4.1.1 — شغالة من أندرويد 4.1 (API 16). من غير androidx (مش محتاجينها)
+    implementation('com.github.adaptech-cz:Tesseract4Android:2.1.1') {
+        exclude group: 'androidx.annotation'
+    }
+}
