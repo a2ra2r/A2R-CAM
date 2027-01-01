@@ -2273,7 +2273,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.16'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.17'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3378,7 +3378,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '1c8b8797b388'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = '03f8cb990014'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -7009,6 +7009,8 @@ function camFillStats(rgba, w, h, q) {
   }
   function recActGuard() { return !!(V.rdEnd && now() - V.rdEnd < 500); }
   function recCardTap(i) { if (recActGuard()) return; pageView(i); }
+  function recFilterPick(f) { V.allF = f; showRecList(); }
+  function recApplyAll() { var s = cur(); if (!s || !s.files.length) { toast('صوّر إيصالًا أولًا'); return; } if (s.files.length < 2) { toast('صورة واحدة — عدّلها من بطاقتها'); return; } bulkStart(V.allF || fNorm(S.filter.receipt)); }
   function showRecList() {
     var s = cur(); if (!s) return;
     if (V.selRec == null || V.selRec >= s.files.length) V.selRec = -1;
