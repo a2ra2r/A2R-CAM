@@ -339,6 +339,10 @@ input{-webkit-user-select:text;user-select:text}
 .bact{display:table;width:100%;table-layout:fixed;border-collapse:separate;border-spacing:6px 4px}
 .bact>div{display:table-cell;vertical-align:stretch}
 .bact .btn,.bact .sysb{height:54px;border-radius:14px;font-size:13px;font-weight:bold}
+.bact .sysb{display:block;width:100%;border:0;background:#0D47A1;color:#fff;padding:0;line-height:normal;text-align:center;font-family:sans-serif;box-sizing:border-box}
+.bact .sysb .sl{color:#fff;font-size:13px;font-weight:bold}
+.bact .sysb.on .sl{color:#B3E5FC}
+.bact .btn{width:100%;box-sizing:border-box}
 </style>
 </head>
 <body>
@@ -432,29 +436,19 @@ input{-webkit-user-select:text;user-select:text}
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>الباتش <small id="bInfo"></small></div>
   <div class="stage" id="bstage"><img id="bimg" alt=""><img id="bsig" alt="" style="display:none"><img id="tagimg" alt=""><div class="hint" id="bHintW"><span id="bHint">اسحب ورقة البيانات لمكانها</span></div></div>
   <div class="foot" id="bfoot">
+    <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">شيل الورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
+    <div class="trow"><div><button class="btn out sm" id="bUndo" onclick="histUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="bRedo" onclick="histRedo()">&#8618; إعادة</button></div></div>
     <div class="bparts" id="bparts"></div>
     <div class="warn" id="bpend"></div>
     <div class="warn" id="bwarn"></div>
     <div class="ocri" id="ocrI"><span class="sp"></span>بيقرا الأرقام...</div>
     <div class="alerts" id="balert"></div>
     <div class="ocrn" id="ocrN"></div>
-    <div class="f2">
+    <div class="f4">
       <div><div class="lab">عدد المعاملات<b class="req">*</b></div><input id="fCnt" class="fld" type="tel" onfocus="histArm()" oninput="saveFields()"></div>
+      <div><div class="lab">القروش الفاصلة</div><input id="fPia" class="fld" type="tel" placeholder="0" onfocus="histArm()" oninput="saveFields()"></div>
+      <div><div class="lab">المجمّعة</div><input id="fCol" class="fld" type="tel" placeholder="0" onfocus="histArm()" oninput="saveFields()"></div>
       <div><div class="lab">الإجمالي<b class="req">*</b></div><input id="fTot" class="fld" type="text" onfocus="histArm()" oninput="saveFields()"></div>
-    </div>
-    <div class="cam-panel" id="bExtraFields">
-      <div class="f2">
-        <div><div class="lab">القروش الفاصلة</div><input id="fPia" class="fld" type="tel" placeholder="0" onfocus="histArm()" oninput="saveFields()"></div>
-        <div><div class="lab">المجمّعة</div><input id="fCol" class="fld" type="tel" placeholder="0" onfocus="histArm()" oninput="saveFields()"></div>
-      </div>
-    </div>
-    <div class="cam-panel" id="bToolsPanel">
-      <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">شيل الورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
-      <div class="trow"><div><button class="btn out sm" id="bUndo" onclick="histUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="bRedo" onclick="histRedo()">&#8618; إعادة</button></div><div><button class="btn out sm" onclick="inkBatch()">&#9998; كتابة وتوقيع</button></div></div>
-    </div>
-    <div class="trow" style="border-spacing:6px 0">
-      <div><button class="cam-tgl" id="bExtraTgl" onclick="toggleBatchExtra()">قروش فاصلة / مجمّعة (اختياري) &#9662;</button></div>
-      <div><button class="cam-tgl" id="bToolsTgl" onclick="toggleBatchTools()">أدوات الورقة والكتابة &#8943;</button></div>
     </div>
     <div class="bact"><div><button class="btn addb" id="addB" onclick="addBatch()"><b>&#65291;</b> ضيف باتش</button></div><div><button class="sysb" id="sysBtn" onclick="sysTap()"><span class="si"><img id="sysIc" alt=""><span class="sk" id="sysOk">&#10003;</span></span><span class="sl">السيستم</span></button></div><div><button class="btn out" id="wAdjB" onclick="wAdjOpen()">اظبط الصورة</button></div></div>
     <div class="trow"><div><button class="btn alt" onclick="retakeBatch()">إعادة التصوير</button></div><div><button class="btn grn" onclick="sendBatch()">إرسال واتساب</button></div></div>
@@ -481,6 +475,7 @@ input{-webkit-user-select:text;user-select:text}
       <div class="chw"><button class="fc" id="wpRot" onclick="wpRot()">&#8635; لف 90°</button><button class="fc" onclick="wpAng0()">الميل 0°</button></div>
       <div class="ar2"><span class="al">الميل</span><span><input type="range" id="wpA" min="-20" max="20" step="0.5" value="0"></span><span class="av" id="wpAv">0.0°</span></div>
     </div>
+    <div class="trow"><div><button class="btn out sm" onclick="wpInk()">&#9998; كتابة وتوقيع</button></div></div>
     <div class="trow"><div><button class="btn out sm" onclick="wpReset()">&#8634; رجّع زي الأول</button></div><div><button class="btn out sm" id="wpUndo" onclick="wpHistUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="wpRedo" onclick="wpHistRedo()">&#8618; إعادة</button></div><div><button class="btn alt sm" onclick="wpCancel()">إلغاء</button></div></div>
   </div>
 </div>
@@ -2167,7 +2162,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.9'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.10'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3251,7 +3246,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'd9e4a17c5b20'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = 'e493813421df'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -4992,6 +4987,7 @@ function camFillStats(rgba, w, h, q) {
   }
   function inkCancel() {
     var e = V.ink; V.ink = null;
+    if (e && e.from === 'wadjP') { wAdjOpen(); return; }
     if (e && e.from === 'pview') { var s = cur(); if (s && s.files.length) { pageView(Math.min(V.pg || 0, s.files.length - 1)); return; } }
     backToSession();
   }
@@ -6113,9 +6109,6 @@ function camFillStats(rgba, w, h, q) {
     S.screen = 'batch'; save();
     var f = s.fields || {};
     $('fCnt').value = f.c || ''; $('fPia').value = f.p || ''; $('fCol').value = f.l || ''; $('fTot').value = f.t || '';
-    var hasExtra = !!(f.p && f.p !== '0') || !!(f.l && f.l !== '0');
-    var bp = $('bExtraFields'); if (bp) bp.className = 'cam-panel' + (hasExtra ? ' on' : '');
-    var bt = $('bExtraTgl'); if (bt) bt.innerHTML = hasExtra ? 'إخفاء القروش الفاصلة والمجمّعة &#9652;' : 'قروش فاصلة / مجمّعة (اختياري) &#9662;';
     $('bInfo').textContent = s.date;
     stRetry();
     batchWarn(s);
@@ -7273,6 +7266,18 @@ function camFillStats(rgba, w, h, q) {
     wpUi(); wpKick(); wpRender();
     toast('رجعت زي الأول — دوس «تمام» عشان تتطبق');
   }
+  function wpInk() {
+    var P = V.wp, s = P && sess(P.sid); if (!P || !s) return;
+    var idx = P.tgt >= 0 ? P.tgt : 0;
+    if (s.parts && P.tgt < 0 && P.n > 1) { toast('اختار «باتش 1» أو «باتش 2» الأول عشان تكتب عليه'); return; }
+    var dirty = false, i;
+    for (i = 0; i < P.n; i++) if (P.ok[i] && wpDiff(P.ws[i], P.s0[i])) dirty = true;
+    V.wpInkIdx = idx;
+    if (dirty) { V.wpAfterInk = true; wpOk(); return; }
+    if (P.dT) clearTimeout(P.dT);
+    V.wp = null; V.wpAfter = null;
+    inkStart('batch', s.parts ? idx : -1, 'wadjP');
+  }
   function wpCancel() {
     var P = V.wp; if (!P) { showBatch(); return; }
     if (P.dT) clearTimeout(P.dT);
@@ -7567,7 +7572,7 @@ function camFillStats(rgba, w, h, q) {
     }
     V.wp = null;
     busy();
-    if (!list.length) { showBatch(); toast('مفيش تغيير'); return; }
+    if (!list.length) { if (V.wpAfterInk) { V.wpAfterInk = false; inkStart('batch', s.parts ? (V.wpInkIdx || 0) : -1, 'wadjP'); return; } showBatch(); toast('مفيش تغيير'); return; }
     histArm();
     V.bulk = { wh: 1, sid: s.id, list: list, k: 0, ok: 0, reset: false, rotCh: rotCh };
     wNext();
@@ -7615,6 +7620,7 @@ function camFillStats(rgba, w, h, q) {
   function wFail() { var b = V.bulk; b.k++; S.flow = null; save(); wNext(); }
   function wEnd() {
     var b = V.bulk, s = sess(b.sid); V.bulk = null; S.flow = null; save(); busy();
+    if (V.wpAfterInk) { V.wpAfterInk = false; var ii = V.wpInkIdx || 0; if (s && s.batch) { s.sent = false; if (s.parts && s.batch) s.batch.stale = true; if (b.rotCh) { ocrReset(s); s.ocr = { st: 'run' }; } save(); inkStart('batch', s.parts ? ii : -1, 'wadjP'); return; } }
     if (!s) { goHome(); return; }
     if (!b.ok) { toast('معرفتش أظبط الصورة — جرّب تاني'); showBatch(); return; }
     var msg = 'الصورة اتظبطت ✓' + (b.ok < b.list.length ? ' (' + b.ok + ' من ' + b.list.length + ')' : '');
@@ -8779,11 +8785,11 @@ function camFillStats(rgba, w, h, q) {
         nd.ocr = od ? od.ocr : { st: 'run' };
         sd.parts[e.tgt.idx] = nd; sd.sent = false; save();
         mergeParts(sd, 'الكتابة اتحطت على الباتش ✓ والنسخة اللي قبلها في الأرشيف');
-        showBatch();
+        if (e.from === 'wadjP') wAdjOpen(); else showBatch();
       } else {
         var ob = sd.batch || {};
         sd.batch = { f: nd.f, t: nd.t, w: nd.w, h: nd.h, pos: ob.pos || null, on: ob.on, nt: nd.nt, fx: ob.fx ? 1 : 0, o: '', q: null, fl: 'original', u: '', r: 0, a: 0, c: 0, b: 0, s: 0 };
-        sd.sent = false; save(); showBatch();
+        sd.sent = false; save(); if (e.from === 'wadjP') wAdjOpen(); else showBatch();
         toast('الكتابة اتحطت على الباتش ✓ والنسخة اللي قبلها في الأرشيف');
       }
       return;
@@ -8856,19 +8862,6 @@ function camFillStats(rgba, w, h, q) {
   function recShoot() { V.selRec = -1; shoot(); }
   function recGallery() { V.selRec = -1; pickGallery(true); }
   function recOpenFile() { V.selRec = -1; openFileTap('rec'); }
-  function toggleBatchExtra() {
-    var p = $('bExtraFields'), t = $('bExtraTgl'); if (!p) return;
-    var on = p.className.indexOf('on') < 0;
-    p.className = 'cam-panel' + (on ? ' on' : '');
-    if (t) t.innerHTML = on ? 'إخفاء القروش الفاصلة والمجمّعة &#9652;' : 'قروش فاصلة / مجمّعة (اختياري) &#9662;';
-    layoutStage('bstage', 'bfoot');
-  }
-  function toggleBatchTools() {
-    var p = $('bToolsPanel'); if (!p) return;
-    var on = p.className.indexOf('on') < 0;
-    p.className = 'cam-panel' + (on ? ' on' : '');
-    layoutStage('bstage', 'bfoot');
-  }
   function toggleRecTools() {
     var p = $('recToolsPanel'); if (!p) return;
     var on = p.className.indexOf('on') < 0;
