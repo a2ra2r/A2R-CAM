@@ -336,13 +336,14 @@ input{-webkit-user-select:text;user-select:text}
 .f2>div{display:table-cell;vertical-align:bottom}
 .f2 .lab{margin:2px 0 2px;font-size:12px}
 .f2 .fld{height:42px;font-size:16px;font-weight:bold}
-.bact{display:table;width:100%;table-layout:fixed;border-collapse:separate;border-spacing:6px 4px}
-.bact>div{display:table-cell;vertical-align:stretch}
-.bact .btn,.bact .sysb{height:54px;border-radius:14px;font-size:13px;font-weight:bold}
-.bact .sysb{display:block;width:100%;border:0;background:#0D47A1;color:#fff;padding:0;line-height:normal;text-align:center;font-family:sans-serif;box-sizing:border-box}
-.bact .sysb .sl{color:#fff;font-size:13px;font-weight:bold}
+.bact{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:stretch;width:100%;box-sizing:border-box;padding:4px 3px;gap:6px}
+.bact>div{flex:1 1 0;min-width:0;display:flex}
+.bact .btn,.bact .sysb{flex:1 1 auto;width:100%;min-width:0;height:54px;min-height:54px;max-height:54px;border-radius:14px;font-size:13px;font-weight:bold;box-sizing:border-box;white-space:nowrap;overflow:hidden}
+.bact .sysb{display:block;border:0;background:#0D47A1;color:#fff;padding:2px 0 0;line-height:normal;text-align:center;font-family:sans-serif}
+.bact .sysb .si{height:24px;margin:1px auto 0}
+.bact .sysb .si img{width:24px;height:24px;margin:0 auto}
+.bact .sysb .sl{color:#fff;font-size:13px;font-weight:bold;line-height:16px;margin-top:1px}
 .bact .sysb.on .sl{color:#B3E5FC}
-.bact .btn{width:100%;box-sizing:border-box}
 </style>
 </head>
 <body>
@@ -2162,7 +2163,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.10'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.11'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3246,7 +3247,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'e493813421df'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = '41258e0bb604'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
