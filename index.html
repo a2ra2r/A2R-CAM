@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>A2R CAM</title>
 <style>
 *{-webkit-box-sizing:border-box;box-sizing:border-box;-webkit-tap-highlight-color:rgba(0,0,0,0)}
@@ -323,6 +323,22 @@ input{-webkit-user-select:text;user-select:text}
 #inkCv{position:absolute;touch-action:none;-ms-touch-action:none}
 .inkc{display:inline-block;width:40px;height:36px;border-radius:18px;border:3px solid #fff;margin:0 4px;vertical-align:middle;padding:0}
 .inkc.on{border-color:#0D47A1}
+/* iPhone safe-area (Notch / Dynamic Island / Home Indicator) + simplified compact toggles */
+.bar{padding-top:env(safe-area-inset-top,0px);height:calc(52px + env(safe-area-inset-top,0px))}
+.bar .bl,.bar .br{top:env(safe-area-inset-top,0px)}
+.body{top:calc(52px + env(safe-area-inset-top,0px));padding-bottom:env(safe-area-inset-bottom,0px)}
+.stage{top:calc(52px + env(safe-area-inset-top,0px))}
+.foot{padding-bottom:env(safe-area-inset-bottom,0px)}
+.cam-tgl{display:block;width:100%;background:none;border:0;color:#5b7aa6;font-size:12px;font-weight:bold;padding:3px 6px;font-family:sans-serif;text-align:center}
+.cam-panel{display:none}
+.cam-panel.on{display:block}
+.f2{display:table;width:100%;table-layout:fixed;border-collapse:separate;border-spacing:6px 2px}
+.f2>div{display:table-cell;vertical-align:bottom}
+.f2 .lab{margin:2px 0 2px;font-size:12px}
+.f2 .fld{height:42px;font-size:16px;font-weight:bold}
+.bact{display:table;width:100%;table-layout:fixed;border-collapse:separate;border-spacing:6px 4px}
+.bact>div{display:table-cell;vertical-align:stretch}
+.bact .btn,.bact .sysb{height:54px;border-radius:14px;font-size:13px;font-weight:bold}
 </style>
 </head>
 <body>
@@ -416,21 +432,31 @@ input{-webkit-user-select:text;user-select:text}
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>الباتش <small id="bInfo"></small></div>
   <div class="stage" id="bstage"><img id="bimg" alt=""><img id="bsig" alt="" style="display:none"><img id="tagimg" alt=""><div class="hint" id="bHintW"><span id="bHint">اسحب ورقة البيانات لمكانها</span></div></div>
   <div class="foot" id="bfoot">
-    <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">شيل الورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
-    <div class="trow"><div><button class="btn out sm" id="bUndo" onclick="histUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="bRedo" onclick="histRedo()">&#8618; إعادة</button></div><div><button class="btn out sm" onclick="inkBatch()">&#9998; كتابة وتوقيع</button></div></div>
     <div class="bparts" id="bparts"></div>
     <div class="warn" id="bpend"></div>
     <div class="warn" id="bwarn"></div>
     <div class="ocri" id="ocrI"><span class="sp"></span>بيقرا الأرقام...</div>
     <div class="alerts" id="balert"></div>
     <div class="ocrn" id="ocrN"></div>
-    <div class="f4">
+    <div class="f2">
       <div><div class="lab">عدد المعاملات<b class="req">*</b></div><input id="fCnt" class="fld" type="tel" onfocus="histArm()" oninput="saveFields()"></div>
-      <div><div class="lab">القروش الفاصلة</div><input id="fPia" class="fld" type="tel" placeholder="0" onfocus="histArm()" oninput="saveFields()"></div>
-      <div><div class="lab">المجمّعة</div><input id="fCol" class="fld" type="tel" placeholder="0" onfocus="histArm()" oninput="saveFields()"></div>
       <div><div class="lab">الإجمالي<b class="req">*</b></div><input id="fTot" class="fld" type="text" onfocus="histArm()" oninput="saveFields()"></div>
     </div>
-    <div class="trow"><div><button class="btn addb" id="addB" onclick="addBatch()"><b>&#65291;</b> ضيف باتش</button></div><div><button class="sysb" id="sysBtn" onclick="sysTap()"><span class="si"><img id="sysIc" alt=""><span class="sk" id="sysOk">&#10003;</span></span><span class="sl">السيستم</span></button></div><div><button class="btn out" id="wAdjB" onclick="wAdjOpen()">اظبط الصورة</button></div></div>
+    <div class="cam-panel" id="bExtraFields">
+      <div class="f2">
+        <div><div class="lab">القروش الفاصلة</div><input id="fPia" class="fld" type="tel" placeholder="0" onfocus="histArm()" oninput="saveFields()"></div>
+        <div><div class="lab">المجمّعة</div><input id="fCol" class="fld" type="tel" placeholder="0" onfocus="histArm()" oninput="saveFields()"></div>
+      </div>
+    </div>
+    <div class="cam-panel" id="bToolsPanel">
+      <div class="tagbar">حجم الورقة <button onclick="tagSize(-1)">&#8722;</button><button onclick="tagSize(1)">+</button> <button id="tgOn" class="on" onclick="tagToggle()">شيل الورقة</button> <button id="tgDef" onclick="tagReset()">تحت</button></div>
+      <div class="trow"><div><button class="btn out sm" id="bUndo" onclick="histUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="bRedo" onclick="histRedo()">&#8618; إعادة</button></div><div><button class="btn out sm" onclick="inkBatch()">&#9998; كتابة وتوقيع</button></div></div>
+    </div>
+    <div class="trow" style="border-spacing:6px 0">
+      <div><button class="cam-tgl" id="bExtraTgl" onclick="toggleBatchExtra()">قروش فاصلة / مجمّعة (اختياري) &#9662;</button></div>
+      <div><button class="cam-tgl" id="bToolsTgl" onclick="toggleBatchTools()">أدوات الورقة والكتابة &#8943;</button></div>
+    </div>
+    <div class="bact"><div><button class="btn addb" id="addB" onclick="addBatch()"><b>&#65291;</b> ضيف باتش</button></div><div><button class="sysb" id="sysBtn" onclick="sysTap()"><span class="si"><img id="sysIc" alt=""><span class="sk" id="sysOk">&#10003;</span></span><span class="sl">السيستم</span></button></div><div><button class="btn out" id="wAdjB" onclick="wAdjOpen()">اظبط الصورة</button></div></div>
     <div class="trow"><div><button class="btn alt" onclick="retakeBatch()">إعادة التصوير</button></div><div><button class="btn grn" onclick="sendBatch()">إرسال واتساب</button></div></div>
   </div>
 </div>
@@ -472,10 +498,13 @@ input{-webkit-user-select:text;user-select:text}
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>إيصالات الدفع <small id="recInfo"></small></div>
   <div class="body" id="recBody" style="bottom:166px"><div class="wrap" style="padding:4px"><div class="warn" id="recPend"></div><div class="recst" id="recSt"></div><div class="grid" id="recList"></div></div></div>
   <div class="foot" id="recFoot">
-    <div class="trow"><div><button class="btn out sm" id="rUndo" onclick="histUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="rRedo" onclick="histRedo()">&#8618; إعادة</button></div><div><button class="btn out sm" onclick="inkRec()">&#9998; كتابة وتوقيع</button></div></div>
-    <div class="trow" id="recAll"><div><button class="btn out sm" onclick="applyAll()">تطبيق فلتر على كل الصور</button></div></div>
-    <div class="trow"><div><button class="btn alt sm" onclick="recShoot()">تصوير</button></div><div><button class="btn out sm" onclick="recGallery()">من المعرض</button></div><div><button class="btn out sm" onclick="recOpenFile()">افتح ملف</button></div></div>
-    <div class="trow"><div style="width:36%"><button class="btn out" id="recPv" onclick="pdfView()">معاينة الملف</button></div><div><button class="btn grn" id="recSend" onclick="sendPdf()">إرسال PDF واتساب</button></div></div>
+    <div class="cam-panel" id="recToolsPanel">
+      <div class="trow"><div><button class="btn out sm" id="rUndo" onclick="histUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="rRedo" onclick="histRedo()">&#8618; إعادة</button></div><div><button class="btn out sm" onclick="inkRec()">&#9998; كتابة وتوقيع</button></div></div>
+      <div class="trow" id="recAll"><div><button class="btn out sm" onclick="applyAll()">تطبيق فلتر على كل الصور</button></div></div>
+      <div class="trow"><div><button class="btn out sm" onclick="recOpenFile()">افتح ملف</button></div><div><button class="btn out sm" id="recPv" onclick="pdfView()">معاينة الملف</button></div></div>
+    </div>
+    <div class="trow"><div><button class="btn" onclick="recShoot()">تصوير +</button></div><div><button class="btn out" onclick="recGallery()">معرض +</button></div><div style="width:28%"><button class="btn alt sm" style="height:48px" id="recToolsTgl" onclick="toggleRecTools()">أدوات &#8943;</button></div></div>
+    <div class="trow"><div><button class="btn grn" id="recSend" onclick="sendPdf()">إرسال PDF واتساب</button></div></div>
   </div>
 </div>
 
@@ -546,8 +575,8 @@ input{-webkit-user-select:text;user-select:text}
   var PAL = {
     cam: { name: 'CAM', bar: '#0D47A1', btn: '#1976D2', p3: '#1565C0', acc: '#4FC3F7', onAcc: '#04284f', soft: '#B3E5FC', deep: '#0A2350', stage: '#0B2447', tint: '#EAF6FF', ink: '#0D2A5C', line: '#cfe3f7', mut: '',
       dBg: '#0B1626', dSurf: '#15233A', dLine: '#243650', dBar: '#0F2E5C' },
-    gold: { name: 'ذهبي', bar: '#4A3A12', btn: '#8C6D10', p3: '#7A5E10', acc: '#E3B94A', onAcc: '#15120B', soft: '#F3E2B0', deep: '#15120B', stage: '#15120B', tint: '#FBF4E2', ink: '#2A220E', line: '#EADCB5', mut: '#857A62',
-      dBg: '#0D0C09', dSurf: '#1C1912', dLine: '#3A3322', dBar: '#2A220E' },
+    gold: { name: 'ذهبي A2R', bar: '#4A3D22', btn: '#8E6E2C', p3: '#7A5E22', acc: '#D4B56C', onAcc: '#17150F', soft: '#F3E2B0', deep: '#17150F', stage: '#0F0E0A', tint: '#F3EFE7', ink: '#2E2A22', line: '#DED7CA', mut: '#7A7262',
+      dBg: '#17150F', dSurf: '#221F19', dLine: '#2A2822', dBar: '#1C1A15' },
     silver: { name: 'فضي', bar: '#3C444F', btn: '#5A6573', p3: '#4A5563', acc: '#D3DAE3', onAcc: '#14171C', soft: '#D3DAE3', deep: '#14171C', stage: '#14171C', tint: '#EEF1F5', ink: '#1E242C', line: '#D5DBE3', mut: '#6E7783',
       dBg: '#0C0D10', dSurf: '#1A1D22', dLine: '#30353D', dBar: '#22262C' },
     blue: { name: 'أزرق', bar: '#0B5FA5', btn: '#1270BF', p3: '#0B5FA5', acc: '#1EC8A5', onAcc: '#03241C', soft: '#B9EDE2', deep: '#0E131A', stage: '#0E131A', tint: '#E6F4F8', ink: '#0E2236', line: '#CBE3EC', mut: '#5E7F94',
@@ -565,7 +594,7 @@ input{-webkit-user-select:text;user-select:text}
   var DARK_BG_FIX = { '#ffebee': '#3A1D20', '#fdecea': '#3A1D20', '#fff3cd': '#3A3214', '#ffb300': '#8C6D10', '#b9c7d8': '#4A5566' };
   var DARK_FG_FIX = { '#0d2a5c': '#E6EDF5', '#7a5b00': '#FFD54F', '#b71c1c': '#FF8A80', '#d32f2f': '#FF8A80', '#b0bccb': '#5D6B7C' };
   var DARK_FG_ACC = { '#0d47a1': 1, '#1976d2': 1, '#1565c0': 1 };
-  var cfg = { p: 'cam', m: 'light' }, P = PAL.cam, dark = false, orig = null, st = null, cbs = [];
+  var cfg = { p: 'gold', m: 'dark' }, P = PAL.gold, dark = true, orig = null, st = null, cbs = [];
 
   function load() {
     try { var o = JSON.parse(W.localStorage.getItem(KEY) || 'null'); if (o && PAL[o.p]) cfg.p = o.p; if (o && (o.m === 'dark' || o.m === 'light' || o.m === 'system')) cfg.m = o.m; } catch (e) { /* ignore */ }
@@ -655,7 +684,22 @@ input{-webkit-user-select:text;user-select:text}
   var ORIG_SIDE = 8192, MAX_PIX = 16777216;
   var LKEY = 'a2rcamw.light';
 
-  function light() { try { return W.localStorage.getItem(LKEY) === '1'; } catch (e) { return false; } }
+  function _autoLightDefault() {
+    try {
+      var ua = (navigator && navigator.userAgent) || '';
+      var ios = /iP(hone|ad|od)/i.test(ua);
+      var mem = (navigator && navigator.deviceMemory) || 0;
+      return ios || (mem > 0 && mem <= 4);
+    } catch (e) { return false; }
+  }
+  function light() {
+    try {
+      var v = W.localStorage.getItem(LKEY);
+      if (v === '1') return true;
+      if (v === '0') return false;
+      return _autoLightDefault();
+    } catch (e) { return false; }
+  }
   function maxSide() { return light() ? LIGHT_SIDE : ORIG_SIDE; }
   // v7.2: المتصفح يقدر يعمل canvas بالمقاس ده؟ (لو لأ بيرجع فاضي من غير ما يقول)
   function canvasOk(w, h) {
@@ -2123,7 +2167,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.8'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.9'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3207,7 +3251,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'b02030b42b3d'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = 'd9e4a17c5b20'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -6069,6 +6113,9 @@ function camFillStats(rgba, w, h, q) {
     S.screen = 'batch'; save();
     var f = s.fields || {};
     $('fCnt').value = f.c || ''; $('fPia').value = f.p || ''; $('fCol').value = f.l || ''; $('fTot').value = f.t || '';
+    var hasExtra = !!(f.p && f.p !== '0') || !!(f.l && f.l !== '0');
+    var bp = $('bExtraFields'); if (bp) bp.className = 'cam-panel' + (hasExtra ? ' on' : '');
+    var bt = $('bExtraTgl'); if (bt) bt.innerHTML = hasExtra ? 'إخفاء القروش الفاصلة والمجمّعة &#9652;' : 'قروش فاصلة / مجمّعة (اختياري) &#9662;';
     $('bInfo').textContent = s.date;
     stRetry();
     batchWarn(s);
@@ -6803,7 +6850,7 @@ function camFillStats(rgba, w, h, q) {
     $('recList').innerHTML = h;
     var n = sentNote(s);
     $('recInfo').textContent = s.files.length + ' إيصال';
-    $('recSt').innerHTML = (n ? '<b>' + esc(n) + '</b><br>' : '') + (shIdx.length > 1 ? 'محدد ' + shIdx.length + ' صورة — زر «مشاركة» على أي صورة هيشارك المحدد بس (صورة أو PDF)' : (s.files.length ? (V.selRec >= 0 && s.files[V.selRec] ? 'الصورة رقم ' + (V.selRec + 1) + ' محددة — التصوير/المعرض/فتح ملف هيحط الإيصال جواها، ومن غير تحديد = صفحة جديدة' : 'دوس على أي إيصال عشان تعدّله أو تحدّده للإضافة جواه') + (s.files.length > 1 ? '، واسحبه من &#8801; (أو دوس عليه مطوّل) عشان تغيّر ترتيبه' : '') : ''));
+    $('recSt').innerHTML = (n ? '<b>' + esc(n) + '</b><br>' : '') + (shIdx.length > 1 ? 'محدد ' + shIdx.length + ' صورة — زر «مشاركة» على أي صورة هيشارك المحدد بس (صورة أو PDF)' : (s.files.length ? ('دوس على أي إيصال لخياراته (تعديل / إضافة جواه / ترتيب) — وزراير تصوير ومعرض دايماً تضيف صفحة جديدة') + (s.files.length > 1 ? '، واسحبه من &#8801; (أو دوس عليه مطوّل) عشان تغيّر ترتيبه' : '') : ''));
     $('recSt').className = 'recst' + (s.sent ? ' ok' : (s.wasSent ? ' wr' : ''));
     $('recSt').style.display = '';
     if ($('recSt').innerHTML) autoHide('recSt');
@@ -8805,9 +8852,29 @@ function camFillStats(rgba, w, h, q) {
     document.addEventListener('mousemove', move, false);
     document.addEventListener('mouseup', up, false);
   })();
-  function recShoot() { var i = V.selRec; if (i >= 0 && cur() && cur().files[i]) { V.edTgt = { kind: 'rec', idx: i }; S.pickTg = 'edplace'; save(); shoot(); } else shoot(); }
-  function recGallery() { var i = V.selRec; if (i >= 0 && cur() && cur().files[i]) { V.edTgt = { kind: 'rec', idx: i }; S.pickTg = 'edplace'; save(); pickGallery(false); } else pickGallery(true); }
-  function recOpenFile() { var i = V.selRec; if (i >= 0 && cur() && cur().files[i]) { V.edTgt = { kind: 'rec', idx: i }; openFileTap('placeRec'); } else openFileTap('rec'); }
+  // دايماً بيضيف صفحة جديدة (التركيب جوه صفحة موجود جوه قائمة الصفحة نفسها فقط)
+  function recShoot() { V.selRec = -1; shoot(); }
+  function recGallery() { V.selRec = -1; pickGallery(true); }
+  function recOpenFile() { V.selRec = -1; openFileTap('rec'); }
+  function toggleBatchExtra() {
+    var p = $('bExtraFields'), t = $('bExtraTgl'); if (!p) return;
+    var on = p.className.indexOf('on') < 0;
+    p.className = 'cam-panel' + (on ? ' on' : '');
+    if (t) t.innerHTML = on ? 'إخفاء القروش الفاصلة والمجمّعة &#9652;' : 'قروش فاصلة / مجمّعة (اختياري) &#9662;';
+    layoutStage('bstage', 'bfoot');
+  }
+  function toggleBatchTools() {
+    var p = $('bToolsPanel'); if (!p) return;
+    var on = p.className.indexOf('on') < 0;
+    p.className = 'cam-panel' + (on ? ' on' : '');
+    layoutStage('bstage', 'bfoot');
+  }
+  function toggleRecTools() {
+    var p = $('recToolsPanel'); if (!p) return;
+    var on = p.className.indexOf('on') < 0;
+    p.className = 'cam-panel' + (on ? ' on' : '');
+    var rf = $('recFoot'); if (rf) $('recBody').style.bottom = rf.offsetHeight + 'px';
+  }
   // السكانر (القص/شكل الورقة): فتح ملف أو صورة زي فولدر «ملفاتي» — نفس المختار بكل برامج المتصفحات والصور.
   // لو بيعدّل صورة في ملف، الملف المفتوح بيتحط جواها؛ لو في ملف إيصالات/باتش بيضاف عليه؛ غير كده بيفتح على طول زي «ملفاتي».
   function scanOpenFile() {
