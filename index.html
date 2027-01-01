@@ -158,10 +158,13 @@ input{-webkit-user-select:text;user-select:text}
 .rcard .rth{display:table-cell;vertical-align:middle;width:86px}
 .rcard .rth img{width:82px;height:110px;object-fit:contain;background:#fff;border-radius:8px}
 .rcard .rdh{display:table-cell;vertical-align:middle;width:30px;text-align:center;font-size:20px;opacity:.7}
-.rcard .ract{display:table;width:100%;margin-top:10px}
-.rcard .ract button{display:table-cell;width:16.6%;background:none;border:0;font-size:20px;padding:8px 0;color:inherit}
-.rcard .ract button.on{color:#25A244}
-.rcard .ract button.del{color:#d32f2f}
+.ract{display:table;width:100%;margin-top:10px}
+.ract button{display:table-cell;width:16.6%;background:none;border:0;padding:6px 0 2px;color:inherit;cursor:pointer;vertical-align:top}
+.ract button svg{display:block;margin:0 auto;width:24px;height:24px}
+.ract button span{display:block;font-size:11px;margin-top:3px;white-space:nowrap}
+.ract button.on{color:#25A244}
+.ract button.del{color:#e53935}
+.pvact{margin:4px 0 2px}
 #recSearch{width:calc(100% - 24px);margin:8px 12px 2px;height:44px;border-radius:22px;border:1px solid #888;padding:0 16px;font-size:15px;background:transparent;color:inherit}
 #recChips{white-space:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;padding:6px 6px 2px;direction:rtl}
 #recChips .fc{margin-left:6px}
@@ -546,8 +549,8 @@ input{-webkit-user-select:text;user-select:text}
   <div class="stage" id="pstage"><div id="ppage"><img id="ptag" alt=""><img id="pimg" alt=""><img id="psig" alt="" style="display:none"></div></div>
   <div class="foot" id="pfoot">
     <div class="pvinfo" id="pvInfo"></div>
-    <div class="trow"><div><button class="btn out sm" id="pvPrev" onclick="pvGo(-1)">&#8594; اللي قبله</button></div><div><button class="btn out sm" id="pvNext" onclick="pvGo(1)">اللي بعده &#8592;</button></div></div>
-    <div class="trow"><div><button class="btn alt sm" onclick="pvMenu()">خيارات الصفحة</button></div><div><button class="btn sm" onclick="showReceipts()">رجوع</button></div></div>
+    <div class="ract pvact" id="pvAct"></div>
+    <div class="trow"><div><button class="btn out sm" id="pvPrev" onclick="pvGo(-1)">&#8594; اللي قبله</button></div><div><button class="btn sm" onclick="showReceipts()">رجوع</button></div><div><button class="btn out sm" id="pvNext" onclick="pvGo(1)">اللي بعده &#8592;</button></div></div>
     <div class="trow"><div><button class="btn out sm" id="pUndo" onclick="histUndo()">&#8617; تراجع</button></div><div><button class="btn out sm" id="pRedo" onclick="histRedo()">&#8618; إعادة</button></div><div><button class="btn out sm" onclick="inkPv()">&#9998; كتابة وتوقيع</button></div></div>
     <div class="trow"><div><button class="btn out" onclick="shareImgs()">مشاركة صور</button></div><div><button class="btn grn" onclick="pvSendPdf()">مشاركة PDF</button></div></div>
   </div>
@@ -2200,7 +2203,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.13'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.14'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3295,7 +3298,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'c313a7f19e05'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = 'c314a7f19e06'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -6913,6 +6916,26 @@ function camFillStats(rgba, w, h, q) {
       if (y && A && A.copyText) { A.copyText(t); toast('اتنسخ النص'); }
     });
   }
+
+  // أيقونات كارت الصفحة مرسومة بخطوط زي التصور، وباسم كل اختيار تحتها — نفس الصف في الكارت وفي المعاينة
+  function recActHtml(i, sel) {
+    function ic(d, extra) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + (extra || '') + '</svg>'; }
+    function bt(cls, title, fn, svg) { return '<button class="' + cls + '" title="' + title + '" onclick="event.stopPropagation();if(recActGuard())return;' + fn + '">' + svg + '<span>' + title + '</span></button>'; }
+    return bt(sel ? 'on' : '', 'تحديد', 'toggleShareSel(' + i + ')',
+        ic('<circle cx="12" cy="12" r="8.5"/>', sel ? '<path d="M8.5 12.5l2.5 2.5 4.5-5"/>' : '')) +
+      bt('', 'ورقة البيانات', 'recTag(' + i + ')',
+        ic('<path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-8.5 8.5a1.4 1.4 0 0 1-2 0l-6.5-6.5a1.4 1.4 0 0 1 0-1z"/>', '<circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"/>')) +
+      bt('', 'استخراج النص', 'recText(' + i + ')',
+        ic('<path d="M6 3.5h8L19 8v12.5H6z"/><path d="M14 3.5V8h5"/><path d="M9 12h6M9 15.5h6"/>')) +
+      bt('', 'تعديل', 'pageMenu(' + i + ')',
+        ic('<path d="M4 7h9M17.5 7H20M4 12h3M11.5 12H20M4 17h11M19.5 17H20"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="17" cy="17" r="2.2"/>')) +
+      bt('', 'مشاركة', 'shareChoice(' + i + ')',
+        ic('<circle cx="6" cy="12" r="2.6"/><circle cx="17.5" cy="5.5" r="2.6"/><circle cx="17.5" cy="18.5" r="2.6"/><path d="M8.3 10.8l6.9-4M8.3 13.2l6.9 4"/>')) +
+      bt('del', 'مسح', 'delRec(' + i + ')',
+        ic('<path d="M4 6.5h16M9.5 6V4h5v2M6 6.5l1 13.5h10l1-13.5M10 10.5v6M14 10.5v6"/>'));
+  }
+  function recActGuard() { return !!(V.rdEnd && now() - V.rdEnd < 500); }
+  function recCardTap(i) { if (recActGuard()) return; pageView(i); }
   function showRecList() {
     var s = cur(); if (!s) return;
     if (V.selRec == null || V.selRec >= s.files.length) V.selRec = -1;
@@ -6927,22 +6950,15 @@ function camFillStats(rgba, w, h, q) {
       }
       shown++;
       var sel = (V.selRec === i || (V.shareSel && V.shareSel[i]));
-      h += '<div class="rcard' + (sel ? ' sel' : '') + '" data-i="' + i + '">' +
+      h += '<div class="rcard' + (sel ? ' sel' : '') + '" data-i="' + i + '" onclick="recCardTap(' + i + ')">' +
         '<div class="rt"><div class="rn"><span>' + (i + 1) + '</span></div>' +
-        '<div class="rm" onclick="pageView(' + i + ')"><b>صفحة ' + (i + 1) + ' من ' + s.files.length + '</b>' +
+        '<div class="rm"><b>صفحة ' + (i + 1) + ' من ' + s.files.length + '</b>' +
         '<small>اضغط للمعاينة، وحدّدها لو هتضيف إيصال جواها أو هتشاركها</small>' +
         (it.fl ? '<small>' + esc(fShort(it.fl, it.u)) + '</small>' : '') +
         (itUn(it) ? '<small style="color:#d32f2f">مش محفوظة</small>' : '') + '</div>' +
-        '<div class="rth" onclick="pageView(' + i + ')"><img src="' + RU('w/' + it.t) + '" alt=""></div>' +
-        (s.files.length > 1 ? '<div class="rdh" onclick="event.stopPropagation()">&#8801;</div>' : '') + '</div>' +
-        '<div class="ract">' +
-        '<button class="' + (sel ? 'on' : '') + '" title="تحديد" onclick="toggleShareSel(' + i + ')">' + (sel ? '&#10003;' : '&#9675;') + '</button>' +
-        '<button title="ورقة البيانات" onclick="recTag(' + i + ')">&#128196;</button>' +
-        '<button title="استخراج النص" onclick="recText(' + i + ')">&#8801;</button>' +
-        '<button title="تعديل" onclick="pageMenu(' + i + ')">&#9881;</button>' +
-        '<button title="مشاركة" onclick="shareChoice(' + i + ')">&#128279;</button>' +
-        '<button class="del" title="مسح" onclick="delRec(' + i + ')">&#128465;</button>' +
-        '</div></div>';
+        '<div class="rth"><img src="' + RU('w/' + it.t) + '" alt=""></div>' +
+        (s.files.length > 1 ? '<div class="rdh" title="اسحب لتغيير الترتيب" onclick="event.stopPropagation()">&#8942;&#8942;</div>' : '') + '</div>' +
+        '<div class="ract">' + recActHtml(i, sel) + '</div></div>';
     }
     if (!s.files.length) h = '<div class="recst">صوّر أول صفحة إيصالات</div>';
     else if (q && !shown) h = '<div class="recst">مفيش صفحة فيها «' + esc(V.recQ) + '» — البحث بيقرا نص كل صفحة في الخلفية</div>';
@@ -7051,6 +7067,7 @@ function camFillStats(rgba, w, h, q) {
     var it = s.files[i], n = s.files.length;
     $('pvTitle').textContent = 'معاينة الملف — ' + (i + 1) + ' / ' + n + (it.fl ? ' — ' + fShort(it.fl, it.u) : '');
     $('pvPrev').disabled = i <= 0; $('pvNext').disabled = i >= n - 1;
+    $('pvAct').innerHTML = recActHtml(i, V.selRec === i || !!(V.shareSel && V.shareSel[i]));
     show('pview');
     pdfInfo(s);
     layoutStage('pstage', 'pfoot');
@@ -7924,7 +7941,8 @@ function camFillStats(rgba, w, h, q) {
     if (V.shareSel[i]) delete V.shareSel[i]; else V.shareSel[i] = 1;
     var a = shareIdxs(s);
     V.selRec = a.length === 1 ? a[0] : -1; // واحدة بس = الإضافة جواها زي ما كانت
-    showRecList();
+    if (V.screen === 'pview') { var pa = $('pvAct'); if (pa) pa.innerHTML = recActHtml(i, V.selRec === i || !!V.shareSel[i]); }
+    else showRecList();
     if (a.length > 1) toast('محدد ' + a.length + ' صورة — زر «مشاركة» هيشارك المحدد بس');
   }
   function shareChoice(i) {
@@ -9132,7 +9150,7 @@ function camFillStats(rgba, w, h, q) {
     archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
     wAdjOpen: wAdjOpen, wpOk: wpOk, wpTab: wpTab, wpTgt: wpTgt, wpPick: wpPick, wpRot: wpRot, wpAng0: wpAng0, wpCropBack: wpCropBack,
     wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpTrim: wpTrim, appUpdCheck: appUpdCheck,
-    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, recSearchInput: recSearchInput, recFilterPick: recFilterPick, recApplyAll: recApplyAll, recText: recText, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase, histUndo: histUndo, histRedo: histRedo, histArm: histArm, flowUndo: flowUndo, flowRedo: flowRedo, wpHistUndo: wpHistUndo, wpHistRedo: wpHistRedo, inkBatch: inkBatch, inkRec: inkRec, inkPv: inkPv, inkCancel: inkCancel, inkApply: inkApply, inkUndoStroke: inkUndoStroke, inkClear: inkClear, inkCol: inkCol, inkWid: inkWid };
+    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, recSearchInput: recSearchInput, recFilterPick: recFilterPick, recApplyAll: recApplyAll, recText: recText, recTag: recTag, recCardTap: recCardTap, recActGuard: recActGuard, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase, histUndo: histUndo, histRedo: histRedo, histArm: histArm, flowUndo: flowUndo, flowRedo: flowRedo, wpHistUndo: wpHistUndo, wpHistRedo: wpHistRedo, inkBatch: inkBatch, inkRec: inkRec, inkPv: inkPv, inkCancel: inkCancel, inkApply: inkApply, inkUndoStroke: inkUndoStroke, inkClear: inkClear, inkCol: inkCol, inkWid: inkWid };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;
   for (k in G) if (G.hasOwnProperty(k)) window[k] = G[k];
