@@ -47,6 +47,8 @@ import java.util.zip.ZipOutputStream;
 
 public class MainActivity extends Activity {
     private static final int REQ_CAM = 11;
+    private static final int REQ_CAMPERM = 31;
+    private android.webkit.PermissionRequest pendingCamPerm;
     private static final int REQ_GAL = 12;
     private static final int REQ_FILE = 13; // فتح ملف (صورة/PDF) من أي برنامج
     private static final int REQ_SAVE_NEW = 14; // إنشاء ملف جديد للمعدّل (المستخدم يختار مكانه)
@@ -172,7 +174,22 @@ public class MainActivity extends Activity {
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
         web.addJavascriptInterface(new Bridge(), "Android");
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final android.webkit.PermissionRequest request) {
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (Build.VERSION.SDK_INT >= 23 &&
+                            checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            pendingCamPerm = request;
+                            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMPERM);
+                        } else {
+                            request.grant(request.getResources());
+                        }
+                    }
+                });
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             // النسخة القديمة من الدالة شغالة على كل الإصدارات (من 4.1 لحد آخر إصدار)
             @Override
@@ -434,6 +451,17 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] grants) {
+        super.onRequestPermissionsResult(req, perms, grants);
+        if (req == REQ_CAMPERM && pendingCamPerm != null) {
+            if (grants.length > 0 && grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                pendingCamPerm.grant(pendingCamPerm.getResources());
+            else pendingCamPerm.deny();
+            pendingCamPerm = null;
+        }
     }
 
     @Override
@@ -2009,16 +2037,7 @@ public class MainActivity extends Activity {
                             float cx = expand ? colW / 2f : (float) a.optDouble("cx", 0.5) * bw;
                             float cy = (float) a.optDouble("cy", 0.5) * bh;
                             android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
-                            int rotQ = ((a.optInt("rot", 0) % 4) + 4) % 4;
-                            if (rotQ == 0) {
-                                c.drawBitmap(over, null, new android.graphics.RectF(cx - ow / 2f, cy - oh / 2f, cx + ow / 2f, cy + oh / 2f), p);
-                            } else {
-                                c.save();
-                                c.translate(cx, cy);
-                                c.rotate(rotQ * 90f);
-                                c.drawBitmap(over, null, new android.graphics.RectF(-ow / 2f, -oh / 2f, ow / 2f, oh / 2f), p);
-                                c.restore();
-                            }
+                            c.drawBitmap(over, null, new android.graphics.RectF(cx - ow / 2f, cy - oh / 2f, cx + ow / 2f, cy + oh / 2f), p);
                         }
                         JSONObject it = saveBitmapItem(out, "", false);
                         o.put("ok", true);
@@ -2071,6 +2090,48 @@ public class MainActivity extends Activity {
                     } catch (Throwable e) {
                         Toast.makeText(MainActivity.this, "تعذر فتح الكاميرا", Toast.LENGTH_LONG).show();
                         call("onPhotoCancel", null);
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void sendText(final String text) {
+            ui.post(new Runnable() {
+                @Override public void run() {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_SEND);
+                        i.setType("text/plain");
+                        i.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                        startActivity(Intent.createChooser(i, "إرسال"));
+                    } catch (Throwable t) { /* ignore */ }
+                }
+            });
+        }
+
+        /** صورة الكاميرا الداخلية (base64) — تتجهز زي صورة كاميرا النظام بالضبط. */
+        @JavascriptInterface
+        public void saveCapture(final String b64) {
+            clearPhoto();
+            photoBusy = true;
+            worker.execute(new Runnable() {
+                @Override public void run() {
+                    JSONObject o = new JSONObject();
+                    try {
+                        byte[] data = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                        File src = captureFile();
+                        java.io.FileOutputStream fos = new java.io.FileOutputStream(src);
+                        fos.write(data); fos.close();
+                        int[] wh = Img.prepare(src, photoFile(), smallFile(), maxSide(), SMALL_SIDE);
+                        if (wh == null) throw new Exception("decode");
+                        o.put("ok", true); o.put("left", 0);
+                        o.put("w", wh[0]); o.put("h", wh[1]); o.put("sw", wh[2]); o.put("sh", wh[3]);
+                        o.put("t", System.currentTimeMillis());
+                        callPhoto(o);
+                    } catch (Throwable t) {
+                        try { o.put("ok", false); o.put("err", String.valueOf(t)); } catch (Exception e) { /* ignore */ }
+                        photoBusy = false;
+                        call("onPhotoFail", o);
                     }
                 }
             });

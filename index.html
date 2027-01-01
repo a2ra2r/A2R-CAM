@@ -441,6 +441,9 @@ input{-webkit-user-select:text;user-select:text}
     </div><div>
       <div class="tile2" onclick="newSession('receipt')"><div class="st" id="stR"></div><div class="ib" id="ibR"></div><div class="t">إيصالات الدفع</div></div>
     </div></div>
+    <div class="tiles" style="margin:12px -6px 0;border-spacing:12px 0;width:-webkit-calc(100% + 12px);width:calc(100% + 12px)"><div>
+      <div class="tile2" onclick="newSession('scan')"><div class="st" id="stS"></div><div class="ib" id="ibS"></div><div class="t">Scanner</div></div>
+    </div></div>
     <div id="inst"></div>
     <div id="files"></div>
     <div class="ver2">__VER__</div>
@@ -453,7 +456,7 @@ input{-webkit-user-select:text;user-select:text}
     <div class="lgc"><img alt="A2R" id="lgImg"></div>
     <div class="lf" id="lfN"><label>الاسم</label><img id="icN" alt=""><input id="inName" type="text" autocomplete="off"></div>
     <div class="lf" id="lfU"><label>الوحدة</label><img id="icU" alt=""><input id="inUnit" type="text" autocomplete="off"></div>
-    <div class="lf" id="lfB"><label>المبنى (اختياري)</label><input id="inBuilding" type="text" autocomplete="off"></div>
+    <div class="lf" id="lfB"><label>المبنى (اختياري)</label><img id="icB" alt=""><input id="inBuilding" type="text" autocomplete="off"></div>
     <button class="lgo off" id="lgGo" onclick="saveSetup()">ابدأ</button>
     <div class="lgv">__VER__</div>
   </div></div>
@@ -482,6 +485,9 @@ input{-webkit-user-select:text;user-select:text}
       <div class="t2" style="font-size:14px;margin-top:12px">جودة الكاميرا — إيصالات الدفع</div><div id="stQR"></div>
       <div class="t2" style="font-size:14px;margin-top:12px">جودة الكاميرا — Scanner</div><div id="stQS"></div>
       <div class="t2" style="font-size:14px;margin-top:12px">الفلتر المفضل</div><div id="stFav"></div>
+      <div class="t2" style="font-size:14px;margin-top:12px">الكاميرا</div><div id="stCam"></div>
+      <div class="t2" style="font-size:14px;margin-top:12px">المصدر الافتراضي</div><div id="stSrc"></div>
+      <div id="stCamTg"></div>
       <div class="note">«سريع» يخفّف الصور التالية، و«جودة» يبقيها عالية، و«متوازن» يستخدم جودة كل قسم. لا توجد معالجة في الخلفية.</div></div>
     <div class="card"><div class="t2">سجل الأخطاء</div><div class="note" id="stErr" style="margin-top:0"></div>
       <div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="errSend()">إرسال سجل الأخطاء</button></div><div><button class="btn red sm" onclick="errClear()">مسح</button></div></div></div>
@@ -602,7 +608,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <div id="receipts" class="scr">
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button><span id="recTitle">إيصالات الدفع</span> <small id="recInfo"></small><button class="bl" style="left:52px" id="rRedo" onclick="histRedo()" title="إعادة">&#8618;</button><button class="bl" id="rUndo" onclick="histUndo()" title="تراجع">&#8617;</button></div>
-  <div class="body" id="recBody" style="bottom:230px"><div class="wrap" style="padding:4px"><div class="warn" id="recPend"></div><div class="recst" id="recSt"></div><div id="recList"></div></div></div>
+  <div class="body" id="recBody" style="bottom:230px"><div class="wrap" style="padding:4px"><div class="warn" id="recPend"></div><div class="recst" id="recSt"></div><div id="scanBar" style="display:none;padding:0 14px"><div class="trow" style="margin:0 -4px"><div><button class="btn out sm" onclick="scanId()">بطاقة ID — وجه وظهر</button></div><div><button class="btn out sm" onclick="inkRec()">توقيع / ختم</button></div><div><button class="btn out sm" onclick="mergeOpen()">أدوات PDF</button></div></div></div><div id="recList"></div></div></div>
   <div class="foot" id="recFoot">
     <div id="recChips"></div>
     <div class="trow" id="recAll"><div><button class="btn out sm" id="recApplyAll" onclick="recApplyAll()">تطبيق على الكل</button></div></div>
@@ -626,6 +632,18 @@ input{-webkit-user-select:text;user-select:text}
 <div id="arch" class="scr">
   <div class="bar"><button class="br" onclick="goHome()">&#8594;</button><span id="archT">الأرشيف</span><button class="bl" id="archClr" onclick="archClear()">امسح الكل</button></div>
   <div class="body"><div class="wrap"><div class="mfs"><div class="q"><input id="archq" type="text" placeholder="ابحث في الأرشيف بالوحدة أو التاريخ..." oninput="archSearch(this.value)"></div></div><div id="archF"></div><div id="archList"></div></div></div>
+</div>
+
+<div id="cam" class="scr">
+  <div class="bar"><button class="br" onclick="camClose()">&#8594;</button><span>الكاميرا</span>
+  <button class="bl" style="left:104px" onclick="camSwitch()" title="تبديل الكاميرا">&#8646;</button>
+  <button class="bl" style="left:52px" id="camFlashB" onclick="camFlash()" title="الفلاش">&#9889;</button></div>
+  <div class="stage" id="camStage" style="position:relative;overflow:hidden;background:#000">
+    <video id="camVid" autoplay playsinline muted style="width:100%;height:100%;object-fit:cover"></video>
+    <div id="camFrame" style="position:absolute;inset:8% 6%;border:2px solid rgba(255,255,255,.85);border-radius:14px;pointer-events:none"></div>
+    <div id="camLevel" style="position:absolute;left:20%;right:20%;top:50%;height:2px;background:rgba(255,255,255,.9);pointer-events:none"></div>
+  </div>
+  <div class="foot"><button class="btn grn" onclick="camShot()">تصوير</button></div>
 </div>
 
 <div id="trash" class="scr">
@@ -2295,7 +2313,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.21'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.22'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3400,7 +3418,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '0c42b9c3256c'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = '0a9623441160'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -4761,6 +4779,7 @@ function camFillStats(rgba, w, h, q) {
     gear: 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
     more: 'M6 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 1 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 1 0 0-4z',
     person: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+    building: 'M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16h4v2H2v-2h2zm4-14v2h2V7H8zm0 4v2h2v-2H8zm0 4v2h2v-2H8zm4-8v2h2V7h-2zm0 4v2h2v-2h-2zm0 4v2h2v-2h-2z',
     pin: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z',
     cal: 'M20 3h-1V1h-2v2H7V1H5v2H4c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 18H4V8h16v13z',
     receipt: 'M18 17H6v-2h12v2zm0-4H6v-2h12v2zm0-4H6V7h12v2zM3 22l1.5-1.5L6 22l1.5-1.5L9 22l1.5-1.5L12 22l1.5-1.5L15 22l1.5-1.5L18 22l1.5-1.5L21 22V2l-1.5 1.5L18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2 4.5 3.5 3 2v20z',
@@ -4835,12 +4854,19 @@ function camFillStats(rgba, w, h, q) {
     if (!S.adv.qBatch) S.adv.qBatch = 'high';
     if (!S.adv.qReceipt) S.adv.qReceipt = 'high';
     if (!S.adv.qScan) S.adv.qScan = 'light';
-    if (!S.favFilter) S.favFilter = 'adaptive';   // v7: الأرشيف — الصور اللي اتشالت أو اتبدّلت (بتتمسح بالإيد بس)
+    if (!S.favFilter) S.favFilter = 'adaptive';
+    if (!S.adv.cam) S.adv.cam = 'system';
+    if (!S.adv.src) S.adv.src = 'ask';
+    if (S.adv.quick == null) S.adv.quick = false;
+    if (S.adv.instant == null) S.adv.instant = false;
+    if (S.adv.level == null) S.adv.level = true;
+    if (S.adv.frame == null) S.adv.frame = true;
+    if (S.adv.flash == null) S.adv.flash = false;   // v7: الأرشيف — الصور اللي اتشالت أو اتبدّلت (بتتمسح بالإيد بس)
     if (!S.profile) {
       // من النسخة القديمة من CAM
       try {
         var n = localStorage.getItem('a2rcam.name'), u = localStorage.getItem('a2rcam.unit');
-        if (n && u) S.profile = { name: n, unit: u, building: bd };
+        if (n && u) S.profile = { name: n, unit: u, building: '' };
       } catch (e2) { /* ignore */ }
     }
   }
@@ -5425,12 +5451,13 @@ function camFillStats(rgba, w, h, q) {
   function unitDisp(s) { return (s.unit || '') + (s.building ? ' — ' + s.building : ''); }
   function mfTitle(s) {
     var f = s.fields || {};
-    return s.kind === 'batch' ? ('الباتش - ' + unitFile(s.unit) + ' ' + s.dm + (f.t ? ' - ' + f.t : '')) : ('إيصالات الدفع (' + (s.files ? s.files.length : 0) + ' صورة)');
+    return s.kind === 'batch' ? ('الباتش - ' + unitFile(s.unit) + ' ' + s.dm + (f.t ? ' - ' + f.t : '')) : ((s.scan ? 'Scanner' : 'إيصالات الدفع') + ' (' + (s.files ? s.files.length : 0) + ' صورة)');
   }
   function mfMatch(s) {
     var mf = V.mfF || 'all';
     if (mf === 'batch' && s.kind !== 'batch') return false;
-    if (mf === 'receipt' && s.kind !== 'receipt') return false;
+    if (mf === 'receipt' && (s.kind !== 'receipt' || s.scan)) return false;
+    if (mf === 'scan' && !s.scan) return false;
     if (mf === 'sent' && !s.sent) return false;
     if (mf === 'unsent' && s.sent) return false;
     var q = mfNorm(V.mfq || ''), d = V.mfd || '';
@@ -5490,7 +5517,7 @@ function camFillStats(rgba, w, h, q) {
     var bar = S.sessions.length ? '<div class="mfs"><div class="q"><input id="mfq" type="text" placeholder="ابحث بالاسم أو الوحدة أو التاريخ أو المبلغ أو آخر ٤ أرقام..." value="' + esc(V.mfq || '') + '" oninput="mfSearch(this.value)"></div>' +
       '<div class="d"><button class="calb" title="ابحث بتاريخ يوم"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>' + (V.mfd ? '<span class="cald">' + esc(V.mfd.slice(8) + '/' + V.mfd.slice(5, 7)) + '</span>' : '') + '<input id="mfd" type="date" title="ابحث بتاريخ يوم" value="' + esc(V.mfd || '') + '" onchange="mfDate(this.value)"></div>' +
       (filtering ? '<div class="x"><button title="امسح البحث" onclick="mfClear()">&#10005;</button></div>' : '') + '</div>' +
-      optRow([['all', 'الكل'], ['batch', 'الباتش'], ['receipt', 'إيصالات الدفع'], ['sent', 'أُرسل'], ['unsent', 'لم يُرسل']], V.mfF || 'all', 'mfFilter') : '';
+      optRow([['all', 'الكل'], ['batch', 'الباتش'], ['receipt', 'إيصالات الدفع'], ['scan', 'Scanner'], ['sent', 'أُرسل'], ['unsent', 'لم يُرسل']], V.mfF || 'all', 'mfFilter') : '';
     $('files').innerHTML = '<div class="mfrow"><div class="mf">ملفاتي</div><div class="foldb"><button title="دمج PDF" onclick="mergeOpen()">' + ic('pdf', TC('#d32f2f')) + '</button><button title="افتح ملف من الجهاز" onclick="openFileTap(\'home\')">' + ic('folder', TC('#1976D2')) + '</button></div></div>' +
       bar + '<div id="mfList">' + mfListHtml() + '</div>' + (ST() ? '<div id="stm" class="stm"></div>' : '');
     meterFill();
@@ -5563,11 +5590,11 @@ function camFillStats(rgba, w, h, q) {
   // ---------------- شغل جديد / فتح القديم ----------------
   function newSession(kind) {
     if (!S.profile) { openSetup(); return; }
-    var s = { id: 's' + now(), kind: kind, created: now(), date: todayDate(), dm: todayDM(), name: S.profile.name, unit: S.profile.unit, building: S.profile.building || '', sent: false, fresh: true };
-    if (kind === 'receipt') s.files = [];
+    var s = { id: 's' + now(), kind: kind === 'scan' ? 'receipt' : kind, scan: kind === 'scan', created: now(), date: todayDate(), dm: todayDM(), name: S.profile.name, unit: S.profile.unit, building: S.profile.building || '', sent: false, fresh: true };
+    if (kind === 'receipt' || kind === 'scan') s.files = [];
     else { s.batch = null; s.fields = { c: '', p: '', l: '', t: '' }; }
     S.sessions.push(s); S.cur = s.id; save();
-    chooseSource(kind === 'receipt');
+    chooseSource(kind !== 'batch');
     stPreWarn(); // v7.3
   }
   function openSession(id) {
@@ -5599,6 +5626,8 @@ function camFillStats(rgba, w, h, q) {
     var s = cur(), pv = $('shPrev');
     if (S.pickTg === 'sys') { pv.style.display = ''; pv.className = 'o' + (s && s.sys ? '' : ' off'); }
     else pv.style.display = 'none';
+    if (S.adv && S.adv.src === 'camera') { shoot(); return; }
+    if (S.adv && S.adv.src === 'gallery') { pickGallery(V.sheetMulti); return; }
     $('sheet').style.display = 'block';
   }
   function sheetHide() { $('sheet').style.display = 'none'; }
@@ -5611,13 +5640,59 @@ function camFillStats(rgba, w, h, q) {
     if ((S.pickTg === 'sys' || S.pickTg === 'add' || S.pickTg === 'part' || S.pickTg === 'edplace') && (V.screen === 'batch' || V.screen === 'sysView' || V.screen === 'receipts' || V.screen === 'pview')) { S.pickTg = ''; save(); return; }
     if (V.screen !== 'crop' && V.screen !== 'result') backToSession(); else if (!s) goHome();
   }
+  var camStream = null, camFacing = 'environment';
+  function camOpen() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('الكاميرا الداخلية غير متاحة هنا — تُفتح كاميرا النظام'); shootSystem(); return; }
+    show('cam');
+    $('camFrame').style.display = S.adv.frame ? '' : 'none';
+    $('camLevel').style.display = S.adv.level ? '' : 'none';
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: camFacing }, audio: false }).then(function (st) {
+      camStream = st;
+      $('camVid').srcObject = st;
+      camApplyFlash();
+    })['catch'](function () { toast('تعذّر فتح الكاميرا الداخلية — تُفتح كاميرا النظام'); camStop(); shootSystem(); });
+  }
+  function camStop() {
+    if (camStream) { var tr = camStream.getTracks(), i; for (i = 0; i < tr.length; i++) tr[i].stop(); camStream = null; }
+  }
+  function camClose() { camStop(); backToSession(); }
+  function camSwitch() { camFacing = camFacing === 'environment' ? 'user' : 'environment'; camStop(); camOpen(); }
+  function camApplyFlash() {
+    if (!camStream) return;
+    var tr = camStream.getVideoTracks()[0];
+    if (tr && tr.applyConstraints) tr.applyConstraints({ advanced: [{ torch: !!S.adv.flash }] })['catch'](function () {});
+  }
+  function camFlash() { S.adv.flash = !S.adv.flash; save(); camApplyFlash(); toast(S.adv.flash ? 'الفلاش يعمل' : 'الفلاش متوقف'); }
+  function camShot() {
+    var v = $('camVid');
+    if (!v.videoWidth) { toast('الكاميرا لم تجهز بعد'); return; }
+    var c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0);
+    camStop();
+    var data = c.toDataURL('image/jpeg', 0.92);
+    if (window.Android && window.Android.saveCapture) { busy('جارٍ تجهيز الصورة...'); window.Android.saveCapture(data.split(',')[1]); return; }
+    if (A && A.saveCapture) { busy('جارٍ تجهيز الصورة...'); A.saveCapture(data); return; }
+    toast('الكاميرا الداخلية تحتاج آخر نسخة من التطبيق');
+    backToSession();
+  }
+  window.addEventListener('deviceorientation', function (e) {
+    if (V.screen !== 'cam' || !S.adv || !S.adv.level || e.gamma == null) return;
+    var el = $('camLevel'); if (!el) return;
+    el.style.transform = 'rotate(' + Math.max(-30, Math.min(30, e.gamma)) + 'deg)';
+    el.style.background = Math.abs(e.gamma) < 3 ? '#35D07F' : 'rgba(255,255,255,.9)';
+  });
+  function shootSystem() {
+    if (A) { busy('افتح الكاميرا وصوّر الورقة...'); A.openCamera(); }
+    else toast('الكاميرا شغالة من التطبيق بس');
+  }
   function shoot() {
     applyQuality(kindOf());
     S.flow = { stage: 'await', sid: S.cur, tg: S.pickTg || '' };
     if (S.pickTg === 'part') S.flow.edit = S.pickEd; // v7.5
     save();
-    if (A) { busy('افتح الكاميرا وصوّر الورقة...'); A.openCamera(); }
-    else toast('الكاميرا شغالة من التطبيق بس');
+    if (S.adv && S.adv.cam === 'inapp') { camOpen(); return; }
+    shootSystem();
   }
   function pickGallery(multi) {
     var s = cur();
@@ -5683,6 +5758,7 @@ function camFillStats(rgba, w, h, q) {
     save();
     if (tg === 'sys') { S.flow.quad = window.CamDetect.inset(0); S.flow.rot = 0; save(); confirmShot(); return; } // صورة السيستم زي ما اتصورت من غير قص ولا تعديل (زي A2R)
     if (S.flow.quad && pre.direct) { toResult(); return; }
+    if (S.adv && S.adv.quick && tg !== 'sys') { S.flow.quad = window.CamDetect.inset(0.02); save(); confirmShot(); return; }
     startCrop(!S.flow.quad);
   };
 
@@ -7100,7 +7176,8 @@ function camFillStats(rgba, w, h, q) {
     }
     if (!s.files.length) h = '<div class="recst">صوّر أول صفحة إيصالات</div>';
     $('recList').innerHTML = h;
-    $('recTitle').textContent = 'إيصالات الدفع (' + s.files.length + ' صفحة)';
+    $('recTitle').textContent = (s.scan ? 'Scanner' : 'إيصالات الدفع') + ' (' + s.files.length + ' صفحة)';
+    var sb = $('scanBar'); if (sb) sb.style.display = s.scan ? '' : 'none';
     $('recInfo').textContent = '';
     $('recChips').innerHTML = chipsHtml(V.allF, 'recFilterPick', '');
     $('recApplyAll').textContent = 'تطبيق «' + fShort(V.allF) + '» على الكل (' + s.files.length + ')';
@@ -8340,7 +8417,7 @@ function camFillStats(rgba, w, h, q) {
   function pdfSent(s, path, detail, pages) {
     if (WEBP) { s.pend = { k: 'receipts', at: now(), out: path, d: detail, n: pages, sig: pendSig(s) }; save(); return; } // v0.50 الموقع: مستني تأكيد
     s.sent = true; s.sentAt = now(); s.out = path; s.wasSent = false;
-    addLog(s, 'receipts', detail, path, pages);
+    addLog(s, s.scan ? 'scan' : 'receipt', detail, path, pages);
     save();
   }
   window.onPdf = function (r) {
@@ -8613,6 +8690,14 @@ function camFillStats(rgba, w, h, q) {
     $('stQR').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], S.adv.qReceipt, 'setQR');
     $('stQS').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], S.adv.qScan, 'setQS');
     $('stFav').innerHTML = '<div class="chw">' + chipsHtml(fNorm(S.favFilter), 'setFav', '') + '</div>';
+    $('stCam').innerHTML = optRow([['system', 'كاميرا النظام'], ['inapp', 'كاميرا داخل التطبيق']], S.adv.cam, 'setCam');
+    $('stSrc').innerHTML = optRow([['ask', 'اسأل كل مرة'], ['camera', 'الكاميرا'], ['gallery', 'المعرض']], S.adv.src, 'setSrc');
+    $('stCamTg').innerHTML =
+      optRow([[1, 'تصوير سريع'], [0, 'تصوير عادي']], S.adv.quick ? 1 : 0, 'setQuick') +
+      optRow([[1, 'تعديل فوري'], [0, 'من غير تعديل فوري']], S.adv.instant ? 1 : 0, 'setInstant') +
+      optRow([[1, 'ميزان الاستواء'], [0, 'من غير ميزان']], S.adv.level ? 1 : 0, 'setLevel') +
+      optRow([[1, 'إطار الورقة'], [0, 'من غير إطار']], S.adv.frame ? 1 : 0, 'setFrame') +
+      optRow([[1, 'الفلاش'], [0, 'من غير فلاش']], S.adv.flash ? 1 : 0, 'setFlash');
     $('stErr').textContent = errList().length ? (errList().length + ' خطأ مسجّل على هذا الهاتف فقط') : 'لا توجد أخطاء مسجّلة';
     $('stLog').textContent = S.log.length ? (S.log.length + ' إرسال متسجل') : 'السجل فاضي';
     $('stUpd').style.display = ((window.Android && window.Android.checkUpdate) || (WEBP && A && A.siteCheck)) ? 'block' : 'none'; // التطبيق: تحديث الـAPK — الموقع (v0.50): تحديث الموقع
@@ -8781,6 +8866,13 @@ function camFillStats(rgba, w, h, q) {
     toast('نُسخ السجل ونُزّل ملف به');
   }
   function errClear() { lsSet(ERRK, '[]'); renderSettings(); toast('حُذف سجل الأخطاء'); }
+  function setCam(v) { S.adv.cam = v; save(); renderSettings(); }
+  function setSrc(v) { S.adv.src = v; save(); renderSettings(); }
+  function setQuick(v) { S.adv.quick = !!+v; save(); renderSettings(); }
+  function setInstant(v) { S.adv.instant = !!+v; save(); renderSettings(); }
+  function setLevel(v) { S.adv.level = !!+v; save(); renderSettings(); }
+  function setFrame(v) { S.adv.frame = !!+v; save(); renderSettings(); }
+  function setFlash(v) { S.adv.flash = !!+v; save(); renderSettings(); }
   function setMode(m) { if (window.A2RTheme) window.A2RTheme.set(null, m); }
   function setTheme(p) { if (window.A2RTheme) window.A2RTheme.set(p, null); }
   // تغيير المظهر: الأيقونات والرسم بتتلوّن تاني والشاشة الحالية تتعرض من جديد
@@ -9153,6 +9245,11 @@ function camFillStats(rgba, w, h, q) {
   }
 
   // ---- دمج PDF زي A2R: ضيف واحد واحد، رتّب/شيل، ادمج، الناتج في «ملفاتي» ----
+  function scanId() {
+    var s = cur(); if (!s || !s.scan) return;
+    toast('صوّر وجه البطاقة، ثم أضف صفحة وصوّر الظهر');
+    recShoot();
+  }
   function mergeOpen() { V.mergeList = V.mergeList || []; mergeShow(); }
   function mergeShow() {
     var l = V.mergeList || [], h = '', i, g;
@@ -9635,14 +9732,15 @@ function camFillStats(rgba, w, h, q) {
     $('icMore').innerHTML = ic('more', TC('#4FC3F7'));
     $('ibB').innerHTML = ic('receipt', TC('#1976D2'));
     $('ibR').innerHTML = ic('pay', TC('#1976D2'));
+    if ($('ibS')) $('ibS').innerHTML = ic('arch', TC('#1976D2'));
     $('icCam').src = icSrc('cam', TC('#1976D2')); $('icGal').src = icSrc('gal', TC('#1976D2')); $('icPrev').src = icSrc('eye', TC('#1976D2'));
-    $('icN').src = icSrc('person', TC('#4FC3F7')); $('icU').src = icSrc('pin', TC('#4FC3F7'));
+    $('icN').src = icSrc('person', TC('#4FC3F7')); $('icU').src = icSrc('pin', TC('#4FC3F7')); $('icB').src = icSrc('building', TC('#4FC3F7'));
     $('setupBack').innerHTML = ic('back', TC('#B3E5FC'));
   }
   function initUi2() {
     inkInit();
     $('lgImg').src = $('barLogo').src;
-    var ins = [['inName', 'lfN'], ['inUnit', 'lfU']], i;
+    var ins = [['inName', 'lfN'], ['inUnit', 'lfU'], ['inBuilding', 'lfB']], i;
     for (i = 0; i < ins.length; i++) (function (a, b) {
       var e = $(a);
       e.oninput = setupState; e.onkeyup = setupState; e.onchange = setupState;
@@ -9665,7 +9763,7 @@ function camFillStats(rgba, w, h, q) {
     shoot: shoot, pickGallery: pickGallery, delRec: delRec, sendPdf: sendPdf, pageMenu: pageMenu, pgDo: pgDo, pgClose: pgClose,
     pvGo: pvGo, pvMenu: pvMenu, toggleShareSel: toggleShareSel, shareChoice: shareChoice, pgShare: pgShare, pdfView: pdfView, pdfSmall: pdfSmall, pdfOrig: pdfOrig, pvSendPdf: pvSendPdf, shareImgs: shareImgs, applyAll: applyAll, allPick: allPick, rotPrev: rotPrev, showReceipts: showReceipts, setTheme: setTheme, setMode: setMode, sysTap: sysTap, sysRetake: sysRetake, sysDelete: sysDelete, showBatch: showBatch,
     chooseSource: chooseSource, sheetPick: sheetPick, sheetCancel: sheetCancel, openMenu: openMenu, closeMenu: closeMenu, changeAccount: changeAccount, setupBack: setupBack,
-    openSettings: openSettings, openLog: openLogFrom, logFilter: logFilter, logMore: logMore, setPerf: setPerf, setQB: setQB, setQR: setQR, setQS: setQS, setFav: setFav, errSend: errSend, errClear: errClear, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ,
+    openSettings: openSettings, openLog: openLogFrom, logFilter: logFilter, logMore: logMore, setPerf: setPerf, setQB: setQB, setQR: setQR, setQS: setQS, setFav: setFav, errSend: errSend, errClear: errClear, setCam: setCam, setSrc: setSrc, setQuick: setQuick, setInstant: setInstant, setLevel: setLevel, setFrame: setFrame, setFlash: setFlash, camClose: camClose, camSwitch: camSwitch, camFlash: camFlash, camShot: camShot, scanId: scanId, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ,
     setTrim: setTrim, adjToggle: adjToggle, adjZero: adjZero, adjReset: adjReset, adjTxt: adjTxt, openArch: openArch, archView: archView, archRestore: archRestore,
     archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
     wAdjOpen: wAdjOpen, wpOk: wpOk, wpTab: wpTab, wpTgt: wpTgt, wpPick: wpPick, wpRot: wpRot, wpAng0: wpAng0, wpCropBack: wpCropBack,
