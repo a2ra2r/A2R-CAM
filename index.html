@@ -638,7 +638,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <div id="receipts" class="scr">
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button><span id="recTitle">إيصالات الدفع</span> <small id="recInfo"></small><button class="bl" style="left:52px" id="rRedo" onclick="histRedo()" title="إعادة">&#8618;</button><button class="bl" id="rUndo" onclick="histUndo()" title="تراجع">&#8617;</button></div>
-  <div class="body" id="recBody" style="bottom:230px"><div class="wrap" style="padding:4px"><div class="warn" id="recPend"></div><div class="recst" id="recSt"></div><div id="scanBar" style="display:none;padding:0 14px"><div class="trow" style="margin:0 -4px"><div><button class="btn out sm" onclick="scanId()">بطاقة ID — وجه وظهر</button></div><div><button class="btn out sm" onclick="inkRec()">توقيع / ختم</button></div><div><button class="btn out sm" onclick="mergeOpen()">أدوات PDF</button></div></div></div><div id="recList"></div></div></div>
+  <div class="body" id="recBody" style="bottom:230px"><div class="wrap" style="padding:4px"><div class="warn" id="recPend"></div><div class="recst" id="recSt"></div><div id="scanBar" style="display:none;padding:0 14px"><div class="trow" style="margin:0 -4px"><div><button class="btn out sm" onclick="scanId()">بطاقة ID — وجه وظهر</button></div><div><button class="btn out sm" onclick="inkRec()">توقيع / ختم</button></div><div><button class="btn out sm" onclick="mergeOpen()">أدوات PDF</button></div></div><div class="trow" style="margin:0 -4px"><div><button class="btn out sm" onclick="shareImgs()">مشاركة صور</button></div></div></div><div id="recList"></div></div></div>
   <div class="foot" id="recFoot">
     <div id="recChips"></div>
     <div class="trow" id="recAll"><div><button class="btn out sm" id="recApplyAll" onclick="recApplyAll()">تطبيق على الكل</button></div></div>
@@ -2343,7 +2343,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.23'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.24'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3448,7 +3448,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'c4a823f00123'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = 'c4a824f00124'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -5735,7 +5735,7 @@ function camFillStats(rgba, w, h, q) {
     else toast('الكاميرا شغالة من التطبيق بس');
   }
   function shoot() {
-    applyQuality(kindOf());
+    applyQuality(cur() && cur().scan && S.pickTg !== 'sys' ? 'scan' : kindOf());
     S.flow = { stage: 'await', sid: S.cur, tg: S.pickTg || '' };
     if (S.pickTg === 'part') S.flow.edit = S.pickEd; // v7.5
     save();
@@ -7202,7 +7202,7 @@ function camFillStats(rgba, w, h, q) {
   function recActGuard() { return !!(V.rdEnd && now() - V.rdEnd < 500); }
   function recCardTap(i) { if (recActGuard()) return; pageView(i); }
   function recFilterPick(f) { V.allF = f; showRecList(); }
-  function recApplyAll() { var s = cur(); if (!s || !s.files.length) { toast('صوّر إيصالًا أولًا'); return; } if (s.files.length < 2) { toast('صورة واحدة — عدّلها من بطاقتها'); return; } bulkStart(V.allF || fNorm(S.filter.receipt)); }
+  function recApplyAll() { var s = cur(); if (!s || !s.files.length) { toast('صوّر إيصال الأول'); return; } if (s.files.length < 2) { toast('صورة واحدة — عدّلها من الكارت بتاعها'); return; } bulkStart(V.allF || fNorm(S.filter.receipt)); }
   function showRecList() {
     var s = cur(); if (!s) return;
     if (V.selRec == null || V.selRec >= s.files.length) V.selRec = -1;
@@ -8320,7 +8320,7 @@ function camFillStats(rgba, w, h, q) {
   }
   function archDel(at) {
     var i = archIdx(at), o = S.archive[i]; if (!o) return;
-    ask('مسح من الأرشيف؟<br><small>الصورة هتتمسح نهائياً من التطبيق.</small>', 'امسح', 'إلغاء', function (y) {
+    ask('مسح من الأرشيف؟<br><small>الصورة هتتمسح خالص من التطبيق.</small>', 'امسح', 'إلغاء', function (y) {
       if (!y) return;
       var k = archIdx(at); if (k < 0) return;
       S.archive.splice(k, 1); save();
@@ -8890,7 +8890,7 @@ function camFillStats(rgba, w, h, q) {
   function setQB(v) { S.adv.qBatch = v; save(); renderSettings(); }
   function setQR(v) { S.adv.qReceipt = v; save(); renderSettings(); }
   function setQS(v) { S.adv.qScan = v; save(); renderSettings(); }
-  function setFav(v) { S.favFilter = fNorm(v); save(); renderSettings(); toast('الفلتر المفضل: ' + fLabel(v)); }
+  function setFav(v) { S.favFilter = fNorm(v); S.filter.batch = S.favFilter; S.filter.receipt = S.favFilter; save(); renderSettings(); toast('الفلتر المفضل بقى الافتراضي: ' + fLabel(v)); }
   function applyQuality(kind) {
     var q = S.adv.perf === 'fast' ? 'light' : (S.adv.perf === 'quality' ? 'high' : (kind === 'batch' ? S.adv.qBatch : (kind === 'scan' ? S.adv.qScan : S.adv.qReceipt)));
     S.light = q === 'light';
