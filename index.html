@@ -475,6 +475,15 @@ input{-webkit-user-select:text;user-select:text}
       <div class="note">في فلاتر الإيصال: بيشيل البياض الفاضي حوالين الإيصال.</div></div>
     <div class="card"><div class="t2">جودة الصور</div><div id="stQ"></div>
       <div class="note">«خفيفة»: صور أصغر وأسرع ومبتقفلش على الموبايلات الضعيفة والقديمة. «عالية»: أوضح بس محتاجة ذاكرة أكتر.</div></div>
+    <div class="card"><div class="t2">إعدادات متقدمة</div>
+      <div class="t2" style="font-size:14px">وضع الأداء</div><div id="stPerf"></div>
+      <div class="t2" style="font-size:14px;margin-top:12px">جودة الكاميرا — الباتش</div><div id="stQB"></div>
+      <div class="t2" style="font-size:14px;margin-top:12px">جودة الكاميرا — إيصالات الدفع</div><div id="stQR"></div>
+      <div class="t2" style="font-size:14px;margin-top:12px">جودة الكاميرا — Scanner</div><div id="stQS"></div>
+      <div class="t2" style="font-size:14px;margin-top:12px">الفلتر المفضل</div><div id="stFav"></div>
+      <div class="note">«سريع» بيخفف الصور الجاية، و«جودة» بيخليها عالية، و«متوازن» بيستخدم جودة كل قسم. مفيش معالجة في الخلفية.</div></div>
+    <div class="card"><div class="t2">سجل الأخطاء</div><div class="note" id="stErr" style="margin-top:0"></div>
+      <div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="errSend()">إرسال سجل الأخطاء</button></div><div><button class="btn red sm" onclick="errClear()">مسح</button></div></div></div>
     <div class="card"><div class="t2">سجل الإرسال</div><div class="note" id="stLog" style="margin-top:0"></div>
       <div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="openLog()">افتح السجل</button></div><div><button class="btn red sm" onclick="clearLog()">مسح السجل</button></div></div></div>
     <div class="card" id="stBk" style="display:none"><div class="t2">نسخة احتياطية</div>
@@ -487,7 +496,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <div id="log" class="scr">
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button>سجل الإرسال<button class="bl" id="logClr" onclick="clearLog()">مسح</button></div>
-  <div class="body" id="logBody"><div class="wrap" id="logList"></div></div>
+  <div class="body" id="logBody"><div class="wrap"><div id="logF"></div><div id="logList"></div></div></div>
 </div>
 
 <div id="crop" class="scr">
@@ -686,9 +695,12 @@ input{-webkit-user-select:text;user-select:text}
     silver: { name: 'فضي', bar: '#3C444F', btn: '#5A6573', p3: '#4A5563', acc: '#D3DAE3', onAcc: '#14171C', soft: '#D3DAE3', deep: '#14171C', stage: '#14171C', tint: '#EEF1F5', ink: '#1E242C', line: '#D5DBE3', mut: '#6E7783',
       dBg: '#0C0D10', dSurf: '#1A1D22', dLine: '#30353D', dBar: '#22262C' },
     blue: { name: 'أزرق', bar: '#0B5FA5', btn: '#1270BF', p3: '#0B5FA5', acc: '#1EC8A5', onAcc: '#03241C', soft: '#B9EDE2', deep: '#0E131A', stage: '#0E131A', tint: '#E6F4F8', ink: '#0E2236', line: '#CBE3EC', mut: '#5E7F94',
-      dBg: '#0A0E13', dSurf: '#141B24', dLine: '#23303D', dBar: '#0B3F6E' }
+      dBg: '#0A0E13', dSurf: '#141B24', dLine: '#23303D', dBar: '#0B3F6E' },
+    emerald: { name: 'زمردي', bar: '#0B5B45', btn: '#0E7A5C', p3: '#0B5B45', acc: '#35D0A5', onAcc: '#03241B', soft: '#BDEEDF', deep: '#0A1713', stage: '#0A1713', tint: '#E7F5F0', ink: '#0D2B22', line: '#C9E4DA', mut: '#5F7D72', dBg: '#08130F', dSurf: '#122019', dLine: '#22382E', dBar: '#0B4A39' },
+    purple: { name: 'بنفسجي', bar: '#4B2A6B', btn: '#673AB7', p3: '#4B2A6B', acc: '#C3A6FF', onAcc: '#21103D', soft: '#E4D8FF', deep: '#150E24', stage: '#150E24', tint: '#F1EBFA', ink: '#2B1B45', line: '#DDD0F0', mut: '#77678F', dBg: '#100B1A', dSurf: '#1D162B', dLine: '#33284A', dBar: '#3D2260' },
+    orange: { name: 'برتقالي', bar: '#8A3B0B', btn: '#C85A12', p3: '#8A3B0B', acc: '#FFB26B', onAcc: '#331602', soft: '#FFE0C2', deep: '#1C1008', stage: '#1C1008', tint: '#FBF0E4', ink: '#3A2110', line: '#EDD8C3', mut: '#8A6E55', dBg: '#160D07', dSurf: '#24170E', dLine: '#3D2A1A', dBar: '#6E3008' }
   };
-  var ORDER = ['cam', 'gold', 'silver', 'blue'];
+  var ORDER = ['cam', 'gold', 'silver', 'blue', 'emerald', 'purple', 'orange'];
   var MODES = [['dark', 'داكن'], ['system', 'النظام'], ['light', 'فاتح']]; // نفس ترتيب وأسامي A2R
   // ألوان CAM الأصلية → دورها
   var ROLE = { '#0d47a1': 'bar', '#1976d2': 'btn', '#1565c0': 'p3', '#4fc3f7': 'acc', '#04284f': 'onAcc', '#b3e5fc': 'soft', '#0a2350': 'deep',
@@ -2273,7 +2285,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.18'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.19'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3378,7 +3390,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '8d50fa56b6b4'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = '2d315d9d7785'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -4806,7 +4818,13 @@ function camFillStats(rgba, w, h, q) {
     // نقل السجل القديم: يتشال من الحالة بس بعد ما يتحفظ في مفتاحه
     if (mig && saveLog(true) && !bad) lsSet(KEY, stateJson());
     if (!S.tagDef) S.tagDef = 'bottom'; // مكان ورقة البيانات الافتراضي على الباتش
-    if (!S.archive) S.archive = [];   // v7: الأرشيف — الصور اللي اتشالت أو اتبدّلت (بتتمسح بالإيد بس)
+    if (!S.archive) S.archive = [];
+    if (!S.adv) S.adv = {};
+    if (!S.adv.perf) S.adv.perf = 'balanced';
+    if (!S.adv.qBatch) S.adv.qBatch = 'high';
+    if (!S.adv.qReceipt) S.adv.qReceipt = 'high';
+    if (!S.adv.qScan) S.adv.qScan = 'light';
+    if (!S.favFilter) S.favFilter = 'adaptive';   // v7: الأرشيف — الصور اللي اتشالت أو اتبدّلت (بتتمسح بالإيد بس)
     if (!S.profile) {
       // من النسخة القديمة من CAM
       try {
@@ -5555,6 +5573,7 @@ function camFillStats(rgba, w, h, q) {
     if (V.screen !== 'crop' && V.screen !== 'result') backToSession(); else if (!s) goHome();
   }
   function shoot() {
+    applyQuality(kindOf());
     S.flow = { stage: 'await', sid: S.cur, tg: S.pickTg || '' };
     if (S.pickTg === 'part') S.flow.edit = S.pickEd; // v7.5
     save();
@@ -5936,7 +5955,7 @@ function camFillStats(rgba, w, h, q) {
     for (i = 0; i < FILTERS.length; i++) {
       f = FILTERS[i][0]; lb = FILTERS[i][1];
       if (f === 'adaptive' && cf === 'adaptive' && used && used !== 'adaptive') lb = 'تلقائي: ' + fLabel(used);
-      h += '<button class="fc' + (f === cf ? ' on' : '') + '" onclick="' + fn + '(\'' + f + '\')">' + lb + '</button>';
+      h += '<button class="fc' + (f === cf ? ' on' : '') + '" onclick="' + fn + '(\'' + f + '\')">' + (S && S.favFilter === f ? '★ ' : '') + lb + '</button>';
     }
     return h;
   }
@@ -8422,26 +8441,30 @@ function camFillStats(rgba, w, h, q) {
     var d = new Date(t), h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
     return h + ':' + z(d.getMinutes()) + ' ' + (d.getHours() < 12 ? 'ص' : 'م');
   }
+  function logFilter(v) { V.logF = v; V.logMore = 0; openLog(); }
+  function logMore() { V.logMore = (V.logMore || 0) + 300; openLog(); }
   function openLog() {
     S.screen = 'log'; save();
-    var l = S.log, h = '', i, e, d, last = null, cnt = {}, k;
-    for (i = 0; i < l.length; i++) {
+    var f = V.logF || 'all', all = S.log, l = [], i, e, d, last = null, cnt = {}, k, h = '', lim = 300 + (V.logMore || 0);
+    for (i = 0; i < all.length; i++) if (f === 'all' || all[i].k === f) l.push(all[i]);
+    $('logF').innerHTML = optRow([['all', 'الكل'], ['batch', 'الباتش'], ['receipt', 'إيصالات الدفع'], ['scan', 'Scanner']], f, 'logFilter');
+    for (i = 0; i < l.length && i < lim; i++) {
       d = dayLabel(l[i].t);
-      if (!cnt[d]) cnt[d] = [0, 0];
-      cnt[d][l[i].k === 'batch' ? 0 : 1]++;
+      if (!cnt[d]) cnt[d] = [0, 0, 0];
+      cnt[d][l[i].k === 'batch' ? 0 : (l[i].k === 'scan' ? 2 : 1)]++;
     }
-    for (i = 0; i < l.length; i++) {
+    for (i = 0; i < l.length && i < lim; i++) {
       e = l[i]; d = dayLabel(e.t);
-      if (d !== last) { last = d; k = cnt[d]; h += '<div class="sec">' + d + ' &nbsp;-&nbsp; ' + k[0] + ' باتش &nbsp;-&nbsp; ' + k[1] + ' إرسال إيصالات</div>'; }
-      h += '<div class="it lg' + (e.k === 'batch' ? '' : ' r') + '"><div class="a">' + (e.k === 'batch' ? 'الباتش' : 'إيصالات الدفع') + ' — ' + esc(e.u) +
+      if (d !== last) { last = d; k = cnt[d]; h += '<div class="sec">' + d + ' &nbsp;-&nbsp; ' + k[0] + ' باتش &nbsp;-&nbsp; ' + k[1] + ' إيصالات &nbsp;-&nbsp; ' + k[2] + ' Scanner</div>'; }
+      h += '<div class="it lg' + (e.k === 'batch' ? '' : ' r') + '"><div class="a">' + (e.k === 'batch' ? 'الباتش' : (e.k === 'scan' ? 'Scanner' : 'إيصالات الدفع')) + ' — ' + esc(e.u) +
         '<span class="tm">' + time12(e.t) + '</span></div>' +
         '<div class="b">' + esc(e.n) + ' — ' + esc(e.d) + '</div>' +
         (e.f ? '<div class="b fn">' + esc(e.f) + '</div>' : '') + '</div>';
     }
-    $('logList').innerHTML = h || '<div class="empty">لسه مفيش حاجة اتبعتت</div>';
-    $('logClr').style.display = l.length ? '' : 'none';
+    if (l.length > lim) h += '<button class="btn out sm" onclick="logMore()">عرض المزيد (' + (l.length - lim) + ')</button>';
+    $('logList').innerHTML = h || '<div class="empty">مفيش حاجة في النوع ده</div>';
+    $('logClr').style.display = all.length ? '' : 'none';
     show('log');
-    $('logBody').scrollTop = 0;
   }
   function clearLog() {
     if (!S.log.length) { toast('السجل فاضي'); return; }
@@ -8485,6 +8508,12 @@ function camFillStats(rgba, w, h, q) {
     }
     $('stQ').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], light ? 'light' : 'high', 'setQ');
     $('stTrim').innerHTML = optRow([['on', 'شغال'], ['off', 'مقفول']], S.trim ? 'on' : 'off', 'setTrim');
+    $('stPerf').innerHTML = optRow([['fast', 'سريع'], ['balanced', 'متوازن'], ['quality', 'جودة']], S.adv.perf, 'setPerf');
+    $('stQB').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], S.adv.qBatch, 'setQB');
+    $('stQR').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], S.adv.qReceipt, 'setQR');
+    $('stQS').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], S.adv.qScan, 'setQS');
+    $('stFav').innerHTML = '<div class="chw">' + chipsHtml(fNorm(S.favFilter), 'setFav', '') + '</div>';
+    $('stErr').textContent = errList().length ? (errList().length + ' خطأ متسجل على الموبايل ده بس') : 'مفيش أخطاء متسجلة';
     $('stLog').textContent = S.log.length ? (S.log.length + ' إرسال متسجل') : 'السجل فاضي';
     $('stUpd').style.display = ((window.Android && window.Android.checkUpdate) || (WEBP && A && A.siteCheck)) ? 'block' : 'none'; // التطبيق: تحديث الـAPK — الموقع (v0.50): تحديث الموقع
     $('stBk').style.display = (bkA() && bkA().backupZip) ? 'block' : 'none';   // v0.47 التطبيق — v0.50 الموقع كمان
@@ -8613,6 +8642,45 @@ function camFillStats(rgba, w, h, q) {
     }
     return out;
   }
+  function setPerf(v) { S.adv.perf = v; save(); renderSettings(); }
+  function setQB(v) { S.adv.qBatch = v; save(); renderSettings(); }
+  function setQR(v) { S.adv.qReceipt = v; save(); renderSettings(); }
+  function setQS(v) { S.adv.qScan = v; save(); renderSettings(); }
+  function setFav(v) { S.favFilter = fNorm(v); save(); renderSettings(); toast('الفلتر المفضل: ' + fLabel(v)); }
+  function applyQuality(kind) {
+    var q = S.adv.perf === 'fast' ? 'light' : (S.adv.perf === 'quality' ? 'high' : (kind === 'batch' ? S.adv.qBatch : (kind === 'scan' ? S.adv.qScan : S.adv.qReceipt)));
+    S.light = q === 'light';
+    try { if (A && A.setLight) A.setLight(S.light); } catch (e) {}
+  }
+  var ERRK = 'a2rcam.err';
+  function errList() { try { var x = JSON.parse(lsGet(ERRK) || '[]'); return x instanceof Array ? x : []; } catch (e) { return []; } }
+  function errAdd(msg) {
+    try {
+      var l = errList();
+      l.unshift({ t: now(), m: String(msg || '').slice(0, 300), v: '__VER__' });
+      if (l.length > 50) l.length = 50;
+      lsSet(ERRK, JSON.stringify(l));
+    } catch (e) {}
+  }
+  window.addEventListener('error', function (e) { errAdd((e && e.message) || 'error'); });
+  window.addEventListener('unhandledrejection', function (e) { errAdd('promise: ' + ((e && e.reason && e.reason.message) || (e && e.reason) || '')); });
+  function errText() {
+    var l = errList(), i, out = 'A2R CAM سجل أخطاء\n';
+    for (i = 0; i < l.length; i++) out += new Date(l[i].t).toISOString() + ' ' + l[i].m + '\n';
+    return out;
+  }
+  function errSend() {
+    var t = errText();
+    if (!errList().length) { toast('مفيش أخطاء متسجلة'); return; }
+    if (window.Android && window.Android.sendText) { try { window.Android.sendText(t); return; } catch (e) {} }
+    if (navigator.share) { navigator.share({ title: 'A2R CAM سجل أخطاء', text: t })['catch'](function () {}); return; }
+    try { if (A && A.copyText) A.copyText(t); } catch (e2) {}
+    var a = document.createElement('a');
+    a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(t);
+    a.download = 'a2r-cam-errors.txt'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    toast('اتنسخ السجل ونزل ملف بيه');
+  }
+  function errClear() { lsSet(ERRK, '[]'); renderSettings(); toast('سجل الأخطاء اتمسح'); }
   function setMode(m) { if (window.A2RTheme) window.A2RTheme.set(null, m); }
   function setTheme(p) { if (window.A2RTheme) window.A2RTheme.set(p, null); }
   // تغيير المظهر: الأيقونات والرسم بتتلوّن تاني والشاشة الحالية تتعرض من جديد
@@ -9464,7 +9532,7 @@ function camFillStats(rgba, w, h, q) {
     shoot: shoot, pickGallery: pickGallery, delRec: delRec, sendPdf: sendPdf, pageMenu: pageMenu, pgDo: pgDo, pgClose: pgClose,
     pvGo: pvGo, pvMenu: pvMenu, toggleShareSel: toggleShareSel, shareChoice: shareChoice, pgShare: pgShare, pdfView: pdfView, pdfSmall: pdfSmall, pdfOrig: pdfOrig, pvSendPdf: pvSendPdf, shareImgs: shareImgs, applyAll: applyAll, allPick: allPick, rotPrev: rotPrev, showReceipts: showReceipts, setTheme: setTheme, setMode: setMode, sysTap: sysTap, sysRetake: sysRetake, sysDelete: sysDelete, showBatch: showBatch,
     chooseSource: chooseSource, sheetPick: sheetPick, sheetCancel: sheetCancel, openMenu: openMenu, closeMenu: closeMenu, changeAccount: changeAccount, setupBack: setupBack,
-    openSettings: openSettings, openLog: openLogFrom, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ,
+    openSettings: openSettings, openLog: openLogFrom, logFilter: logFilter, logMore: logMore, setPerf: setPerf, setQB: setQB, setQR: setQR, setQS: setQS, setFav: setFav, errSend: errSend, errClear: errClear, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ,
     setTrim: setTrim, adjToggle: adjToggle, adjZero: adjZero, adjReset: adjReset, adjTxt: adjTxt, openArch: openArch, archView: archView, archRestore: archRestore,
     archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
     wAdjOpen: wAdjOpen, wpOk: wpOk, wpTab: wpTab, wpTgt: wpTgt, wpPick: wpPick, wpRot: wpRot, wpAng0: wpAng0, wpCropBack: wpCropBack,
