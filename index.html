@@ -344,6 +344,28 @@ input{-webkit-user-select:text;user-select:text}
 .bact .sysb .si img{width:24px;height:24px;margin:0 auto}
 .bact .sysb .sl{color:#fff;font-size:13px;font-weight:bold;line-height:16px;margin-top:1px}
 .bact .sysb.on .sl{color:#B3E5FC}
+
+/* web 3.12: شكل أحدث (تصور أحمد) — نفس الأماكن والوظائف، أيقونات الأزرار اللي تحت صغيرة */
+.bar{box-shadow:0 2px 10px rgba(11,36,71,.35)}
+.foot{border-top:1px solid #cfe3f7;border-radius:22px 22px 0 0;box-shadow:0 -6px 22px rgba(11,36,71,.28);padding:6px 6px 4px}
+.btn{border-radius:16px;box-shadow:0 2px 7px rgba(11,36,71,.22)}
+.btn.out{box-shadow:none;border-width:1.5px}
+.tagbar{height:auto;line-height:38px;background:#EAF6FF;border:1px solid #cfe3f7;border-radius:16px;margin:2px 3px;padding:3px 10px}
+.tagbar button{border-width:1.5px}
+.f4 .fld{height:46px;border-radius:14px;border-width:1.5px;font-weight:bold}
+.f4 .lab{font-size:12px}
+#bUndo,#bRedo{height:46px;font-size:15px;border-radius:16px}
+.bact{padding:5px 3px;gap:7px}
+.bact .btn,.bact .sysb{height:58px;min-height:58px;max-height:58px;border-radius:18px;font-size:13.5px}
+.bact .btn .icn{display:block;width:19px;height:19px;margin:5px auto 2px}
+.bact .btn .icn svg{width:19px;height:19px;display:block}
+.bact .sysb .si{height:20px;margin:5px auto 0}
+.bact .sysb .si img{width:20px;height:20px}
+.btn .icn2{display:inline-block;width:18px;height:18px;vertical-align:-4px;margin-left:6px}
+.btn .icn2 svg{width:18px;height:18px;display:block}
+#bfoot .trow .btn{height:52px;border-radius:18px;font-size:15.5px}
+.stage{border-radius:0}
+.card,.tile2,.fc2{border-radius:20px}
 </style>
 </head>
 <body>
@@ -451,8 +473,8 @@ input{-webkit-user-select:text;user-select:text}
       <div><div class="lab">المجمّعة</div><input id="fCol" class="fld" type="tel" placeholder="0" onfocus="histArm()" oninput="saveFields()"></div>
       <div><div class="lab">الإجمالي<b class="req">*</b></div><input id="fTot" class="fld" type="text" onfocus="histArm()" oninput="saveFields()"></div>
     </div>
-    <div class="bact"><div><button class="btn addb" id="addB" onclick="addBatch()"><b>&#65291;</b> ضيف باتش</button></div><div><button class="sysb" id="sysBtn" onclick="sysTap()"><span class="si"><img id="sysIc" alt=""><span class="sk" id="sysOk">&#10003;</span></span><span class="sl">السيستم</span></button></div><div><button class="btn out" id="wAdjB" onclick="wAdjOpen()">اظبط الصورة</button></div></div>
-    <div class="trow"><div><button class="btn alt" onclick="retakeBatch()">إعادة التصوير</button></div><div><button class="btn grn" onclick="sendBatch()">إرسال واتساب</button></div></div>
+    <div class="bact"><div><button class="btn addb" id="addB" onclick="addBatch()"><span class="icn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></span>ضيف باتش</button></div><div><button class="sysb" id="sysBtn" onclick="sysTap()"><span class="si"><img id="sysIc" alt=""><span class="sk" id="sysOk">&#10003;</span></span><span class="sl">السيستم</span></button></div><div><button class="btn out" id="wAdjB" onclick="wAdjOpen()"><span class="icn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg></span>اظبط الصورة</button></div></div>
+    <div class="trow"><div><button class="btn alt" onclick="retakeBatch()"><span class="icn2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>إعادة التصوير</button></div><div><button class="btn grn" onclick="sendBatch()"><span class="icn2"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 11l18-8-6 18-4-7-8-3z"/></svg></span>إرسال واتساب</button></div></div>
   </div>
 </div>
 
@@ -2163,7 +2185,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.11'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.12'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3247,7 +3269,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '41258e0bb604'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = 'c312a7f19e04'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
