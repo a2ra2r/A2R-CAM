@@ -457,6 +457,26 @@ input{-webkit-user-select:text;user-select:text}
 .edtools button.ok svg{width:24px;height:24px}
 .rcard .rth img{background:none}
 .th,.bpc{background:none}
+
+/* من غير مربع أبيض خالص حوالين الأقسام، والأيقونة أكبر شوية */
+.tile2{background:none;border:0;-webkit-box-shadow:none;box-shadow:none;min-height:0;padding:6px 8px 2px}
+.tile2 .ib{width:44px;height:44px;margin:4px auto;background:none;border:0}
+.tile2 .ib img{width:36px;height:36px;margin-top:4px}
+.tile2 .t{font-size:18px}
+.bar .bl img,.bar .br img,.bar.a .bl img,.bar.a .br img,.lbk img{width:22px;height:22px}
+.who2 img{width:21px;height:21px}
+.lf img{width:21px;height:21px;top:17px}
+#sheet .o img{width:21px;height:21px}
+.fc2 .dl img,.fc2 .ed img{width:21px;height:21px}
+.mfrow .foldb button img{width:22px;height:22px}
+.mfs .d .calb svg{width:21px;height:21px}
+.bact .btn .icn{width:18px;height:18px}
+.bact .btn .icn svg{width:18px;height:18px}
+.btn .icn2{width:17px;height:17px}
+.btn .icn2 svg{width:17px;height:17px}
+.ract button svg{width:21px;height:21px}
+.edbar .edb svg{width:22px;height:22px}
+.edtools button svg{width:22px;height:22px}
 </style>
 </head>
 <body>
@@ -470,9 +490,6 @@ input{-webkit-user-select:text;user-select:text}
       <div class="tile2" onclick="newSession('batch')"><div class="st" id="stB"></div><div class="ib" id="ibB"></div><div class="t">الباتش</div></div>
     </div><div>
       <div class="tile2" onclick="newSession('receipt')"><div class="st" id="stR"></div><div class="ib" id="ibR"></div><div class="t">إيصالات الدفع</div></div>
-    </div></div>
-    <div class="tiles" style="margin:12px -6px 0;border-spacing:12px 0;width:-webkit-calc(100% + 12px);width:calc(100% + 12px)"><div>
-      <div class="tile2" onclick="newSession('scan')"><div class="st" id="stS"></div><div class="ib" id="ibS"></div><div class="t">Scanner</div></div>
     </div></div>
     <div id="inst"></div>
     <div id="files"></div>
@@ -513,7 +530,6 @@ input{-webkit-user-select:text;user-select:text}
       <div class="t2" style="font-size:14px">وضع الأداء</div><div id="stPerf"></div>
       <div class="t2" style="font-size:14px;margin-top:12px">جودة الكاميرا — الباتش</div><div id="stQB"></div>
       <div class="t2" style="font-size:14px;margin-top:12px">جودة الكاميرا — إيصالات الدفع</div><div id="stQR"></div>
-      <div class="t2" style="font-size:14px;margin-top:12px">جودة الكاميرا — Scanner</div><div id="stQS"></div>
       <div class="t2" style="font-size:14px;margin-top:12px">الفلتر المفضل</div><div id="stFav"></div>
       <div class="t2" style="font-size:14px;margin-top:12px">الكاميرا</div><div id="stCam"></div>
       <div class="t2" style="font-size:14px;margin-top:12px">المصدر الافتراضي</div><div id="stSrc"></div>
@@ -638,7 +654,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <div id="receipts" class="scr">
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button><span id="recTitle">إيصالات الدفع</span> <small id="recInfo"></small><button class="bl" style="left:52px" id="rRedo" onclick="histRedo()" title="إعادة">&#8618;</button><button class="bl" id="rUndo" onclick="histUndo()" title="تراجع">&#8617;</button></div>
-  <div class="body" id="recBody" style="bottom:230px"><div class="wrap" style="padding:4px"><div class="warn" id="recPend"></div><div class="recst" id="recSt"></div><div id="scanBar" style="display:none;padding:0 14px"><div class="trow" style="margin:0 -4px"><div><button class="btn out sm" onclick="scanId()">بطاقة ID — وجه وظهر</button></div><div><button class="btn out sm" onclick="inkRec()">توقيع / ختم</button></div><div><button class="btn out sm" onclick="mergeOpen()">أدوات PDF</button></div></div><div class="trow" style="margin:0 -4px"><div><button class="btn out sm" onclick="shareImgs()">مشاركة صور</button></div></div></div><div id="recList"></div></div></div>
+  <div class="body" id="recBody" style="bottom:230px"><div class="wrap" style="padding:4px"><div class="warn" id="recPend"></div><div class="recst" id="recSt"></div><div id="recList"></div></div></div>
   <div class="foot" id="recFoot">
     <div id="recChips"></div>
     <div class="trow" id="recAll"><div><button class="btn out sm" id="recApplyAll" onclick="recApplyAll()">تطبيق على الكل</button></div></div>
@@ -2343,7 +2359,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.24'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.25'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3448,7 +3464,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'c4a824f00124'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = 'c4a825f00125'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -5564,8 +5580,7 @@ function camFillStats(rgba, w, h, q) {
     var filtering = !!(mfNorm(V.mfq || '') || V.mfd);
     var bar = S.sessions.length ? '<div class="mfs"><div class="q"><input id="mfq" type="text" placeholder="ابحث بالاسم أو الوحدة أو التاريخ أو المبلغ أو آخر ٤ أرقام..." value="' + esc(V.mfq || '') + '" oninput="mfSearch(this.value)"></div>' +
       '<div class="d"><button class="calb" title="ابحث بتاريخ يوم"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>' + (V.mfd ? '<span class="cald">' + esc(V.mfd.slice(8) + '/' + V.mfd.slice(5, 7)) + '</span>' : '') + '<input id="mfd" type="date" title="ابحث بتاريخ يوم" value="' + esc(V.mfd || '') + '" onchange="mfDate(this.value)"></div>' +
-      (filtering ? '<div class="x"><button title="امسح البحث" onclick="mfClear()">&#10005;</button></div>' : '') + '</div>' +
-      optRow([['all', 'الكل'], ['batch', 'الباتش'], ['receipt', 'إيصالات الدفع'], ['scan', 'Scanner'], ['sent', 'اتبعت'], ['unsent', 'لسه متبعتش']], V.mfF || 'all', 'mfFilter') : '';
+      (filtering ? '<div class="x"><button title="امسح البحث" onclick="mfClear()">&#10005;</button></div>' : '') + '</div>' : '';
     $('files').innerHTML = '<div class="mfrow"><div class="mf">ملفاتي</div><div class="foldb"><button title="دمج PDF" onclick="mergeOpen()">' + ic('pdf', TC('#d32f2f')) + '</button><button title="افتح ملف من الجهاز" onclick="openFileTap(\'home\')">' + ic('folder', TC('#1976D2')) + '</button></div></div>' +
       bar + '<div id="mfList">' + mfListHtml() + '</div>' + (ST() ? '<div id="stm" class="stm"></div>' : '');
     meterFill();
@@ -7226,7 +7241,6 @@ function camFillStats(rgba, w, h, q) {
     if (!s.files.length) h = '<div class="recst">صوّر أول صفحة إيصالات</div>';
     $('recList').innerHTML = h;
     $('recTitle').textContent = (s.scan ? 'Scanner' : 'إيصالات الدفع') + ' (' + s.files.length + ' صفحة)';
-    var sb = $('scanBar'); if (sb) sb.style.display = s.scan ? '' : 'none';
     $('recInfo').textContent = '';
     $('recChips').innerHTML = chipsHtml(V.allF, 'recFilterPick', '');
     $('recApplyAll').textContent = 'تطبيق «' + fShort(V.allF) + '» على الكل (' + s.files.length + ')';
@@ -8683,7 +8697,7 @@ function camFillStats(rgba, w, h, q) {
     S.screen = 'log'; save();
     var f = V.logF || 'all', all = S.log, l = [], i, e, d, last = null, cnt = {}, k, h = '', lim = 300 + (V.logMore || 0);
     for (i = 0; i < all.length; i++) if (f === 'all' || all[i].k === f) l.push(all[i]);
-    $('logF').innerHTML = optRow([['all', 'الكل'], ['batch', 'الباتش'], ['receipt', 'إيصالات الدفع'], ['scan', 'Scanner']], f, 'logFilter');
+    $('logF').innerHTML = optRow([['all', 'الكل'], ['batch', 'الباتش'], ['receipt', 'إيصالات الدفع']], f, 'logFilter');
     for (i = 0; i < l.length && i < lim; i++) {
       d = dayLabel(l[i].t);
       if (!cnt[d]) cnt[d] = [0, 0, 0];
@@ -8747,7 +8761,6 @@ function camFillStats(rgba, w, h, q) {
     $('stPerf').innerHTML = optRow([['fast', 'سريع'], ['balanced', 'متوازن'], ['quality', 'جودة']], S.adv.perf, 'setPerf');
     $('stQB').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], S.adv.qBatch, 'setQB');
     $('stQR').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], S.adv.qReceipt, 'setQR');
-    $('stQS').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], S.adv.qScan, 'setQS');
     $('stFav').innerHTML = '<div class="chw">' + chipsHtml(fNorm(S.favFilter), 'setFav', '') + '</div>';
     $('stCam').innerHTML = optRow([['system', 'كاميرا النظام'], ['inapp', 'كاميرا داخل التطبيق']], S.adv.cam, 'setCam');
     $('stSrc').innerHTML = optRow([['ask', 'اسأل كل مرة'], ['camera', 'الكاميرا'], ['gallery', 'المعرض']], S.adv.src, 'setSrc');
@@ -9791,7 +9804,6 @@ function camFillStats(rgba, w, h, q) {
     $('icMore').innerHTML = ic('more', TC('#4FC3F7'));
     $('ibB').innerHTML = ic('receipt', TC('#1976D2'));
     $('ibR').innerHTML = ic('pay', TC('#1976D2'));
-    if ($('ibS')) $('ibS').innerHTML = ic('arch', TC('#1976D2'));
     $('icCam').src = icSrc('cam', TC('#1976D2')); $('icGal').src = icSrc('gal', TC('#1976D2')); $('icPrev').src = icSrc('eye', TC('#1976D2'));
     $('icN').src = icSrc('person', TC('#4FC3F7')); $('icU').src = icSrc('pin', TC('#4FC3F7')); $('icB').src = icSrc('building', TC('#4FC3F7'));
     $('setupBack').innerHTML = ic('back', TC('#B3E5FC'));
