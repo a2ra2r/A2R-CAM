@@ -128,6 +128,30 @@ final class RcMeta {
         });
     }
 
+    /** بحث الأرشيف/ملفاتي بالمبلغ وآخر ٤: من الكاش الجاهز بس، من غير قراية جديدة ولا بحث في نص الإيصال. */
+    static String cachedText(Context ctx, File f) {
+        try {
+            if (ctx == null || f == null || !f.exists()) return "";
+            ensureLoaded(ctx);
+            JSONArray rc;
+            synchronized (CACHE) { rc = CACHE.get(key(f)); }
+            if (rc == null) return "";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < rc.length(); i++) {
+                JSONObject e = rc.optJSONObject(i);
+                if (e == null) continue;
+                if (e.has("amt")) {
+                    double v = e.optDouble("amt", 0);
+                    sb.append(' ').append(String.format(Locale.US, "%.2f", v));
+                    if (v == Math.floor(v)) sb.append(' ').append((long) v);
+                }
+                String card = e.optString("card", "");
+                if (card.length() >= 4) sb.append(' ').append(card.substring(card.length() - 4));
+            }
+            return sb.toString();
+        } catch (Throwable t) { return ""; }
+    }
+
     static String keywordsFor(File[] imgs) {
         try {
             JSONArray all = new JSONArray();

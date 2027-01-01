@@ -2095,6 +2095,15 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** مبلغ/آخر٤ من كاش بيانات الإيصالات الجاهز بس — البحث مبيعملش قراية جديدة. */
+        @JavascriptInterface
+        public String metaText(final String name) {
+            try {
+                if (!safeName(name)) return "";
+                return RcMeta.cachedText(MainActivity.this, new File(workDir(), name));
+            } catch (Throwable t) { return ""; }
+        }
+
         @JavascriptInterface
         public void sendText(final String text) {
             ui.post(new Runnable() {
