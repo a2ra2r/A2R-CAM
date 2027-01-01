@@ -2822,6 +2822,17 @@ jobs:
                      });
                  }
 
+                 @JavascriptInterface public void ocrText(final String json){
+                 final String sid,name;final int idx,quiet;
+                 try{JSONObject a=new JSONObject(json);sid=a.optString("sid","");name=new File(a.optString("file","")).getName();idx=a.optInt("i",0);quiet=a.optInt("quiet",0);}catch(Exception e){return;}
+                 final File f=new File(workDir(),name);
+                 new Thread(new Runnable(){@Override public void run(){
+                 StringBuilder sb=new StringBuilder();
+                 try{for(BatchParser.Line l:Ocr.readLinesSync(getApplicationContext(),f))if(l.text!=null&&l.text.trim().length()>0)sb.append(l.text.trim()).append("\n");}catch(Throwable t){}
+                 JSONObject o=new JSONObject();
+                 try{o.put("sid",sid);o.put("file",name);o.put("i",idx);o.put("quiet",quiet);o.put("ok",sb.length()>0);o.put("text",sb.toString());}catch(Exception e){}
+                 call("onOcrText",o);}}).start();}
+                 
                  /** هزة خفيفة لما يكون في تنبيه في ورقة الباتش (من غير صلاحية اهتزاز). */
                  @JavascriptInterface
                  public void buzz() {
