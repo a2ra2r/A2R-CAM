@@ -165,7 +165,6 @@ input{-webkit-user-select:text;user-select:text}
 .ract button.on{color:#25A244}
 .ract button.del{color:#e53935}
 .pvact{margin:4px 0 2px}
-#recSearch{width:calc(100% - 24px);margin:8px 12px 2px;height:44px;border-radius:22px;border:1px solid #888;padding:0 16px;font-size:15px;background:transparent;color:inherit}
 #recChips{white-space:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;padding:6px 6px 2px;direction:rtl}
 #recChips .fc{margin-left:6px}
 #busy,#dlg{position:absolute;top:0;left:0;right:0;bottom:0;display:none;z-index:9}
@@ -412,6 +411,22 @@ input{-webkit-user-select:text;user-select:text}
 .edtools button.ok svg{width:30px;height:30px}
 #rgBox{position:absolute;border:2px dashed #FFD600;background:rgba(255,214,0,.13);z-index:4;display:none;touch-action:none}
 #rgBox i{position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid #8E6E2C;margin:-9px}
+
+/* دمج PDF زي A2R + تقويم صغير + خانات مكان الصورة */
+.mfrow .foldb{width:104px}
+.mfrow .foldb button{margin-left:6px}
+.mfs .d{width:52px;position:relative}
+.mfs .d .calb{width:48px;height:44px;border:1.5px solid #b9d2ee;background:#fff;border-radius:12px;padding:0;color:#1976D2}
+.mfs .d .calb svg{width:24px;height:24px;vertical-align:middle}
+.mfs .d input{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0}
+.mfs .d .cald{position:absolute;top:-9px;right:-4px;background:#1976D2;color:#fff;border-radius:9px;font-size:10px;padding:1px 5px;direction:ltr;pointer-events:none}
+.edcell.free{background:rgba(37,162,68,.13);border-color:rgba(37,162,68,.8)}
+.edcell.occ{background:rgba(211,47,47,.10);border-color:rgba(211,47,47,.55)}
+.edcell.sel{background:rgba(255,214,0,.35);border:2px solid #FFD600}
+#mergeList .fc2{padding-left:150px}
+#mergeList .mgmv{position:absolute;left:8px;top:50%;margin-top:-22px}
+#mergeList .mgmv button{width:40px;height:44px;border:0;background:none;font-size:20px;color:#1976D2;padding:0}
+#mergeList .mgmv button.del{color:#d32f2f;font-size:17px}
 </style>
 </head>
 <body>
@@ -577,7 +592,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <div id="receipts" class="scr">
   <div class="bar"><button class="br" onclick="onBackKey()">&#8594;</button><span id="recTitle">إيصالات الدفع</span> <small id="recInfo"></small><button class="bl" style="left:52px" id="rRedo" onclick="histRedo()" title="إعادة">&#8618;</button><button class="bl" id="rUndo" onclick="histUndo()" title="تراجع">&#8617;</button></div>
-  <div class="body" id="recBody" style="bottom:230px"><div class="wrap" style="padding:4px"><input id="recSearch" type="search" placeholder="ابحث في نص الإيصالات (رقم، اسم، مبلغ)" oninput="recSearchInput()"><div class="warn" id="recPend"></div><div class="recst" id="recSt"></div><div id="recList"></div></div></div>
+  <div class="body" id="recBody" style="bottom:230px"><div class="wrap" style="padding:4px"><div class="warn" id="recPend"></div><div class="recst" id="recSt"></div><div id="recList"></div></div></div>
   <div class="foot" id="recFoot">
     <div id="recChips"></div>
     <div class="trow" id="recAll"><div><button class="btn out sm" id="recApplyAll" onclick="recApplyAll()">تطبيق على الكل</button></div></div>
@@ -617,6 +632,7 @@ input{-webkit-user-select:text;user-select:text}
   <div class="stage" id="edstage"><img id="edBase" alt=""><img id="edOver" alt=""><div id="edGrid"></div></div>
   <div class="foot" id="edfoot">
     <div class="ar2" id="edSizeRow" style="padding:8px 14px 0"><span class="al">حجم الإيصال</span><span><input type="range" id="edSize" min="8" max="100" step="1" value="30" oninput="edSizeInput()" style="width:100%"></span></div>
+    <div class="trow" id="edTools"><div><button class="btn out sm" onclick="edRot()">&#8635; تدوير</button></div><div><button class="btn out sm" onclick="edResetPlace()">إعادة ضبط المكان</button></div><div><button class="btn out sm" id="edZoomB" onclick="edZoom()">تكبير الصفحة</button></div></div>
     <div class="trow"><div><button class="btn alt" onclick="edCancel()">إلغاء</button></div><div><button class="btn grn" id="edOk" onclick="edOk()">&#10003; حطّه هنا</button></div></div>
   </div>
 </div>
@@ -627,6 +643,18 @@ input{-webkit-user-select:text;user-select:text}
   <div class="foot" id="inkFoot">
     <div style="text-align:center;padding:6px 0 0"><button class="inkc on" id="inkC0" style="background:#111111" onclick="inkCol('#111111')"></button><button class="inkc" id="inkC1" style="background:#1565C0" onclick="inkCol('#1565C0')"></button><button class="inkc" id="inkC2" style="background:#d32f2f" onclick="inkCol('#d32f2f')"></button><button class="btn out sm" id="inkWidB" style="display:inline-block;width:auto;padding:0 14px;vertical-align:middle" onclick="inkWid()">سمك القلم: وسط</button></div>
     <div class="trow"><div><button class="btn out sm" id="inkUndoB" onclick="inkUndoStroke()">&#8617; تراجع خط</button></div><div><button class="btn out sm" onclick="inkClear()">مسح الكل</button></div><div><button class="btn alt sm" onclick="inkCancel()">إلغاء</button></div><div><button class="btn grn sm" onclick="inkApply()">&#10003; حطّها على الصورة</button></div></div>
+  </div>
+</div>
+
+
+<div id="merge" class="scr">
+  <div class="bar"><button class="br" onclick="goHome()">&#8594;</button><span>دمج PDF</span></div>
+  <div class="body"><div class="wrap" style="padding:14px">
+    <div class="note">ضيف ملفات PDF واحد واحد، رتّبها بالأسهم أو شيل منها، وبعدين ادمج. الناتج هيظهر في «ملفاتي» للفتح والمشاركة، والأصول زي ما هي.</div>
+    <div id="mergeList"></div>
+  </div></div>
+  <div class="foot">
+    <div class="trow"><div><button class="btn out" onclick="mergeAdd()">ضيف PDF</button></div><div><button class="btn grn" id="mergeGo" onclick="mergeDo()">ادمج</button></div></div>
   </div>
 </div>
 
@@ -2245,7 +2273,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.15'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.16'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -2372,11 +2400,11 @@ input{-webkit-user-select:text;user-select:text}
   function openFileList(list) {
     if (!list.length) { call('onOpenFiles', { ok: false, err: 'cancel' }); return; }
     job(function (next) {
-      var items = [], k = 0, pdfBad = false;
+      var items = [], k = 0, pdfBad = false, badName = '';
       (function one() {
         if (k >= list.length) {
           if (items.length) call('onOpenFiles', { ok: true, items: items });
-          else call('onOpenFiles', { ok: false, err: pdfBad ? 'pdfweb' : 'decode' });
+          else call('onOpenFiles', { ok: false, err: pdfBad ? 'pdfweb' : 'decode', badName: badName });
           next(); return;
         }
         var f = list[k], grp = 'g' + now() + '_' + k;
@@ -2395,7 +2423,7 @@ input{-webkit-user-select:text;user-select:text}
           }
           items = items.concat(its);
         }
-        if (isPdf) pdfFileItems(f, grp, function (its) { if (!its.length) pdfBad = true; tag(its); one(); });
+        if (isPdf) pdfFileItems(f, grp, function (its) { if (!its.length) { pdfBad = true; badName = f.name || ''; } tag(its); one(); });
         else imgFileItem(f, function (it) { if (it) { it.pdf = 0; it.grp = grp; tag([it]); } one(); });
       })();
     });
@@ -2455,7 +2483,8 @@ input{-webkit-user-select:text;user-select:text}
             } else if (oim) {
               var ow = Math.max(10, a.w * bw), oh = ow * oim.naturalHeight / Math.max(1, oim.naturalWidth);
               var cx = a.expand ? colW / 2 : a.cx * bw, cy = a.cy * bh;
-              g.drawImage(oim, cx - ow / 2, cy - oh / 2, ow, oh);
+              g.save(); g.translate(cx, cy); g.rotate((a.rot || 0) * Math.PI / 2);
+              g.drawImage(oim, -ow / 2, -oh / 2, ow, oh); g.restore();
             }
             freeImg(bu); freeImg(ou);
             saveItem(c, function (it) {
@@ -2912,17 +2941,6 @@ input{-webkit-user-select:text;user-select:text}
   };
   var ocrSeq = 0;
   if (wasm) {
-    A.ocrText = function (json) {
-      var a; try { a = JSON.parse(json); } catch (e) { return; }
-      var name = String(a.file || '').split('/').pop();
-      ocrLoad(function (ok) {
-        if (!ok || !mem[name] || !W.A2ROCR) { call('onOcrText', { sid: a.sid || '', file: a.file, i: a.i, quiet: a.quiet, ok: false, text: '' }); return; }
-        W.A2ROCR.read(mem[name].b, function (r, err) {
-          var t = r ? (r.text || r.detail || '') : '';
-          call('onOcrText', { sid: a.sid || '', file: a.file, i: a.i, quiet: a.quiet, ok: !!t, text: t });
-        });
-      });
-    };
     A.ocrBatch = function (json) {
       var a;
       try { a = JSON.parse(json); } catch (e) { return; }
@@ -3360,7 +3378,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'cacff4ccc32b'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = '1c8b8797b388'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -5417,9 +5435,9 @@ function camFillStats(rgba, w, h, q) {
   function renderFiles() {
     var filtering = !!(mfNorm(V.mfq || '') || V.mfd);
     var bar = S.sessions.length ? '<div class="mfs"><div class="q"><input id="mfq" type="text" placeholder="ابحث بالاسم أو الوحدة أو التاريخ..." value="' + esc(V.mfq || '') + '" oninput="mfSearch(this.value)"></div>' +
-      '<div class="d"><input id="mfd" type="date" title="ابحث بتاريخ يوم" value="' + esc(V.mfd || '') + '" onchange="mfDate(this.value)"></div>' +
+      '<div class="d"><button class="calb" title="ابحث بتاريخ يوم"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>' + (V.mfd ? '<span class="cald">' + esc(V.mfd.slice(8) + '/' + V.mfd.slice(5, 7)) + '</span>' : '') + '<input id="mfd" type="date" title="ابحث بتاريخ يوم" value="' + esc(V.mfd || '') + '" onchange="mfDate(this.value)"></div>' +
       (filtering ? '<div class="x"><button title="امسح البحث" onclick="mfClear()">&#10005;</button></div>' : '') + '</div>' : '';
-    $('files').innerHTML = '<div class="mfrow"><div class="mf">ملفاتي</div><div class="foldb"><button title="افتح ملف من الجهاز" onclick="openFileTap(\'home\')">' + ic('folder', TC('#1976D2')) + '</button></div></div>' +
+    $('files').innerHTML = '<div class="mfrow"><div class="mf">ملفاتي</div><div class="foldb"><button title="دمج PDF" onclick="mergeOpen()">' + ic('pdf', TC('#d32f2f')) + '</button><button title="افتح ملف من الجهاز" onclick="openFileTap(\'home\')">' + ic('folder', TC('#1976D2')) + '</button></div></div>' +
       bar + '<div id="mfList">' + mfListHtml() + '</div>' + (ST() ? '<div id="stm" class="stm"></div>' : '');
     meterFill();
   }
@@ -6972,47 +6990,6 @@ function camFillStats(rgba, w, h, q) {
     stRetry();
     showRecList();
   }
-  function recSearchInput() { V.recQ = ($('recSearch').value || '').trim(); showRecList(); recTextWarm(); }
-  function recFilterPick(f) { V.allF = f; showRecList(); }
-  function recApplyAll() { var s = cur(); if (!s || !s.files.length) { toast('صوّر إيصال الأول'); return; } if (s.files.length < 2) { toast('صورة واحدة — عدّلها من كارتها'); return; } bulkStart(V.allF || fNorm(S.filter.receipt)); }
-  function recTextWarm() {
-    var s = cur(); if (!s || !V.recQ) return;
-    V.recText = V.recText || {};
-    for (var i = 0; i < s.files.length; i++) {
-      var f = s.files[i].f;
-      if (V.recText[f] == null && !(V.recTextBusy && V.recTextBusy[f])) { recText(i, true); return; }
-    }
-  }
-  function recText(i, quiet) {
-    var s = cur(); if (!s || !s.files[i]) return;
-    var f = s.files[i].f;
-    V.recText = V.recText || {}; V.recTextBusy = V.recTextBusy || {};
-    if (V.recText[f] != null) { if (!quiet) recTextShow(i); return; }
-    if (!A || !A.ocrText) { if (!quiet) toast('استخراج النص محتاج آخر نسخة من التطبيق'); return; }
-    if (V.recTextBusy[f]) { if (!quiet) toast('بيقرا النص...'); return; }
-    V.recTextBusy[f] = 1;
-    if (!quiet) busy('بيقرا نص الصفحة ' + (i + 1) + '...');
-    try { A.ocrText(JSON.stringify({ sid: s.id, file: f, i: i, quiet: quiet ? 1 : 0 })); }
-    catch (e) { delete V.recTextBusy[f]; busy(); if (!quiet) toast('معرفتش أقرا النص'); }
-  }
-  window.onOcrText = function (r) {
-    busy();
-    V.recText = V.recText || {}; V.recTextBusy = V.recTextBusy || {};
-    if (r && r.file) { delete V.recTextBusy[r.file]; V.recText[r.file] = r.ok ? (r.text || '') : ''; }
-    if (V.screen === 'receipts') { showRecList(); recTextWarm(); }
-    if (r && !r.quiet) {
-      if (r.ok && r.text) recTextShow(r.i);
-      else toast('معرفتش أقرا نص من الصفحة دي');
-    }
-  };
-  function recTextShow(i) {
-    var s = cur(); if (!s || !s.files[i]) return;
-    var t = (V.recText && V.recText[s.files[i].f]) || '';
-    ask('<div class="dt">نص صفحة ' + (i + 1) + '</div><div style="white-space:pre-wrap;text-align:left;direction:ltr;max-height:50vh;overflow:auto;font-size:13px">' + esc(t) + '</div>', 'نسخ النص', 'قفل', function (y) {
-      if (y && A && A.copyText) { A.copyText(t); toast('اتنسخ النص'); }
-    });
-  }
-
   // أيقونات كارت الصفحة مرسومة بخطوط زي التصور، وباسم كل اختيار تحتها — نفس الصف في الكارت وفي المعاينة
   function recActHtml(i, sel) {
     function ic(d, extra) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + (extra || '') + '</svg>'; }
@@ -7021,8 +6998,8 @@ function camFillStats(rgba, w, h, q) {
         ic('<circle cx="12" cy="12" r="8.5"/>', sel ? '<path d="M8.5 12.5l2.5 2.5 4.5-5"/>' : '')) +
       bt('', 'ورقة البيانات', 'recTag(' + i + ')',
         ic('<path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-8.5 8.5a1.4 1.4 0 0 1-2 0l-6.5-6.5a1.4 1.4 0 0 1 0-1z"/>', '<circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"/>')) +
-      bt('', 'استخراج النص', 'recText(' + i + ')',
-        ic('<path d="M6 3.5h8L19 8v12.5H6z"/><path d="M14 3.5V8h5"/><path d="M9 12h6M9 15.5h6"/>')) +
+      bt('', 'إضافة داخل الصورة', 'edAddInside(\'rec\',' + i + ')',
+        ic('<rect x="3.5" y="5" width="13" height="15.5" rx="1.5"/><circle cx="8" cy="10" r="1.6"/><path d="M4 18l4.5-4 3 2.5L15 13"/><path d="M18.5 3.5v6M15.5 6.5h6"/>')) +
       bt('', 'تعديل', 'startEdit(' + i + ',false)',
         ic('<path d="M4 7h9M17.5 7H20M4 12h3M11.5 12H20M4 17h11M19.5 17H20"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="17" cy="17" r="2.2"/>')) +
       bt('', 'مشاركة', 'shareChoice(' + i + ')',
@@ -7037,13 +7014,9 @@ function camFillStats(rgba, w, h, q) {
     if (V.selRec == null || V.selRec >= s.files.length) V.selRec = -1;
     if (V.shareSid !== s.id) { V.shareSid = s.id; V.shareSel = {}; }
     if (!V.allF) V.allF = fNorm(S.filter.receipt);
-    var shIdx = shareIdxs(s), h = '', i, it, q = (V.recQ || '').toLowerCase(), shown = 0;
+    var shIdx = shareIdxs(s), h = '', i, it, shown = 0;
     for (i = 0; i < s.files.length; i++) {
       it = s.files[i];
-      if (q) {
-        var tx = ((V.recText && V.recText[it.f]) || '').toLowerCase();
-        if (tx.indexOf(q) < 0) continue;
-      }
       shown++;
       var sel = (V.selRec === i || (V.shareSel && V.shareSel[i]));
       h += '<div class="rcard' + (sel ? ' sel' : '') + '" data-i="' + i + '" onclick="recCardTap(' + i + ')">' +
@@ -7057,7 +7030,6 @@ function camFillStats(rgba, w, h, q) {
         '<div class="ract">' + recActHtml(i, sel) + '</div></div>';
     }
     if (!s.files.length) h = '<div class="recst">صوّر أول صفحة إيصالات</div>';
-    else if (q && !shown) h = '<div class="recst">مفيش صفحة فيها «' + esc(V.recQ) + '» — البحث بيقرا نص كل صفحة في الخلفية</div>';
     $('recList').innerHTML = h;
     $('recTitle').textContent = 'إيصالات الدفع (' + s.files.length + ' صفحة)';
     $('recInfo').textContent = '';
@@ -8918,6 +8890,7 @@ function camFillStats(rgba, w, h, q) {
       if (r && r.err === 'cancel') return;
       if (r && r.err === 'pdfold') toast('فتح الـPDF محتاج أندرويد 5 أو أحدث — الصور شغالة عادي');
       else if (r && r.err === 'pdfweb') toast('الـPDF ده مش صور جاهزة، الموقع معرفش يفتحه — جرّب من التطبيق');
+      else if (r && V.ofCtx === 'merge') { toast('الملف ده محمي أو تالف والدمج وقف' + (r.badName ? ': ' + r.badName : '') + ' — مفيش ناتج جزئي'); V.ofCtx = ''; mergeShow(); }
       else if (r) toast('معرفتش أفتح الملف ده — جرّب صورة أو PDF تاني');
       return;
     }
@@ -8939,6 +8912,15 @@ function camFillStats(rgba, w, h, q) {
     var g = V.ofQ && V.ofQ.length ? V.ofQ.shift() : null;
     if (!g) { V.ofCtx = ''; return; }
     var ctx = V.ofCtx || 'home', s = cur(), i;
+    if (ctx === 'merge') {
+      if (!g.pdf) { toast('الدمج لملفات PDF بس — الملف ده مش PDF'); }
+      else {
+        V.mergeList = V.mergeList || [];
+        V.mergeList.push({ name: (g.items[0] && g.items[0].srcName) || '', items: g.items });
+      }
+      if (V.ofQ && V.ofQ.length) { ofNext(); return; }
+      V.ofCtx = ''; mergeShow(); return;
+    }
     if (ctx === 'placeRec' || ctx === 'placeBatch') {
       var rest = g.items.slice(1);
       for (i = 0; i < rest.length; i++) ofAppend(ctx === 'placeRec' ? 'rec' : 'batch', rest[i]);
@@ -8999,6 +8981,40 @@ function camFillStats(rgba, w, h, q) {
       s.sent = false; ocrReset(s); save(); showBatch(); ocrStart(s);
     } else partAdd(s, o);
   }
+
+  // ---- دمج PDF زي A2R: ضيف واحد واحد، رتّب/شيل، ادمج، الناتج في «ملفاتي» ----
+  function mergeOpen() { V.mergeList = V.mergeList || []; mergeShow(); }
+  function mergeShow() {
+    var l = V.mergeList || [], h = '', i, g;
+    for (i = 0; i < l.length; i++) {
+      g = l[i];
+      h += '<div class="fc2"><div class="th2 pdf">' + ic('pdf', TC('#d32f2f')) + '</div>' +
+        '<div class="a">' + esc(g.name || ('ملف ' + (i + 1))) + '</div><div class="b">' + g.items.length + ' صفحة</div>' +
+        '<div class="mgmv"><button title="قدّمه" onclick="mergeMove(' + i + ',-1)">&#8593;</button><button title="أخّره" onclick="mergeMove(' + i + ',1)">&#8595;</button><button class="del" title="شيله" onclick="mergeDel(' + i + ')">&#10005;</button></div>' +
+        '<div style="clear:both"></div></div>';
+    }
+    if (!l.length) h = '<div class="recst">لسه مفيش ملفات — دوس «ضيف PDF»</div>';
+    $('mergeList').innerHTML = h;
+    $('mergeGo').disabled = l.length < 2;
+    show('merge');
+  }
+  function mergeAdd() { openFileTap('merge'); }
+  function mergeMove(i, d) {
+    var l = V.mergeList || [], j = i + d;
+    if (j < 0 || j >= l.length) return;
+    var t = l[i]; l[i] = l[j]; l[j] = t; mergeShow();
+  }
+  function mergeDel(i) { (V.mergeList || []).splice(i, 1); mergeShow(); }
+  function mergeDo() {
+    var l = V.mergeList || [];
+    if (l.length < 2) { toast('ضيف ملفين PDF على الأقل'); return; }
+    var s = mkSession('receipt'), i, j;
+    for (i = 0; i < l.length; i++) for (j = 0; j < l[i].items.length; j++) s.files.push(ofItem(l[i].items[j]));
+    if (!s.files.length) { toast('مفيش صفحات للدمج'); return; }
+    s.fresh = false; S.cur = s.id; V.selRec = -1; V.mergeList = [];
+    save(); showReceipts();
+    toast('اتدمجت الملفات في ملف واحد (' + s.files.length + ' صفحة) ✓ وهو في «ملفاتي» للفتح والمشاركة');
+  }
   // ---- إضافة إيصال جوه صورة محددة / مسح إيصال منها (شبكة ٣×٥) ----
   // tgt = {kind:'rec'|'batch', idx: رقم الصورة (-1 = صورة الباتش الواحدة)}
   function edTargetItem(s, tgt) {
@@ -9033,14 +9049,14 @@ function camFillStats(rgba, w, h, q) {
   function edPlaceStart(tgt, over) {
     var s = cur(), it = edTargetItem(s, tgt);
     if (!it || !over) { toast('الصورة مش موجودة'); return; }
-    V.ed = { mode: 'place', tgt: tgt, base: it, over: over, cx: 0.5, cy: 0.5, w: 0.3, expand: false, cell: null };
+    V.ed = { mode: 'place', tgt: tgt, base: it, over: over, cx: 0.5, cy: 0.5, w: 0.3, expand: false, cell: null, rot: 0, zoom: false, occ: null };
     edShow();
-    edFindEmpty(it, function (cell) {
+    edFindEmpty(it, function (cell, occ) {
       if (!V.ed || V.ed.mode !== 'place') return;
+      V.ed.occ = occ || null;
       if (cell) {
-        V.ed.cell = cell;
-        V.ed.cx = (cell[0] + 0.5) / 3; V.ed.cy = (cell[1] + 0.5) / 5; V.ed.w = 0.3;
-        toast('الإيصال نزل في مكان فاضي — اسحبه أو كبّره وصغّره وبعدين ✓');
+        edSnapCell(cell[0], cell[1], true);
+        toast('الصورة نزلت في خانة فاضية — دوس على أي خانة لنقلها ليها، أو اسحبها وكبّرها وصغّرها وبعدين ✓');
       } else {
         V.ed.expand = true;
         V.ed.cx = 0.5; V.ed.cy = 0.5; V.ed.w = 0.3;
@@ -9052,14 +9068,14 @@ function camFillStats(rgba, w, h, q) {
   // أول خانة فاضية في شبكة ٣×٥ (من اليمين، صف صف): خانة بيضا تقريباً
   function edFindEmpty(it, cb) {
     var im = new Image(), done = false;
-    function fin(c) { if (!done) { done = true; cb(c); } }
+    function fin(c, occ) { if (!done) { done = true; cb(c, occ); } }
     im.onload = function () {
       try {
         var w = 300, h = Math.max(10, Math.round(300 * im.naturalHeight / Math.max(1, im.naturalWidth)));
         var c = document.createElement('canvas'); c.width = w; c.height = h;
         var x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h);
-        var d = x.getImageData(0, 0, w, h).data, col, row, px, py, dark, n;
-        for (row = 0; row < 5; row++) for (col = 2; col >= 0; col--) {
+        var d = x.getImageData(0, 0, w, h).data, col, row, px, py, dark, n, occ = [], first = null;
+        for (row = 0; row < 5; row++) for (col = 0; col < 3; col++) {
           dark = 0; n = 0;
           for (py = Math.floor((row + 0.15) * h / 5); py < (row + 0.85) * h / 5; py += 3)
             for (px = Math.floor((col + 0.1) * w / 3); px < (col + 0.9) * w / 3; px += 3) {
@@ -9067,19 +9083,47 @@ function camFillStats(rgba, w, h, q) {
               if (d[o] < 190 || d[o + 1] < 190 || d[o + 2] < 190) dark++;
               n++;
             }
-          if (n && dark / n < 0.015) { fin([col, row]); return; }
+          occ[row * 3 + col] = !(n && dark / n < 0.015);
         }
-        fin(null);
+        for (row = 0; row < 5 && !first; row++) for (col = 2; col >= 0; col--) if (!occ[row * 3 + col]) { first = [col, row]; break; }
+        fin(first, occ);
       } catch (e) { fin(null); }
     };
     im.onerror = function () { fin(null); };
     im.src = RU('w/' + it.f);
     setTimeout(function () { fin(null); }, 4000);
   }
+
+  function edSnapCell(col, row, quiet) {
+    var e = V.ed; if (!e || e.mode !== 'place') return;
+    e.expand = false; e.cell = [col, row];
+    e.cx = (col + 0.5) / 3; e.cy = (row + 0.5) / 5;
+    var bw = e.base.w || 1000, bh = e.base.h || 1400;
+    var ow = e.over.w || 1000, oh = e.over.h || 1400;
+    if (e.rot % 2) { var t = ow; ow = oh; oh = t; }
+    var fit = Math.min(bw / 3, (bh / 5) * ow / Math.max(1, oh));
+    e.w = Math.max(0.08, Math.min(1, fit / bw));
+    var sl = $('edSize'); if (sl) sl.value = Math.round(e.w * 100);
+    if (!quiet && e.occ && e.occ[row * 3 + col]) toast('خد بالك: الخانة دي فيها إيصال والصورة هتغطيه');
+    edLayout();
+  }
+  function edRot() { var e = V.ed; if (!e) return; e.rot = ((e.rot || 0) + 1) % 4; if (e.cell) edSnapCell(e.cell[0], e.cell[1], true); edLayout(); }
+  function edResetPlace() {
+    var e = V.ed; if (!e) return; e.rot = 0;
+    if (e.occ) { for (var row = 0; row < 5; row++) for (var col = 2; col >= 0; col--) if (!e.occ[row * 3 + col]) { edSnapCell(col, row, true); toast('رجعت لأول خانة فاضية'); return; } }
+    e.expand = true; e.cx = 0.5; e.cy = 0.5; e.w = 0.3; edLayout();
+  }
+  function edZoom() {
+    var e = V.ed; if (!e) return; e.zoom = !e.zoom;
+    $('edstage').style.overflow = e.zoom ? 'auto' : '';
+    $('edZoomB').textContent = e.zoom ? 'تصغير الصفحة' : 'تكبير الصفحة';
+    edLayout();
+  }
   function edShow() {
     var e = V.ed; if (!e) return;
     $('edTitle').textContent = e.mode === 'erase' ? 'مسح إيصال من الصورة — دوس على الخانة' : 'مكان الإيصال — اسحبه وحجّمه';
     $('edSizeRow').style.display = e.mode === 'place' ? '' : 'none';
+    $('edTools').style.display = e.mode === 'place' ? '' : 'none';
     $('edOk').textContent = e.mode === 'erase' ? 'امسح الخانة المحددة' : '✓ حطّه هنا';
     show('edplace');
     layoutStage('edstage', 'edfoot');
@@ -9095,8 +9139,8 @@ function camFillStats(rgba, w, h, q) {
     var bw = e.base.w || 1000, bh = e.base.h || 1400;
     var totW = e.expand ? bw * 4 / 3 : bw;
     var sw = st.offsetWidth, sh = st.offsetHeight, m = 10;
-    var k = Math.min((sw - 2 * m) / totW, (sh - 2 * m) / bh);
-    return { bw: bw, bh: bh, totW: totW, k: k, ox: (sw - totW * k) / 2, oy: (sh - bh * k) / 2 };
+    var k = Math.min((sw - 2 * m) / totW, (sh - 2 * m) / bh) * (e.zoom ? 1.9 : 1);
+    return { bw: bw, bh: bh, totW: totW, k: k, ox: e.zoom ? m : (sw - totW * k) / 2, oy: e.zoom ? m : (sh - bh * k) / 2 };
   }
   function edLayout() {
     var e = V.ed; if (!e || V.screen !== 'edplace') return;
@@ -9108,8 +9152,9 @@ function camFillStats(rgba, w, h, q) {
     // شبكة ٣×٥ فوق الصورة (وعمود زيادة على الشمال لو الصفحة هتكبر)
     var h = '', col, row, cols = e.expand ? 4 : 3;
     for (row = 0; row < 5; row++) for (col = 0; col < cols; col++) {
-      var sel = e.mode === 'erase' && e.cell && e.cell[0] === col && e.cell[1] === row;
-      h += '<div class="edcell' + (sel ? ' sel' : '') + '" style="left:' + Math.round(g.ox + col * g.bw / 3 * g.k) + 'px;top:' + Math.round(g.oy + row * g.bh / 5 * g.k) +
+      var sel = e.cell && e.cell[0] === col && e.cell[1] === row;
+      var occCls = e.mode === 'place' && e.occ && col < 3 ? (e.occ[row * 3 + col] ? ' occ' : ' free') : '';
+      h += '<div class="edcell' + occCls + (sel ? ' sel' : '') + '" style="left:' + Math.round(g.ox + col * g.bw / 3 * g.k) + 'px;top:' + Math.round(g.oy + row * g.bh / 5 * g.k) +
         'px;width:' + Math.round(g.bw / 3 * g.k) + 'px;height:' + Math.round(g.bh / 5 * g.k) + 'px"></div>';
     }
     gr.innerHTML = h;
@@ -9119,6 +9164,7 @@ function camFillStats(rgba, w, h, q) {
       var cyPx = g.oy + e.cy * g.bh * g.k;
       oi.style.width = Math.round(ow * g.k) + 'px'; oi.style.height = Math.round(oh * g.k) + 'px';
       oi.style.left = Math.round(cxPx - ow * g.k / 2) + 'px'; oi.style.top = Math.round(cyPx - oh * g.k / 2) + 'px';
+      oi.style.transform = 'rotate(' + ((e.rot || 0) * 90) + 'deg)';
     }
   }
   function edSizeInput() {
@@ -9140,8 +9186,12 @@ function camFillStats(rgba, w, h, q) {
     var e = V.ed; if (!e) return;
     if (!A || !A.composeEdit) { toast('التعديل ده محتاج آخر نسخة من التطبيق'); return; }
     if (e.mode === 'erase' && !e.cell) { toast('دوس على خانة الإيصال اللي عايز تمسحه الأول'); return; }
-    busy(e.mode === 'erase' ? 'بيمسح الخانة...' : 'بيحط الإيصال في الصورة...');
-    var a = { mode: e.mode, base: e.base.f, over: e.over ? e.over.f : '', cx: e.cx, cy: e.cy, w: e.w, expand: !!e.expand, col: e.cell ? e.cell[0] : -1, row: e.cell ? e.cell[1] : -1 };
+    if (e.mode === 'place' && !e.expand && e.cell && e.occ && e.occ[e.cell[1] * 3 + e.cell[0]] && !e.warnOk) {
+      ask('الخانة دي فيها إيصال والصورة هتغطيه. تكمل؟', 'كمّل', 'لا', function (y) { if (y) { e.warnOk = 1; edOk(); } });
+      return;
+    }
+    busy(e.mode === 'erase' ? 'بيمسح الخانة...' : 'بيحط الصورة جوه الصفحة...');
+    var a = { mode: e.mode, base: e.base.f, over: e.over ? e.over.f : '', cx: e.cx, cy: e.cy, w: e.w, expand: !!e.expand, rot: e.rot || 0, col: e.cell ? e.cell[0] : -1, row: e.cell ? e.cell[1] : -1 };
     try { A.composeEdit(JSON.stringify(a)); } catch (x) { busy(); toast('معرفتش أعدّل الصورة — جرّب تاني'); }
   }
   window.onEdited = function (r) {
@@ -9198,7 +9248,8 @@ function camFillStats(rgba, w, h, q) {
     function pt(ev, i) { var t = ev.touches && ev.touches[i || 0] ? ev.touches[i || 0] : ev; return [t.clientX, t.clientY]; }
     function down(ev) {
       var e = V.ed; if (!e || V.screen !== 'edplace') return;
-      var st = $('edstage').getBoundingClientRect(), g = edGeom(), p = pt(ev);
+      var stEl = $('edstage'), st = stEl.getBoundingClientRect(), g = edGeom(), p = pt(ev);
+      p = [p[0] + (stEl.scrollLeft || 0), p[1] + (stEl.scrollTop || 0)];
       if (e.mode === 'erase') {
         var col = Math.floor((p[0] - st.left - g.ox) / (g.bw / 3 * g.k));
         var row = Math.floor((p[1] - st.top - g.oy) / (g.bh / 5 * g.k));
@@ -9210,6 +9261,15 @@ function camFillStats(rgba, w, h, q) {
         pinch = { d: Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])), w: e.w };
         drag = null;
         return;
+      }
+      var baseX2 = g.ox + (e.expand ? g.bw / 3 * g.k : 0);
+      var cxPx2 = e.expand ? g.ox + (g.bw / 6) * g.k : baseX2 + e.cx * g.bw * g.k;
+      var ow2 = e.w * g.bw * g.k, oh2 = ow2 * (e.over.h || 1400) / Math.max(1, e.over.w || 1000);
+      var inOver = Math.abs(p[0] - st.left - cxPx2) <= ow2 / 2 && Math.abs(p[1] - st.top - (g.oy + e.cy * g.bh * g.k)) <= oh2 / 2;
+      if (!inOver) {
+        var col2 = Math.floor((p[0] - st.left - baseX2) / (g.bw / 3 * g.k));
+        var row2 = Math.floor((p[1] - st.top - g.oy) / (g.bh / 5 * g.k));
+        if (col2 >= 0 && col2 < 3 && row2 >= 0 && row2 < 5) { e.warnOk = 0; edSnapCell(col2, row2, false); return; }
       }
       drag = { x: p[0], y: p[1], cx: e.cx, cy: e.cy };
       if (ev.preventDefault) ev.preventDefault();
@@ -9225,7 +9285,9 @@ function camFillStats(rgba, w, h, q) {
         return;
       }
       if (!drag) return;
-      var p = pt(ev);
+      var p = pt(ev), stEl2 = $('edstage');
+      p = [p[0] + (stEl2.scrollLeft || 0), p[1] + (stEl2.scrollTop || 0)];
+      e.cell = null; e.warnOk = 0;
       if (!e.expand) e.cx = Math.max(0, Math.min(1, drag.cx + (p[0] - drag.x) / (g.bw * g.k)));
       e.cy = Math.max(0, Math.min(1, drag.cy + (p[1] - drag.y) / (g.bh * g.k)));
       edLayout();
@@ -9405,7 +9467,7 @@ function camFillStats(rgba, w, h, q) {
     archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
     wAdjOpen: wAdjOpen, wpOk: wpOk, wpTab: wpTab, wpTgt: wpTgt, wpPick: wpPick, wpRot: wpRot, wpAng0: wpAng0, wpCropBack: wpCropBack,
     wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpTrim: wpTrim, appUpdCheck: appUpdCheck,
-    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, recSearchInput: recSearchInput, recFilterPick: recFilterPick, recApplyAll: recApplyAll, recText: recText, recTag: recTag, recCardTap: recCardTap, recActGuard: recActGuard, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase, histUndo: histUndo, histRedo: histRedo, histArm: histArm, flowUndo: flowUndo, flowRedo: flowRedo, wpHistUndo: wpHistUndo, wpHistRedo: wpHistRedo, inkBatch: inkBatch, inkRec: inkRec, inkPv: inkPv, inkCancel: inkCancel, inkApply: inkApply, inkUndoStroke: inkUndoStroke, inkClear: inkClear, inkCol: inkCol, inkWid: inkWid };
+    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, recFilterPick: recFilterPick, recApplyAll: recApplyAll, startEdit: startEdit, mergeOpen: mergeOpen, mergeAdd: mergeAdd, mergeMove: mergeMove, mergeDel: mergeDel, mergeDo: mergeDo, edRot: edRot, edResetPlace: edResetPlace, edZoom: edZoom, recTag: recTag, recCardTap: recCardTap, recActGuard: recActGuard, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase, histUndo: histUndo, histRedo: histRedo, histArm: histArm, flowUndo: flowUndo, flowRedo: flowRedo, wpHistUndo: wpHistUndo, wpHistRedo: wpHistRedo, inkBatch: inkBatch, inkRec: inkRec, inkPv: inkPv, inkCancel: inkCancel, inkApply: inkApply, inkUndoStroke: inkUndoStroke, inkClear: inkClear, inkCol: inkCol, inkWid: inkWid };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;
   for (k in G) if (G.hasOwnProperty(k)) window[k] = G[k];

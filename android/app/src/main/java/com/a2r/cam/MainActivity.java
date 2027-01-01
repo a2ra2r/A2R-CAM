@@ -2009,7 +2009,16 @@ public class MainActivity extends Activity {
                             float cx = expand ? colW / 2f : (float) a.optDouble("cx", 0.5) * bw;
                             float cy = (float) a.optDouble("cy", 0.5) * bh;
                             android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
-                            c.drawBitmap(over, null, new android.graphics.RectF(cx - ow / 2f, cy - oh / 2f, cx + ow / 2f, cy + oh / 2f), p);
+                            int rotQ = ((a.optInt("rot", 0) % 4) + 4) % 4;
+                            if (rotQ == 0) {
+                                c.drawBitmap(over, null, new android.graphics.RectF(cx - ow / 2f, cy - oh / 2f, cx + ow / 2f, cy + oh / 2f), p);
+                            } else {
+                                c.save();
+                                c.translate(cx, cy);
+                                c.rotate(rotQ * 90f);
+                                c.drawBitmap(over, null, new android.graphics.RectF(-ow / 2f, -oh / 2f, ow / 2f, oh / 2f), p);
+                                c.restore();
+                            }
                         }
                         JSONObject it = saveBitmapItem(out, "", false);
                         o.put("ok", true);
@@ -2177,23 +2186,7 @@ public class MainActivity extends Activity {
                         }
                         src.recycle(); src = null;
                         out = Img.rot90(out, rot);
-                        Bitmap region = null;
-                        int rgX = 0, rgY = 0;
-                        JSONObject rg = a.optJSONObject("rg");
-                        if (rg != null && rg.optDouble("w", 0) > 0 && rg.optDouble("h", 0) > 0) {
-                            rgX = Math.max(0, Math.min(out.getWidth() - 1, Math.round((float) rg.optDouble("x", 0) * out.getWidth())));
-                            rgY = Math.max(0, Math.min(out.getHeight() - 1, Math.round((float) rg.optDouble("y", 0) * out.getHeight())));
-                            int rgW = Math.max(1, Math.min(out.getWidth() - rgX, Math.round((float) rg.optDouble("w", 0) * out.getWidth())));
-                            int rgH = Math.max(1, Math.min(out.getHeight() - rgY, Math.round((float) rg.optDouble("h", 0) * out.getHeight())));
-                            region = Bitmap.createBitmap(out, rgX, rgY, rgW, rgH).copy(Bitmap.Config.ARGB_8888, true);
-                        }
                         String used = Img.enhance(out, filter, a.optDouble("c", 0), a.optDouble("b", 0), a.optDouble("s", 0));
-                        if (region != null) {
-                            Img.enhance(region, rg.optString("f", filter), a.optDouble("c", 0), a.optDouble("b", 0), a.optDouble("s", 0));
-                            android.graphics.Canvas rc = new android.graphics.Canvas(out);
-                            rc.drawBitmap(region, rgX, rgY, null);
-                            region.recycle();
-                        }
                         o.put("used", used);
                         if (a.optBoolean("trim", false) && Flt.isClean(used)) out = Img.trim(out);
                         File f;
