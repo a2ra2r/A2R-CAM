@@ -453,7 +453,7 @@ input{-webkit-user-select:text;user-select:text}
     <div class="lgc"><img alt="A2R" id="lgImg"></div>
     <div class="lf" id="lfN"><label>الاسم</label><img id="icN" alt=""><input id="inName" type="text" autocomplete="off"></div>
     <div class="lf" id="lfU"><label>الوحدة</label><img id="icU" alt=""><input id="inUnit" type="text" autocomplete="off"></div>
-    <div class="lf" id="lfB"><label>المبنى (اختياري)</label><input id="inBuilding" type="text" autocomplete="off" placeholder="سيبه فاضي لو مفيش"></div>
+    <div class="lf" id="lfB"><label>المبنى (اختياري)</label><input id="inBuilding" type="text" autocomplete="off"></div>
     <button class="lgo off" id="lgGo" onclick="saveSetup()">ابدأ</button>
     <div class="lgv">__VER__</div>
   </div></div>
@@ -482,7 +482,7 @@ input{-webkit-user-select:text;user-select:text}
       <div class="t2" style="font-size:14px;margin-top:12px">جودة الكاميرا — إيصالات الدفع</div><div id="stQR"></div>
       <div class="t2" style="font-size:14px;margin-top:12px">جودة الكاميرا — Scanner</div><div id="stQS"></div>
       <div class="t2" style="font-size:14px;margin-top:12px">الفلتر المفضل</div><div id="stFav"></div>
-      <div class="note">«سريع» بيخفف الصور الجاية، و«جودة» بيخليها عالية، و«متوازن» بيستخدم جودة كل قسم. مفيش معالجة في الخلفية.</div></div>
+      <div class="note">«سريع» يخفّف الصور التالية، و«جودة» يبقيها عالية، و«متوازن» يستخدم جودة كل قسم. لا توجد معالجة في الخلفية.</div></div>
     <div class="card"><div class="t2">سجل الأخطاء</div><div class="note" id="stErr" style="margin-top:0"></div>
       <div class="trow" style="margin:0 -6px"><div><button class="btn out sm" onclick="errSend()">إرسال سجل الأخطاء</button></div><div><button class="btn red sm" onclick="errClear()">مسح</button></div></div></div>
     <div class="card"><div class="t2">سجل الإرسال</div><div class="note" id="stLog" style="margin-top:0"></div>
@@ -625,7 +625,12 @@ input{-webkit-user-select:text;user-select:text}
 
 <div id="arch" class="scr">
   <div class="bar"><button class="br" onclick="goHome()">&#8594;</button><span id="archT">الأرشيف</span><button class="bl" id="archClr" onclick="archClear()">امسح الكل</button></div>
-  <div class="body"><div class="wrap" id="archList"></div></div>
+  <div class="body"><div class="wrap"><div class="mfs"><div class="q"><input id="archq" type="text" placeholder="ابحث في الأرشيف بالوحدة أو التاريخ..." oninput="archSearch(this.value)"></div></div><div id="archF"></div><div id="archList"></div></div></div>
+</div>
+
+<div id="trash" class="scr">
+  <div class="bar"><button class="br" onclick="goHome()">&#8594;</button><span id="trashT">سلة المحذوفات</span></div>
+  <div class="body"><div class="wrap" id="trashList"></div></div>
 </div>
 
 <div id="aview" class="scr">
@@ -658,10 +663,14 @@ input{-webkit-user-select:text;user-select:text}
 
 
 <div id="merge" class="scr">
-  <div class="bar"><button class="br" onclick="goHome()">&#8594;</button><span>دمج PDF</span></div>
+  <div class="bar"><button class="br" onclick="goHome()">&#8594;</button><span>دمج وتقسيم PDF</span></div>
   <div class="body"><div class="wrap" style="padding:14px">
     <div class="note">ضيف ملفات PDF واحد واحد، رتّبها بالأسهم أو شيل منها، وبعدين ادمج. الناتج هيظهر في «ملفاتي» للفتح والمشاركة، والأصول زي ما هي.</div>
     <div id="mergeList"></div>
+    <div class="card"><div class="t2">تقسيم / استخراج صفحات</div>
+      <div class="note">أضف ملف PDF واحداً، ثم قسّمه أو استخرج صفحات منه. الأصل يبقى كما هو.</div>
+      <input id="splitRange" type="text" placeholder="مثال: 1-3,5" style="width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--surf);color:var(--ink);font-size:16px;box-sizing:border-box">
+      <div class="trow" style="margin:8px -6px 0"><div><button class="btn out sm" onclick="splitDo('extract')">استخراج الصفحات</button></div><div><button class="btn out sm" onclick="splitDo('each')">كل صفحة ملفاً</button></div></div></div>
   </div></div>
   <div class="foot">
     <div class="trow"><div><button class="btn out" onclick="mergeAdd()">ضيف PDF</button></div><div><button class="btn grn" id="mergeGo" onclick="mergeDo()">ادمج</button></div></div>
@@ -2286,7 +2295,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.20'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.21'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3391,7 +3400,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '3de4d4989817'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = '0c42b9c3256c'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -4820,6 +4829,7 @@ function camFillStats(rgba, w, h, q) {
     if (mig && saveLog(true) && !bad) lsSet(KEY, stateJson());
     if (!S.tagDef) S.tagDef = 'bottom'; // مكان ورقة البيانات الافتراضي على الباتش
     if (!S.archive) S.archive = [];
+    if (!S.trash) S.trash = [];
     if (!S.adv) S.adv = {};
     if (!S.adv.perf) S.adv.perf = 'balanced';
     if (!S.adv.qBatch) S.adv.qBatch = 'high';
@@ -4963,6 +4973,7 @@ function camFillStats(rgba, w, h, q) {
     try {
       if (JSON.stringify(S.sessions).indexOf('"' + f + '"') >= 0) return;
       if (JSON.stringify(S.archive || []).indexOf('"' + f + '"') >= 0) return;
+      if (JSON.stringify(S.trash || []).indexOf('"' + f + '"') >= 0) return;
     } catch (e) { /* ignore */ }
     A.del(f);
   }
@@ -5124,7 +5135,7 @@ function camFillStats(rgba, w, h, q) {
     if (b && e) b.textContent = 'سمك القلم: ' + (e.wid < 0.005 ? 'رفيع' : (e.wid > 0.008 ? 'سميك' : 'وسط'));
   }
   function inkCol(c) { if (V.ink) { V.ink.col = c; V.ink.erase = false; inkUi(); } }
-  function inkErase() { var e = V.ink; if (!e) return; e.erase = !e.erase; $('inkEraseB').textContent = e.erase ? 'دوس على الخط اللي يتمسح' : 'مسح خط'; toast(e.erase ? 'دوس على الخط اللي عايز تمسحه' : 'رجع القلم'); }
+  function inkErase() { var e = V.ink; if (!e) return; e.erase = !e.erase; $('inkEraseB').textContent = e.erase ? 'اضغط على الخط لحذفه' : 'مسح خط'; toast(e.erase ? 'اضغط على الخط الذي تريد حذفه' : 'عاد القلم'); }
   function inkWid() {
     var e = V.ink; if (!e) return;
     e.wid = e.wid < 0.005 ? 0.006 : (e.wid > 0.008 ? 0.0035 : 0.011);
@@ -5171,7 +5182,7 @@ function camFillStats(rgba, w, h, q) {
           d2 = Math.pow(e.strokes[i2].pts[j2][0] - p[0], 2) + Math.pow(e.strokes[i2].pts[j2][1] - p[1], 2);
           if (d2 < bd2) { bd2 = d2; bi = i2; }
         }
-        if (bi >= 0 && bd2 < 0.0025) { e.strokes.splice(bi, 1); inkDraw(); inkUi(); toast('الخط اتمسح'); }
+        if (bi >= 0 && bd2 < 0.0025) { e.strokes.splice(bi, 1); inkDraw(); inkUi(); toast('حُذف الخط'); }
         if (ev.preventDefault) ev.preventDefault();
         return;
       }
@@ -5417,6 +5428,11 @@ function camFillStats(rgba, w, h, q) {
     return s.kind === 'batch' ? ('الباتش - ' + unitFile(s.unit) + ' ' + s.dm + (f.t ? ' - ' + f.t : '')) : ('إيصالات الدفع (' + (s.files ? s.files.length : 0) + ' صورة)');
   }
   function mfMatch(s) {
+    var mf = V.mfF || 'all';
+    if (mf === 'batch' && s.kind !== 'batch') return false;
+    if (mf === 'receipt' && s.kind !== 'receipt') return false;
+    if (mf === 'sent' && !s.sent) return false;
+    if (mf === 'unsent' && s.sent) return false;
     var q = mfNorm(V.mfq || ''), d = V.mfd || '';
     if (d) {
       var p = d.split('-'), dk = (+p[0]) + '-' + (+p[1]) + '-' + (+p[2]);
@@ -5425,7 +5441,9 @@ function camFillStats(rgba, w, h, q) {
     }
     if (!q) return true;
     var dt = new Date(s.created);
+    var flds = s.fields || {};
     var hay = mfNorm(mfTitle(s) + ' ' + (s.name || '') + ' ' + (s.unit || '') + ' ' + (s.building || '') + ' ' + (s.date || '') + ' ' + (s.dm || '') + ' ' +
+      (flds.c || '') + ' ' + (flds.p || '') + ' ' + (flds.l || '') + ' ' + (flds.t || '') + ' ' + (s.ocr || '') + ' ' +
       dt.getDate() + '/' + (dt.getMonth() + 1) + '/' + dt.getFullYear() + ' ' + dt.getDate() + '.' + (dt.getMonth() + 1));
     var ws = q.split(' '), i;
     for (i = 0; i < ws.length; i++) if (ws[i] && hay.indexOf(ws[i]) < 0) return false;
@@ -5433,7 +5451,8 @@ function camFillStats(rgba, w, h, q) {
   }
   function mfSearch(v) { V.mfq = v; mfListFill(); }
   function mfDate(v) { V.mfd = v || ''; mfListFill(); }
-  function mfClear() { V.mfq = ''; V.mfd = ''; renderFiles(); }
+  function mfClear() { V.mfq = ''; V.mfd = ''; V.mfF = 'all'; renderFiles(); }
+  function mfFilter(v) { V.mfF = v; renderFiles(); }
   window.mfSearch = mfSearch; window.mfDate = mfDate; window.mfClear = mfClear;
   function mfListHtml() {
     var l = S.sessions.slice().sort(function (a, b) { return b.created - a.created; });
@@ -5460,14 +5479,18 @@ function camFillStats(rgba, w, h, q) {
     var na = S.archive.length;
     if (na && !filtering) h += '<div class="fc2 arc" onclick="openArch()"><div class="th2 pdf">' + ic('arch', TC('#1976D2')) + '</div>' +
       '<div class="a">الأرشيف (' + na + ')</div><div class="b">الصور اللي اتشالت أو اتبدّلت — بتتمسح بإيدك بس</div><div style="clear:both"></div></div>';
+    var nt = (S.trash || []).length;
+    if (nt && !filtering) h += '<div class="fc2 arc" onclick="openTrash()"><div class="th2 pdf">' + ic('del', TC('#d32f2f')) + '</div>' +
+      '<div class="a">سلة المحذوفات (' + nt + ')</div><div class="b">تُحذف نهائياً بعد ٧ أيام — اضغط للاسترجاع</div><div style="clear:both"></div></div>';
     return h;
   }
   function mfListFill() { var e = $('mfList'); if (e) e.innerHTML = mfListHtml(); }
   function renderFiles() {
     var filtering = !!(mfNorm(V.mfq || '') || V.mfd);
-    var bar = S.sessions.length ? '<div class="mfs"><div class="q"><input id="mfq" type="text" placeholder="ابحث بالاسم أو الوحدة أو التاريخ..." value="' + esc(V.mfq || '') + '" oninput="mfSearch(this.value)"></div>' +
+    var bar = S.sessions.length ? '<div class="mfs"><div class="q"><input id="mfq" type="text" placeholder="ابحث بالاسم أو الوحدة أو التاريخ أو المبلغ أو آخر ٤ أرقام..." value="' + esc(V.mfq || '') + '" oninput="mfSearch(this.value)"></div>' +
       '<div class="d"><button class="calb" title="ابحث بتاريخ يوم"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>' + (V.mfd ? '<span class="cald">' + esc(V.mfd.slice(8) + '/' + V.mfd.slice(5, 7)) + '</span>' : '') + '<input id="mfd" type="date" title="ابحث بتاريخ يوم" value="' + esc(V.mfd || '') + '" onchange="mfDate(this.value)"></div>' +
-      (filtering ? '<div class="x"><button title="امسح البحث" onclick="mfClear()">&#10005;</button></div>' : '') + '</div>' : '';
+      (filtering ? '<div class="x"><button title="امسح البحث" onclick="mfClear()">&#10005;</button></div>' : '') + '</div>' +
+      optRow([['all', 'الكل'], ['batch', 'الباتش'], ['receipt', 'إيصالات الدفع'], ['sent', 'أُرسل'], ['unsent', 'لم يُرسل']], V.mfF || 'all', 'mfFilter') : '';
     $('files').innerHTML = '<div class="mfrow"><div class="mf">ملفاتي</div><div class="foldb"><button title="دمج PDF" onclick="mergeOpen()">' + ic('pdf', TC('#d32f2f')) + '</button><button title="افتح ملف من الجهاز" onclick="openFileTap(\'home\')">' + ic('folder', TC('#1976D2')) + '</button></div></div>' +
       bar + '<div id="mfList">' + mfListHtml() + '</div>' + (ST() ? '<div id="stm" class="stm"></div>' : '');
     meterFill();
@@ -5475,12 +5498,15 @@ function camFillStats(rgba, w, h, q) {
   function delSession(ev, id) {
     if (ev && ev.stopPropagation) ev.stopPropagation();
     var s = sess(id); if (!s) return;
-    ask('تمسح الشغل ده؟<br><small>' + (s.kind === 'batch' ? 'الباتش' : 'إيصالات الدفع') + ' — ' + esc(s.date) + ' ' + hm(s.created) + '</small>', 'امسح', 'لا', function (y) {
+    ask('نقل هذا العمل إلى سلة المحذوفات؟<br><small>' + (s.kind === 'batch' ? 'الباتش' : 'إيصالات الدفع') + ' — ' + esc(s.date) + ' ' + hm(s.created) + '<br>يمكن استرجاعه خلال ٧ أيام</small>', 'انقل للسلة', 'إلغاء', function (y) {
       if (!y) return;
       delete histMap()[id];
       S.sessions = S.sessions.filter(function (x) { return x.id !== id; });
-      killSessionFiles(s);
+      S.trash = S.trash || [];
+      S.trash.unshift({ at: now(), sess: s });
+      if (S.trash.length > 50) { var old = S.trash.splice(50); for (var i = 0; i < old.length; i++) killSessionFiles(old[i].sess); }
       save(); renderFiles();
+      toast('نُقل إلى سلة المحذوفات');
     });
   }
   function killSessionFiles(s) {
@@ -5515,7 +5541,7 @@ function camFillStats(rgba, w, h, q) {
     if (!n) { toast('اكتب الاسم'); return; }
     if (!u || !unitFile(u)) { toast('اكتب الوحدة'); return; }
     var old = S.profile;
-    S.profile = { name: n, unit: u };
+    S.profile = { name: n, unit: u, building: bd };
     var c = (old && (old.name !== n || old.unit !== u || (old.building || '') !== bd)) ? syncToday() : 0;
     save();
     if (c) toast('شغل النهارده اللي لسه متبعتش (' + c + ') اتحدّث بالبيانات الجديدة');
@@ -6806,7 +6832,7 @@ function camFillStats(rgba, w, h, q) {
       $('psheetP').innerHTML = '<div class="hd"></div><div class="tt">قبل / بعد — إيصال رقم ' + (i + 1) + '</div>' +
         '<div style="display:flex;gap:8px;padding:0 14px 14px"><div style="flex:1;text-align:center">قبل<img src="' + RU('w/' + s.files[i].f) + '" style="width:100%;border-radius:10px"></div>' +
         '<div style="flex:1;text-align:center">بعد<img src="' + cur2 + '" style="width:100%;border-radius:10px"></div></div>' +
-        '<div class="o" onclick="pgClose()">اقفل</div>';
+        '<div class="o" onclick="pgClose()">إغلاق</div>';
       $('psheet').style.display = 'block';
       return;
     }
@@ -8041,6 +8067,47 @@ function camFillStats(rgba, w, h, q) {
     zSetup('wpStage', ['wpMain', 'wpTag'], { busy: function () { return !!(V.wp && V.wp.tab === 1); } });
   }
   // ---------------- v7: الأرشيف (الصور اللي اتشالت أو اتبدّلت — بتتمسح بالإيد بس) ----------------
+  function trashPurge() {
+    var cut = now() - 7 * 24 * 3600 * 1000, keep = [], i;
+    for (i = 0; i < (S.trash || []).length; i++) {
+      if (S.trash[i].at < cut) killSessionFiles(S.trash[i].sess); else keep.push(S.trash[i]);
+    }
+    if (keep.length !== (S.trash || []).length) { S.trash = keep; save(); }
+  }
+  function openTrash() {
+    trashPurge();
+    S.screen = 'trash'; S.cur = null; save();
+    var l = S.trash || [], h = '', i, o, days;
+    $('trashT').textContent = 'سلة المحذوفات (' + l.length + ')';
+    for (i = 0; i < l.length; i++) {
+      o = l[i]; days = Math.max(0, 7 - Math.floor((now() - o.at) / 86400000));
+      h += '<div class="fc2"><div class="th2 pdf">' + ic(o.sess.kind === 'batch' ? 'receipt' : 'pdf', TC('#d32f2f')) + '</div>' +
+        '<div class="a">' + esc(mfTitle(o.sess)) + '</div><div class="b">حُذف ' + when(o.at) + ' — يتبقى ' + days + ' يوم</div>' +
+        '<div class="ab2"><button class="btn out sm" onclick="trashRestore(' + o.at + ')">استرجاع</button>' +
+        '<button class="btn red sm" onclick="trashDel(' + o.at + ')">حذف نهائي</button></div><div style="clear:both"></div></div>';
+    }
+    $('trashList').innerHTML = h || '<div class="note" style="text-align:center;margin-top:30px">السلة فارغة.</div>';
+    show('trash');
+  }
+  function trashRestore(at) {
+    var i; for (i = 0; i < S.trash.length; i++) if (S.trash[i].at === at) break;
+    if (i >= S.trash.length) return;
+    var s = S.trash[i].sess;
+    S.trash.splice(i, 1);
+    S.sessions.push(s);
+    save(); toast('تم الاسترجاع'); goHome();
+  }
+  function trashDel(at) {
+    ask('حذف نهائي؟<br><small>لن يمكن الاسترجاع بعد الحذف.</small>', 'حذف نهائي', 'إلغاء', function (y) {
+      if (!y) return;
+      var i; for (i = 0; i < S.trash.length; i++) if (S.trash[i].at === at) break;
+      if (i >= S.trash.length) return;
+      var s = S.trash[i].sess;
+      S.trash.splice(i, 1); save();
+      killSessionFiles(s);
+      openTrash();
+    });
+  }
   function archAdd(s, it, kind, why) {
     if (!it || !it.f) return;
     var o = { f: it.f, t: it.t, w: it.w, h: it.h, kind: kind, why: why, at: now(), sid: s ? s.id : '', unit: s ? s.unit : '', dm: s ? s.dm : '', date: s ? s.date : '' };
@@ -8050,10 +8117,20 @@ function camFillStats(rgba, w, h, q) {
   function archKind(o) { return o.kind === 'r' ? 'إيصال محفوظ' : (o.kind === 'batch' ? 'باتش محفوظ' : 'صورة سيستم محفوظة'); }
   function archList() { return S.archive.slice().sort(function (a, b) { return b.at - a.at; }); }
   function archIdx(at) { var i; for (i = 0; i < S.archive.length; i++) if (S.archive[i].at === at) return i; return -1; }
-  function openArch() {
+  function archSearch(v) { V.archq = v; openArch(true); }
+  function archFilter(v) { V.archF = v; openArch(true); }
+  function openArch(keep) {
     S.screen = 'arch'; S.cur = null; save();
-    var l = archList(), h = '', i, o;
-    $('archT').textContent = 'الأرشيف (' + l.length + ')';
+    var all = archList(), l = [], h = '', i, o, q = mfNorm(V.archq || ''), af = V.archF || 'all';
+    for (i = 0; i < all.length; i++) {
+      o = all[i];
+      if (af !== 'all' && o.kind !== af) continue;
+      if (q && mfNorm((o.unit || '') + ' ' + (o.dm || '') + ' ' + (o.date || '') + ' ' + archKind(o)).indexOf(q) < 0) continue;
+      l.push(o);
+    }
+    if (l.length > 100) l.length = 100;
+    $('archF').innerHTML = optRow([['all', 'الكل'], ['r', 'إيصالات'], ['batch', 'الباتش'], ['sys', 'السيستم']], af, 'archFilter');
+    $('archT').textContent = 'الأرشيف (' + all.length + ')';
     $('archClr').style.display = l.length ? '' : 'none';
     for (i = 0; i < l.length; i++) {
       o = l[i];
@@ -8485,7 +8562,7 @@ function camFillStats(rgba, w, h, q) {
         (e.f ? '<div class="b fn">' + esc(e.f) + '</div>' : '') + '</div>';
     }
     if (l.length > lim) h += '<button class="btn out sm" onclick="logMore()">عرض المزيد (' + (l.length - lim) + ')</button>';
-    $('logList').innerHTML = h || '<div class="empty">مفيش حاجة في النوع ده</div>';
+    $('logList').innerHTML = h || '<div class="empty">لا يوجد شيء من هذا النوع</div>';
     $('logClr').style.display = all.length ? '' : 'none';
     show('log');
   }
@@ -8536,7 +8613,7 @@ function camFillStats(rgba, w, h, q) {
     $('stQR').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], S.adv.qReceipt, 'setQR');
     $('stQS').innerHTML = optRow([['high', 'عالية'], ['light', 'خفيفة']], S.adv.qScan, 'setQS');
     $('stFav').innerHTML = '<div class="chw">' + chipsHtml(fNorm(S.favFilter), 'setFav', '') + '</div>';
-    $('stErr').textContent = errList().length ? (errList().length + ' خطأ متسجل على الموبايل ده بس') : 'مفيش أخطاء متسجلة';
+    $('stErr').textContent = errList().length ? (errList().length + ' خطأ مسجّل على هذا الهاتف فقط') : 'لا توجد أخطاء مسجّلة';
     $('stLog').textContent = S.log.length ? (S.log.length + ' إرسال متسجل') : 'السجل فاضي';
     $('stUpd').style.display = ((window.Android && window.Android.checkUpdate) || (WEBP && A && A.siteCheck)) ? 'block' : 'none'; // التطبيق: تحديث الـAPK — الموقع (v0.50): تحديث الموقع
     $('stBk').style.display = (bkA() && bkA().backupZip) ? 'block' : 'none';   // v0.47 التطبيق — v0.50 الموقع كمان
@@ -8694,16 +8771,16 @@ function camFillStats(rgba, w, h, q) {
   }
   function errSend() {
     var t = errText();
-    if (!errList().length) { toast('مفيش أخطاء متسجلة'); return; }
+    if (!errList().length) { toast('لا توجد أخطاء مسجّلة'); return; }
     if (window.Android && window.Android.sendText) { try { window.Android.sendText(t); return; } catch (e) {} }
     if (navigator.share) { navigator.share({ title: 'A2R CAM سجل أخطاء', text: t })['catch'](function () {}); return; }
     try { if (A && A.copyText) A.copyText(t); } catch (e2) {}
     var a = document.createElement('a');
     a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(t);
     a.download = 'a2r-cam-errors.txt'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    toast('اتنسخ السجل ونزل ملف بيه');
+    toast('نُسخ السجل ونُزّل ملف به');
   }
-  function errClear() { lsSet(ERRK, '[]'); renderSettings(); toast('سجل الأخطاء اتمسح'); }
+  function errClear() { lsSet(ERRK, '[]'); renderSettings(); toast('حُذف سجل الأخطاء'); }
   function setMode(m) { if (window.A2RTheme) window.A2RTheme.set(null, m); }
   function setTheme(p) { if (window.A2RTheme) window.A2RTheme.set(p, null); }
   // تغيير المظهر: الأيقونات والرسم بتتلوّن تاني والشاشة الحالية تتعرض من جديد
@@ -9098,6 +9175,39 @@ function camFillStats(rgba, w, h, q) {
     var t = l[i]; l[i] = l[j]; l[j] = t; mergeShow();
   }
   function mergeDel(i) { (V.mergeList || []).splice(i, 1); mergeShow(); }
+  function splitDo(mode) {
+    var l = V.mergeList || [];
+    if (l.length !== 1) { toast('أضف ملف PDF واحداً للتقسيم أو الاستخراج'); return; }
+    var items = l[0].items, i, idx = [];
+    if (mode === 'each') { for (i = 0; i < items.length; i++) idx.push(i); }
+    else {
+      var txt = ($('splitRange').value || '').replace(/[٠-٩]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(c); });
+      var parts = txt.split(','), a, b, j;
+      for (i = 0; i < parts.length; i++) {
+        var m = parts[i].replace(/\s+/g, '').match(/^(\d+)(?:-(\d+))?$/);
+        if (!m) continue;
+        a = +m[1]; b = m[2] ? +m[2] : a;
+        if (a > b) { j = a; a = b; b = j; }
+        for (j = a; j <= b; j++) if (j >= 1 && j <= items.length && idx.indexOf(j - 1) < 0) idx.push(j - 1);
+      }
+      if (!idx.length) { toast('اكتب أرقام الصفحات، مثال: 1-3,5'); return; }
+    }
+    if (mode === 'each') {
+      for (i = 0; i < idx.length; i++) {
+        var s1 = mkSession('receipt');
+        s1.files.push(ofItem(items[idx[i]]));
+        s1.fresh = false;
+      }
+      V.mergeList = []; save(); goHome();
+      toast('تم التقسيم إلى ' + idx.length + ' ملف في «ملفاتي»');
+      return;
+    }
+    var s = mkSession('receipt');
+    for (i = 0; i < idx.length; i++) s.files.push(ofItem(items[idx[i]]));
+    s.fresh = false; S.cur = s.id; V.selRec = -1; V.mergeList = [];
+    save(); showReceipts();
+    toast('تم استخراج ' + idx.length + ' صفحة في ملف جديد');
+  }
   function mergeDo() {
     var l = V.mergeList || [];
     if (l.length < 2) { toast('ضيف ملفين PDF على الأقل'); return; }
@@ -9560,7 +9670,7 @@ function camFillStats(rgba, w, h, q) {
     archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
     wAdjOpen: wAdjOpen, wpOk: wpOk, wpTab: wpTab, wpTgt: wpTgt, wpPick: wpPick, wpRot: wpRot, wpAng0: wpAng0, wpCropBack: wpCropBack,
     wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpTrim: wpTrim, appUpdCheck: appUpdCheck,
-    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, recFilterPick: recFilterPick, recApplyAll: recApplyAll, startEdit: startEdit, mergeOpen: mergeOpen, mergeAdd: mergeAdd, mergeMove: mergeMove, mergeDel: mergeDel, mergeDo: mergeDo, edRot: edRot, edResetPlace: edResetPlace, edZoom: edZoom, recTag: recTag, recCardTap: recCardTap, recActGuard: recActGuard, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase, histUndo: histUndo, histRedo: histRedo, histArm: histArm, flowUndo: flowUndo, flowRedo: flowRedo, wpHistUndo: wpHistUndo, wpHistRedo: wpHistRedo, inkBatch: inkBatch, inkRec: inkRec, inkPv: inkPv, inkCancel: inkCancel, inkApply: inkApply, inkUndoStroke: inkUndoStroke, inkClear: inkClear, inkCol: inkCol, inkWid: inkWid, inkErase: inkErase };
+    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, recFilterPick: recFilterPick, recApplyAll: recApplyAll, startEdit: startEdit, mergeOpen: mergeOpen, mfFilter: mfFilter, openTrash: openTrash, trashRestore: trashRestore, trashDel: trashDel, archSearch: archSearch, archFilter: archFilter, mergeAdd: mergeAdd, mergeMove: mergeMove, mergeDel: mergeDel, mergeDo: mergeDo, splitDo: splitDo, edRot: edRot, edResetPlace: edResetPlace, edZoom: edZoom, recTag: recTag, recCardTap: recCardTap, recActGuard: recActGuard, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase, histUndo: histUndo, histRedo: histRedo, histArm: histArm, flowUndo: flowUndo, flowRedo: flowRedo, wpHistUndo: wpHistUndo, wpHistRedo: wpHistRedo, inkBatch: inkBatch, inkRec: inkRec, inkPv: inkPv, inkCancel: inkCancel, inkApply: inkApply, inkUndoStroke: inkUndoStroke, inkClear: inkClear, inkCol: inkCol, inkWid: inkWid, inkErase: inkErase };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;
   for (k in G) if (G.hasOwnProperty(k)) window[k] = G[k];
