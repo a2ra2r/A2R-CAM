@@ -2992,6 +2992,8 @@ jobs:
              private static final String TRAINED = "eng.traineddata";
              private static final long TRAINED_SIZE = 4113088L;
 
+             static final Object OCR_LOCK = new Object();
+             static final long SYNC_TIMEOUT_MS = 25000;
              private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
              private static volatile boolean disabled = false;
              private static volatile int seq = 0;
@@ -3389,20 +3391,35 @@ jobs:
 
              /** سطور الصورة لقراية الإيصالات الأولية — بتتنادى من خيط خلفي بس. */
              static List<BatchParser.Line> readLinesSync(Context ctx, File file) {
-                 TessBaseAPI api = null;
-                 try {
-                     File base = dataDir(ctx);
-                     Gray g = loadGray(file);
-                     if (g == null) return new ArrayList<BatchParser.Line>();
-                     api = new TessBaseAPI();
-                     if (!api.init(base.getAbsolutePath(), "eng", TessBaseAPI.OEM_LSTM_ONLY))
+                 synchronized (OCR_LOCK) {
+                     TessBaseAPI api = null;
+                     final TessBaseAPI[] holder = new TessBaseAPI[1];
+                     Thread watch = new Thread(new Runnable() {
+                         @Override public void run() {
+                             try { Thread.sleep(SYNC_TIMEOUT_MS); } catch (InterruptedException e) { return; }
+                             TessBaseAPI a = holder[0];
+                             if (a != null) try { a.stop(); } catch (Throwable t) { /* ignore */ }
+                         }
+                     });
+                     try {
+                         File base = dataDir(ctx);
+                         Gray g = loadGray(file);
+                         if (g == null) return new ArrayList<BatchParser.Line>();
+                         api = new TessBaseAPI();
+                         if (!api.init(base.getAbsolutePath(), "eng", TessBaseAPI.OEM_LSTM_ONLY))
+                             return new ArrayList<BatchParser.Line>();
+                         holder[0] = api;
+                         watch.setDaemon(true);
+                         watch.start();
+                         byte[] bw = threshold(g.px, g.w, g.h);
+                         return recognize(api, bw, g.w, g.h, TessBaseAPI.PageSegMode.PSM_AUTO).lines;
+                     } catch (Throwable t) {
                          return new ArrayList<BatchParser.Line>();
-                     byte[] bw = threshold(g.px, g.w, g.h);
-                     return recognize(api, bw, g.w, g.h, TessBaseAPI.PageSegMode.PSM_AUTO).lines;
-                 } catch (Throwable t) {
-                     return new ArrayList<BatchParser.Line>();
-                 } finally {
-                     if (api != null) try { api.end(); } catch (Throwable t) { /* ignore */ }
+                     } finally {
+                         watch.interrupt();
+                         holder[0] = null;
+                         if (api != null) try { api.end(); } catch (Throwable t) { /* ignore */ }
+                     }
                  }
              }
 
@@ -3426,6 +3443,7 @@ jobs:
                          BatchParser.Result out = null;
                          TessBaseAPI api = null;
                          String err = null;
+                         synchronized (OCR_LOCK) {
                          try {
                              File base = dataDir(ctx);
                              Gray g = loadGray(file);
@@ -3475,6 +3493,7 @@ jobs:
                              watch.interrupt();
                              holder[0] = null; running = null;
                              if (api != null) try { api.end(); } catch (Throwable t) { /* ignore */ }
+                         }
                          }
                          long ms = System.currentTimeMillis() - t0;
                          if (my != seq) { cb.done(null, "cancelled", ms); return; }
@@ -6947,14 +6966,21 @@ jobs:
          import org.json.JSONArray;
          import org.json.JSONObject;
 
+         import java.io.ByteArrayOutputStream;
          import java.io.File;
+         import java.io.FileInputStream;
+         import java.io.FileOutputStream;
          import java.util.ArrayList;
          import java.util.Collections;
          import java.util.Comparator;
          import java.util.HashMap;
+         import java.util.HashSet;
+         import java.util.Iterator;
+         import java.util.LinkedHashMap;
          import java.util.List;
          import java.util.Locale;
          import java.util.Map;
+         import java.util.Set;
          import java.util.concurrent.ExecutorService;
          import java.util.concurrent.Executors;
          import java.util.regex.Matcher;
@@ -6970,22 +6996,84 @@ jobs:
          final class RcMeta {
              private RcMeta() {}
              private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
-             private static final Map<String, JSONArray> CACHE = new HashMap<String, JSONArray>();
+             private static final int CACHE_MAX = 40;
+             private static final Map<String, JSONArray> CACHE = new LinkedHashMap<String, JSONArray>();
+             private static final Set<String> WARNED = new HashSet<String>();
+             private static volatile boolean cacheLoaded = false;
 
              private static String key(File f) { return f.getAbsolutePath() + "|" + f.length() + "|" + f.lastModified(); }
+
+             private static void ensureLoaded(Context ctx) {
+                 if (cacheLoaded || ctx == null) return;
+                 synchronized (CACHE) {
+                     if (cacheLoaded) return;
+                     try {
+                         File cf = new File(ctx.getFilesDir(), "rc_meta_cache.json");
+                         if (cf.exists()) {
+                             ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                             FileInputStream fi = new FileInputStream(cf);
+                             byte[] buf = new byte[4096];
+                             int n;
+                             while ((n = fi.read(buf)) > 0) bo.write(buf, 0, n);
+                             fi.close();
+                             JSONObject obj = new JSONObject(bo.toString("UTF-8"));
+                             Iterator<String> it = obj.keys();
+                             while (it.hasNext()) {
+                                 String k = it.next();
+                                 JSONArray a = obj.optJSONArray(k);
+                                 if (a != null) CACHE.put(k, a);
+                             }
+                             while (CACHE.size() > CACHE_MAX) {
+                                 Iterator<String> ki = CACHE.keySet().iterator();
+                                 if (ki.hasNext()) { ki.next(); ki.remove(); } else break;
+                             }
+                         }
+                     } catch (Throwable t) { /* ignore */ }
+                     cacheLoaded = true;
+                 }
+             }
+
+             private static void saveCache(Context ctx) {
+                 try {
+                     JSONObject obj = new JSONObject();
+                     synchronized (CACHE) {
+                         for (Map.Entry<String, JSONArray> e : CACHE.entrySet()) obj.put(e.getKey(), e.getValue());
+                     }
+                     File cf = new File(ctx.getFilesDir(), "rc_meta_cache.json");
+                     File tmp = new File(ctx.getFilesDir(), "rc_meta_cache.json.tmp");
+                     FileOutputStream fo = new FileOutputStream(tmp);
+                     fo.write(obj.toString().getBytes("UTF-8"));
+                     fo.flush();
+                     fo.close();
+                     tmp.renameTo(cf);
+                 } catch (Throwable t) { /* ignore */ }
+             }
 
              static void warm(final Context ctx, final File[] files) {
                  EXEC.execute(new Runnable() {
                      @Override public void run() {
+                         ensureLoaded(ctx);
                          for (File f : files) {
                              try {
                                  String k = key(f);
                                  synchronized (CACHE) { if (CACHE.containsKey(k)) continue; }
                                  JSONArray rc = pageMeta(ctx, f, 0);
-                                 synchronized (CACHE) { if (CACHE.size() > 40) CACHE.clear(); CACHE.put(k, rc); }
+                                 synchronized (CACHE) {
+                                     CACHE.remove(k);
+                                     while (CACHE.size() >= CACHE_MAX) {
+                                         Iterator<String> ki = CACHE.keySet().iterator();
+                                         if (ki.hasNext()) { ki.next(); ki.remove(); } else break;
+                                     }
+                                     CACHE.put(k, rc);
+                                 }
+                                 saveCache(ctx);
                                  int weak = 0;
                                  for (int i = 0; i < rc.length(); i++) if (rc.optJSONObject(i) != null && rc.optJSONObject(i).optInt("q", 0) == 0) weak++;
+                                 boolean shouldWarn = false;
                                  if (rc.length() == 0 || weak * 2 > rc.length()) {
+                                     synchronized (WARNED) { shouldWarn = WARNED.add(k); }
+                                 }
+                                 if (shouldWarn) {
                                      final Context c = ctx;
                                      new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
                                          @Override public void run() {
