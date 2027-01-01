@@ -453,6 +453,7 @@ input{-webkit-user-select:text;user-select:text}
     <div class="lgc"><img alt="A2R" id="lgImg"></div>
     <div class="lf" id="lfN"><label>الاسم</label><img id="icN" alt=""><input id="inName" type="text" autocomplete="off"></div>
     <div class="lf" id="lfU"><label>الوحدة</label><img id="icU" alt=""><input id="inUnit" type="text" autocomplete="off"></div>
+    <div class="lf" id="lfB"><label>المبنى (اختياري)</label><input id="inBuilding" type="text" autocomplete="off" placeholder="سيبه فاضي لو مفيش"></div>
     <button class="lgo off" id="lgGo" onclick="saveSetup()">ابدأ</button>
     <div class="lgv">__VER__</div>
   </div></div>
@@ -650,7 +651,7 @@ input{-webkit-user-select:text;user-select:text}
   <div class="bar"><button class="br" onclick="inkCancel()">&#8594;</button>كتابة وتوقيع على الصفحة</div>
   <div class="stage" id="inkStage"><img id="inkImg" alt=""><canvas id="inkCv"></canvas><div class="hint" style="pointer-events:none"><span>اكتب أو وقّع بصوبعك على الصورة</span></div></div>
   <div class="foot" id="inkFoot">
-    <div style="text-align:center;padding:6px 0 0"><button class="inkc on" id="inkC0" style="background:#111111" onclick="inkCol('#111111')"></button><button class="inkc" id="inkC1" style="background:#1565C0" onclick="inkCol('#1565C0')"></button><button class="inkc" id="inkC2" style="background:#d32f2f" onclick="inkCol('#d32f2f')"></button><button class="btn out sm" id="inkWidB" style="display:inline-block;width:auto;padding:0 14px;vertical-align:middle" onclick="inkWid()">سمك القلم: وسط</button></div>
+    <div style="text-align:center;padding:6px 0 0"><button class="inkc on" id="inkC0" style="background:#111111" onclick="inkCol('#111111')"></button><button class="inkc" id="inkC1" style="background:#1565C0" onclick="inkCol('#1565C0')"></button><button class="inkc" id="inkC2" style="background:#d32f2f" onclick="inkCol('#d32f2f')"></button><button class="inkc" id="inkC3" style="background:#2E7D32" onclick="inkCol('#2E7D32')"></button><button class="inkc" id="inkC4" style="background:#EF6C00" onclick="inkCol('#EF6C00')"></button><button class="inkc" id="inkC5" style="background:#6A1B9A" onclick="inkCol('#6A1B9A')"></button><button class="btn out sm" id="inkEraseB" style="display:inline-block;width:auto;padding:0 14px;vertical-align:middle" onclick="inkErase()">مسح خط</button><button class="btn out sm" id="inkWidB" style="display:inline-block;width:auto;padding:0 14px;vertical-align:middle" onclick="inkWid()">سمك القلم: وسط</button></div>
     <div class="trow"><div><button class="btn out sm" id="inkUndoB" onclick="inkUndoStroke()">&#8617; تراجع خط</button></div><div><button class="btn out sm" onclick="inkClear()">مسح الكل</button></div><div><button class="btn alt sm" onclick="inkCancel()">إلغاء</button></div><div><button class="btn grn sm" onclick="inkApply()">&#10003; حطّها على الصورة</button></div></div>
   </div>
 </div>
@@ -2285,7 +2286,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.19'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.20'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3390,7 +3391,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = '2d315d9d7785'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = '3de4d4989817'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -4829,7 +4830,7 @@ function camFillStats(rgba, w, h, q) {
       // من النسخة القديمة من CAM
       try {
         var n = localStorage.getItem('a2rcam.name'), u = localStorage.getItem('a2rcam.unit');
-        if (n && u) S.profile = { name: n, unit: u };
+        if (n && u) S.profile = { name: n, unit: u, building: bd };
       } catch (e2) { /* ignore */ }
     }
   }
@@ -5116,13 +5117,14 @@ function camFillStats(rgba, w, h, q) {
     }
   }
   function inkUi() {
-    var e = V.ink, cols = ['#111111', '#1565C0', '#d32f2f'], i, b;
-    for (i = 0; i < 3; i++) { b = $('inkC' + i); if (b) b.className = 'inkc' + (e && e.col === cols[i] ? ' on' : ''); }
+    var e = V.ink, cols = ['#111111', '#1565C0', '#d32f2f', '#2E7D32', '#EF6C00', '#6A1B9A'], i, b;
+    for (i = 0; i < 6; i++) { b = $('inkC' + i); if (b) b.className = 'inkc' + (e && e.col === cols[i] ? ' on' : ''); }
     b = $('inkUndoB'); if (b) b.disabled = !(e && e.strokes.length);
     b = $('inkWidB');
     if (b && e) b.textContent = 'سمك القلم: ' + (e.wid < 0.005 ? 'رفيع' : (e.wid > 0.008 ? 'سميك' : 'وسط'));
   }
-  function inkCol(c) { if (V.ink) { V.ink.col = c; inkUi(); } }
+  function inkCol(c) { if (V.ink) { V.ink.col = c; V.ink.erase = false; inkUi(); } }
+  function inkErase() { var e = V.ink; if (!e) return; e.erase = !e.erase; $('inkEraseB').textContent = e.erase ? 'دوس على الخط اللي يتمسح' : 'مسح خط'; toast(e.erase ? 'دوس على الخط اللي عايز تمسحه' : 'رجع القلم'); }
   function inkWid() {
     var e = V.ink; if (!e) return;
     e.wid = e.wid < 0.005 ? 0.006 : (e.wid > 0.008 ? 0.0035 : 0.011);
@@ -5163,6 +5165,16 @@ function camFillStats(rgba, w, h, q) {
       var e = V.ink; if (!e || V.screen !== 'ink') return;
       if (ev.touches && ev.touches.length > 1) return;
       var p = pt(ev);
+      if (e.erase) {
+        var bi = -1, bd2 = 1e9, i2, j2, d2;
+        for (i2 = 0; i2 < e.strokes.length; i2++) for (j2 = 0; j2 < e.strokes[i2].pts.length; j2++) {
+          d2 = Math.pow(e.strokes[i2].pts[j2][0] - p[0], 2) + Math.pow(e.strokes[i2].pts[j2][1] - p[1], 2);
+          if (d2 < bd2) { bd2 = d2; bi = i2; }
+        }
+        if (bi >= 0 && bd2 < 0.0025) { e.strokes.splice(bi, 1); inkDraw(); inkUi(); toast('الخط اتمسح'); }
+        if (ev.preventDefault) ev.preventDefault();
+        return;
+      }
       e.cur = { c: e.col, w: e.wid, pts: [[Math.round(p[0] * 10000) / 10000, Math.round(p[1] * 10000) / 10000]] };
       e.strokes.push(e.cur);
       inkDraw(); inkUi();
@@ -5399,6 +5411,7 @@ function camFillStats(rgba, w, h, q) {
     }
     return b.replace(/\s+/g, ' ').replace(/^ | $/g, '');
   }
+  function unitDisp(s) { return (s.unit || '') + (s.building ? ' — ' + s.building : ''); }
   function mfTitle(s) {
     var f = s.fields || {};
     return s.kind === 'batch' ? ('الباتش - ' + unitFile(s.unit) + ' ' + s.dm + (f.t ? ' - ' + f.t : '')) : ('إيصالات الدفع (' + (s.files ? s.files.length : 0) + ' صورة)');
@@ -5412,7 +5425,7 @@ function camFillStats(rgba, w, h, q) {
     }
     if (!q) return true;
     var dt = new Date(s.created);
-    var hay = mfNorm(mfTitle(s) + ' ' + (s.name || '') + ' ' + (s.unit || '') + ' ' + (s.date || '') + ' ' + (s.dm || '') + ' ' +
+    var hay = mfNorm(mfTitle(s) + ' ' + (s.name || '') + ' ' + (s.unit || '') + ' ' + (s.building || '') + ' ' + (s.date || '') + ' ' + (s.dm || '') + ' ' +
       dt.getDate() + '/' + (dt.getMonth() + 1) + '/' + dt.getFullYear() + ' ' + dt.getDate() + '.' + (dt.getMonth() + 1));
     var ws = q.split(' '), i;
     for (i = 0; i < ws.length; i++) if (ws[i] && hay.indexOf(ws[i]) < 0) return false;
@@ -5483,7 +5496,7 @@ function camFillStats(rgba, w, h, q) {
   // شاشة البداية (زي A2R): بتظهر كل مرة التطبيق يفتح، والاسم والوحدة محفوظين فيها
   function openSetup(from) {
     var p = S.profile || { name: '', unit: '' };
-    $('inName').value = p.name; $('inUnit').value = p.unit;
+    $('inName').value = p.name; $('inUnit').value = p.unit; $('inBuilding').value = p.building || '';
     V.setupFrom = from === 'start' ? 'start' : (V.screen === 'settings' ? 'settings' : (S.profile ? 'home' : 'start'));
     $('setupBack').style.display = V.setupFrom === 'start' ? 'none' : '';
     $('lgGo').textContent = V.setupFrom === 'start' ? 'ابدأ' : 'حفظ';
@@ -5498,12 +5511,12 @@ function camFillStats(rgba, w, h, q) {
   }
   function setupBack() { if (V.setupFrom === 'settings') openSettings(); else goHome(); }
   function saveSetup() {
-    var n = $('inName').value.replace(/^\s+|\s+$/g, ''), u = $('inUnit').value.replace(/^\s+|\s+$/g, '');
+    var n = $('inName').value.replace(/^\s+|\s+$/g, ''), u = $('inUnit').value.replace(/^\s+|\s+$/g, ''), bd = $('inBuilding').value.replace(/^\s+|\s+$/g, '');
     if (!n) { toast('اكتب الاسم'); return; }
     if (!u || !unitFile(u)) { toast('اكتب الوحدة'); return; }
     var old = S.profile;
     S.profile = { name: n, unit: u };
-    var c = (old && (old.name !== n || old.unit !== u)) ? syncToday() : 0;
+    var c = (old && (old.name !== n || old.unit !== u || (old.building || '') !== bd)) ? syncToday() : 0;
     save();
     if (c) toast('شغل النهارده اللي لسه متبعتش (' + c + ') اتحدّث بالبيانات الجديدة');
     if (V.setupFrom === 'settings') openSettings(); else goHome();
@@ -5515,8 +5528,8 @@ function camFillStats(rgba, w, h, q) {
     for (i = 0; i < S.sessions.length; i++) {
       s = S.sessions[i];
       if (s.sent || dayKey(s.created) !== k) continue;
-      if (s.name === p.name && s.unit === p.unit) continue;
-      s.name = p.name; s.unit = p.unit; c++;
+      if (s.name === p.name && s.unit === p.unit && (s.building || '') === (p.building || '')) continue;
+      s.name = p.name; s.unit = p.unit; s.building = p.building || ''; c++;
     }
     return c;
   }
@@ -5524,7 +5537,7 @@ function camFillStats(rgba, w, h, q) {
   // ---------------- شغل جديد / فتح القديم ----------------
   function newSession(kind) {
     if (!S.profile) { openSetup(); return; }
-    var s = { id: 's' + now(), kind: kind, created: now(), date: todayDate(), dm: todayDM(), name: S.profile.name, unit: S.profile.unit, sent: false, fresh: true };
+    var s = { id: 's' + now(), kind: kind, created: now(), date: todayDate(), dm: todayDM(), name: S.profile.name, unit: S.profile.unit, building: S.profile.building || '', sent: false, fresh: true };
     if (kind === 'receipt') s.files = [];
     else { s.batch = null; s.fields = { c: '', p: '', l: '', t: '' }; }
     S.sessions.push(s); S.cur = s.id; save();
@@ -6455,7 +6468,7 @@ function camFillStats(rgba, w, h, q) {
     var want = Math.min(1600, Math.round(tw * Math.min(2, window.devicePixelRatio || 1) / 50) * 50 + 50), ks = p.s > 1 ? Math.round(p.s * 1000) / 1000 : 1;
     if (want !== V.tagW || ks !== V.tagS) {
       V.tagW = want; V.tagS = ks;
-      t.src = RU('tag?w=' + want + (ks > 1 ? '&s=' + ks : '') + '&n=' + encodeURIComponent(s.name) + '&u=' + encodeURIComponent(s.unit) + '&d=' + encodeURIComponent(s.date));
+      t.src = RU('tag?w=' + want + (ks > 1 ? '&s=' + ks : '') + '&n=' + encodeURIComponent(s.name) + '&u=' + encodeURIComponent(unitDisp(s)) + '&d=' + encodeURIComponent(s.date));
     }
   }
   function tDown(e) {
@@ -6788,6 +6801,15 @@ function camFillStats(rgba, w, h, q) {
     if (w === 'inside') { edAddInside('batch', i); return; }
     if (w === 'erase') { edEraseStart('batch', i); return; }
     if (w === 'ink') { inkStart('batch', i, 'batch'); return; }
+    if (w === 'compare') {
+      var cur2 = $('rimg') && $('rimg').src ? $('rimg').src : RU('w/' + s.files[i].f);
+      $('psheetP').innerHTML = '<div class="hd"></div><div class="tt">قبل / بعد — إيصال رقم ' + (i + 1) + '</div>' +
+        '<div style="display:flex;gap:8px;padding:0 14px 14px"><div style="flex:1;text-align:center">قبل<img src="' + RU('w/' + s.files[i].f) + '" style="width:100%;border-radius:10px"></div>' +
+        '<div style="flex:1;text-align:center">بعد<img src="' + cur2 + '" style="width:100%;border-radius:10px"></div></div>' +
+        '<div class="o" onclick="pgClose()">اقفل</div>';
+      $('psheet').style.display = 'block';
+      return;
+    }
     if (w === 'up' || w === 'down') {
       var j = w === 'up' ? i - 1 : i + 1;
       histArm();
@@ -6875,7 +6897,7 @@ function camFillStats(rgba, w, h, q) {
     });
   }
   function caption(s, f) {
-    return ['الاسم: ' + s.name, 'الوحده : ' + s.unit, 'عدد المعاملات : ' + f.c, 'عدد القروش الفاصله: ' + f.p,
+    return ['الاسم: ' + s.name, 'الوحده : ' + unitDisp(s), 'عدد المعاملات : ' + f.c, 'عدد القروش الفاصله: ' + f.p,
       'عدد المعاملات المجمعه : ' + f.l, 'الاجمالي: ' + f.t].join('\n');
   }
   function isInt(v) { return /^\d+$/.test(v); }
@@ -6908,7 +6930,7 @@ function camFillStats(rgba, w, h, q) {
       V.sendSys = !!sysF;
       A.composeBatch(JSON.stringify({ file: s.batch.f, outName: 'باتش ' + unitFile(s.unit) + ' ' + s.dm + '.jpg',
         sys: sysF, sysName: 'سيستم ' + unitFile(s.unit) + ' ' + s.dm + '.jpg',
-        cx: s.batch.pos.cx, cy: s.batch.pos.cy, s: s.batch.pos.s, on: !!s.batch.on, name: s.name, unit: s.unit, date: s.date,
+        cx: s.batch.pos.cx, cy: s.batch.pos.cy, s: s.batch.pos.s, on: !!s.batch.on, name: s.name, unit: unitDisp(s), date: s.date,
         pa: s.batch.m0 && s.batch.pa ? s.batch.pa : null }));
     };
     var go2 = function () {
@@ -7164,7 +7186,8 @@ function camFillStats(rgba, w, h, q) {
     V.pg = i;
     var n = s.files.length, h = '<div class="hd"></div><div class="tt">اختيارات إضافية — إيصال رقم ' + (i + 1) + ' من ' + n + '</div>';
     h += '<div class="o" onclick="editExtraDo(\'inside\')">إضافة إيصال جوه الصورة دي</div>';
-    h += '<div class="o" onclick="editExtraDo(\'erase\')">مسح إيصال من الصورة دي (٣×٥)</div>';
+    h += '<div class="o" onclick="editExtraDo(\'erase\')">ممحاة الخلفية الذكية — مسح إيصال من الصورة دي (٣×٥)</div>';
+    h += '<div class="o" onclick="editExtraDo(\'compare\')">مقارنة قبل / بعد</div>';
     h += '<div class="o" onclick="editExtraDo(\'pdf\')">افتح PDF وضيف صفحاته على الملف</div>';
     h += '<div class="o" onclick="editExtraDo(\'cam\')">تصوير بدله</div>';
     h += '<div class="o" onclick="editExtraDo(\'gal\')">صورة بدله من المعرض</div>';
@@ -7175,7 +7198,7 @@ function camFillStats(rgba, w, h, q) {
   }
   function editExtraDo(w) {
     var s = cur(), i = V.pg;
-    pgClose();
+    if (w !== 'compare') pgClose();
     if (!s || !s.files[i]) return;
     if (w === 'up' || w === 'down') {
       var j = w === 'up' ? i - 1 : i + 1, t;
@@ -7348,7 +7371,7 @@ function camFillStats(rgba, w, h, q) {
     im.onload = lay; tg.onload = lay;
     im.onerror = function () { toast('الصورة دي مش موجودة — صوّرها تاني'); };
     im.src = RU('w/' + it.f);
-    if (!it.nt) tg.src = RU('tag?w=1344&pg=' + encodeURIComponent((i + 1) + ' / ' + n) + '&n=' + encodeURIComponent(s.name) + '&u=' + encodeURIComponent(s.unit) + '&d=' + encodeURIComponent(s.date));
+    if (!it.nt) tg.src = RU('tag?w=1344&pg=' + encodeURIComponent((i + 1) + ' / ' + n) + '&n=' + encodeURIComponent(s.name) + '&u=' + encodeURIComponent(unitDisp(s)) + '&d=' + encodeURIComponent(s.date));
     setTimeout(lay, 0);
   }
   function pdfView() { var s = cur(); if (!s || !s.files.length) { toast('صوّر إيصال الأول'); return; } V.pdfCompact = false; pageView(0); }
@@ -7557,7 +7580,7 @@ function camFillStats(rgba, w, h, q) {
     t.style.left = Math.round(P.cw.ox + p.cx * W - ww / 2) + 'px';
     t.style.top = Math.round(P.cw.oy + p.cy * W - th / 2) + 'px';
     var want = Math.min(1600, Math.round(tw * Math.min(2, window.devicePixelRatio || 1) / 50) * 50 + 50), ks = p.s > 1 ? Math.round(p.s * 1000) / 1000 : 1;
-    var src = RU('tag?w=' + want + (ks > 1 ? '&s=' + ks : '') + '&n=' + encodeURIComponent(s.name) + '&u=' + encodeURIComponent(s.unit) + '&d=' + encodeURIComponent(s.date));
+    var src = RU('tag?w=' + want + (ks > 1 ? '&s=' + ks : '') + '&n=' + encodeURIComponent(s.name) + '&u=' + encodeURIComponent(unitDisp(s)) + '&d=' + encodeURIComponent(s.date));
     if (P.tagSrc !== src) { P.tagSrc = src; t.src = src; }
   }
   function wpEye() { var P = V.wp; if (!P) return; P.tagOn = !P.tagOn; if (P.tab === 1) wpCropDraw(); else wpTagDraw(); }
@@ -8070,7 +8093,7 @@ function camFillStats(rgba, w, h, q) {
     }
     if (!s) {
       var p = S.profile || {};
-      s = { id: 's' + now(), kind: 'receipt', created: now(), date: todayDate(), dm: todayDM(), name: p.name, unit: p.unit, sent: false, fresh: false, files: [] };
+      s = { id: 's' + now(), kind: 'receipt', created: now(), date: todayDate(), dm: todayDM(), name: p.name, unit: p.unit, building: p.building || '', sent: false, fresh: false, files: [] };
       S.sessions.push(s);
     }
     histArmS(s);
@@ -8215,13 +8238,13 @@ function camFillStats(rgba, w, h, q) {
     if (kind === 'pdf') {
       V.sendSid = s.id; V.pdfMode = 'share'; V.shareN = idx.length;
       busy('بيعمل الـPDF (' + idx.length + ' صفحة)...');
-      A.buildPdf(JSON.stringify({ files: idx.map(function (j) { return s.files[j].f; }), nt: idx.map(function (j) { return s.files[j].nt ? 1 : 0; }), outName: pdfName(s), name: s.name, unit: s.unit, date: s.date }));
+      A.buildPdf(JSON.stringify({ files: idx.map(function (j) { return s.files[j].f; }), nt: idx.map(function (j) { return s.files[j].nt ? 1 : 0; }), outName: pdfName(s), name: s.name, unit: unitDisp(s), date: s.date }));
       return;
     }
     if (!A || !A.composeReceipts) { toast('محتاج تحديث التطبيق'); return; }
     V.imgSid = s.id; V.imgSubset = idx.length;
     busy('بيجهز الصور (' + idx.length + ')...');
-    A.composeReceipts(JSON.stringify({ files: idx.map(function (j) { return s.files[j].f; }), nt: idx.map(function (j) { return s.files[j].nt ? 1 : 0; }), base: pdfName(s).replace(/\.pdf$/, ''), name: s.name, unit: s.unit, date: s.date }));
+    A.composeReceipts(JSON.stringify({ files: idx.map(function (j) { return s.files[j].f; }), nt: idx.map(function (j) { return s.files[j].nt ? 1 : 0; }), base: pdfName(s).replace(/\.pdf$/, ''), name: s.name, unit: unitDisp(s), date: s.date }));
   }
   function sendPdf() {
     var s = cur(); if (!s) return;
@@ -8233,7 +8256,7 @@ function camFillStats(rgba, w, h, q) {
     V.sendSid = s.id; V.pdfMode = mode; V.pdfWant = { sig: pdfSig(s), compact: !!compact };
     if (mode === 'send') busy('بيعمل الـPDF (' + s.files.length + ' صفحة)...');
     else if (mode === 'size') busy('بيعمل نسخة أصغر...');
-    var o = { files: s.files.map(function (x) { return x.f; }), nt: s.files.map(function (x) { return x.nt ? 1 : 0; }), outName: pdfName(s), name: s.name, unit: s.unit, date: s.date };
+    var o = { files: s.files.map(function (x) { return x.f; }), nt: s.files.map(function (x) { return x.nt ? 1 : 0; }), outName: pdfName(s), name: s.name, unit: unitDisp(s), date: s.date };
     if (compact) o.compact = true;
     A.buildPdf(JSON.stringify(o));
   }
@@ -8312,7 +8335,7 @@ function camFillStats(rgba, w, h, q) {
     preSendReceipts(s, function () {
       V.imgSid = s.id;
       busy('بيجهز الصور (' + s.files.length + ')...');
-      A.composeReceipts(JSON.stringify({ files: s.files.map(function (x) { return x.f; }), nt: s.files.map(function (x) { return x.nt ? 1 : 0; }), base: pdfName(s).replace(/\.pdf$/, ''), name: s.name, unit: s.unit, date: s.date }));
+      A.composeReceipts(JSON.stringify({ files: s.files.map(function (x) { return x.f; }), nt: s.files.map(function (x) { return x.nt ? 1 : 0; }), base: pdfName(s).replace(/\.pdf$/, ''), name: s.name, unit: unitDisp(s), date: s.date }));
     });
   }
   window.onReceiptImgs = function (r) {
@@ -8492,7 +8515,7 @@ function camFillStats(rgba, w, h, q) {
   function renderSettings() {
     var p = S.profile, light = false;
     try { light = A ? !!A.isLight() : !!S.light; } catch (e) { light = !!S.light; }
-    $('stWho').innerHTML = '<div class="n">' + esc(p.name) + '</div><div class="u">' + esc(p.unit) + '</div>';
+    $('stWho').innerHTML = '<div class="n">' + esc(p.name) + '</div><div class="u">' + esc(p.unit + (p.building ? ' — ' + p.building : '')) + '</div>';
     $('stTag').innerHTML = optRow([['bottom', 'تحت'], ['top', 'فوق']], S.tagDef, 'setTagDef');
     $('stFB').innerHTML = '<div class="chw">' + chipsHtml(fNorm(S.filter.batch), 'setFB', '') + '</div>';
     $('stFR').innerHTML = '<div class="chw">' + chipsHtml(fNorm(S.filter.receipt), 'setFR', '') + '</div>';
@@ -8783,7 +8806,7 @@ function camFillStats(rgba, w, h, q) {
       });
   }
   function extSpec(s, mode) {
-    var o = { sid: s.id, mode: mode, kind: s.kind, name: s.name, unit: s.unit, date: s.date,
+    var o = { sid: s.id, mode: mode, kind: s.kind, name: s.name, unit: unitDisp(s), date: s.date,
       uri: (s.ext && s.ext.uri) || '', srcKey: (s.ext && s.ext.srcKey) || '',
       origName: (s.ext && s.ext.name) || '',
       mime: (s.ext && s.ext.mime) || '' };
@@ -8928,7 +8951,7 @@ function camFillStats(rgba, w, h, q) {
   // ---------------- تعديل الملفات (زي A2R): فتح صورة/PDF من بره، إضافة/مسح إيصال بشبكة ٣×٥ ----------------
   function mkSession(kind) {
     var p = S.profile || {};
-    var s = { id: 's' + now() + Math.floor(Math.random() * 1000), kind: kind, created: now(), date: todayDate(), dm: todayDM(), name: p.name || '', unit: p.unit || '', sent: false, fresh: false };
+    var s = { id: 's' + now() + Math.floor(Math.random() * 1000), kind: kind, created: now(), date: todayDate(), dm: todayDM(), name: p.name || '', unit: p.unit || '', building: p.building || '', sent: false, fresh: false };
     if (kind === 'receipt') s.files = []; else { s.batch = null; s.fields = { c: '', p: '', l: '', t: '' }; }
     S.sessions.push(s);
     return s;
@@ -9537,7 +9560,7 @@ function camFillStats(rgba, w, h, q) {
     archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
     wAdjOpen: wAdjOpen, wpOk: wpOk, wpTab: wpTab, wpTgt: wpTgt, wpPick: wpPick, wpRot: wpRot, wpAng0: wpAng0, wpCropBack: wpCropBack,
     wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpTrim: wpTrim, appUpdCheck: appUpdCheck,
-    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, recFilterPick: recFilterPick, recApplyAll: recApplyAll, startEdit: startEdit, mergeOpen: mergeOpen, mergeAdd: mergeAdd, mergeMove: mergeMove, mergeDel: mergeDel, mergeDo: mergeDo, edRot: edRot, edResetPlace: edResetPlace, edZoom: edZoom, recTag: recTag, recCardTap: recCardTap, recActGuard: recActGuard, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase, histUndo: histUndo, histRedo: histRedo, histArm: histArm, flowUndo: flowUndo, flowRedo: flowRedo, wpHistUndo: wpHistUndo, wpHistRedo: wpHistRedo, inkBatch: inkBatch, inkRec: inkRec, inkPv: inkPv, inkCancel: inkCancel, inkApply: inkApply, inkUndoStroke: inkUndoStroke, inkClear: inkClear, inkCol: inkCol, inkWid: inkWid };
+    appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, recFilterPick: recFilterPick, recApplyAll: recApplyAll, startEdit: startEdit, mergeOpen: mergeOpen, mergeAdd: mergeAdd, mergeMove: mergeMove, mergeDel: mergeDel, mergeDo: mergeDo, edRot: edRot, edResetPlace: edResetPlace, edZoom: edZoom, recTag: recTag, recCardTap: recCardTap, recActGuard: recActGuard, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase, histUndo: histUndo, histRedo: histRedo, histArm: histArm, flowUndo: flowUndo, flowRedo: flowRedo, wpHistUndo: wpHistUndo, wpHistRedo: wpHistRedo, inkBatch: inkBatch, inkRec: inkRec, inkPv: inkPv, inkCancel: inkCancel, inkApply: inkApply, inkUndoStroke: inkUndoStroke, inkClear: inkClear, inkCol: inkCol, inkWid: inkWid, inkErase: inkErase };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;
   for (k in G) if (G.hasOwnProperty(k)) window[k] = G[k];
