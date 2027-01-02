@@ -956,7 +956,7 @@ public class MainActivity extends Activity {
             JSONArray nta = a.optJSONArray("nt");
             if (nta != null) for (int i = 0; i < imgs.length && i < nta.length(); i++) nt[i] = nta.optInt(i, 0) != 0;
             File out = new File(dir, "edited_" + System.currentTimeMillis() + ".pdf");
-            if (!Pdf.build(imgs, out, a.optString("name", ""), a.optString("unit", ""), a.optString("date", ""), nt, RcMeta.keywordsFor(imgs)))
+            if (!Pdf.build(imgs, out, a.optString("name", ""), a.optString("unit", ""), a.optString("date", ""), nt, RcMeta.keywordsFor(this, imgs)))
                 throw new Exception("pdf");
             return out;
         }
@@ -2432,7 +2432,7 @@ public class MainActivity extends Activity {
                         File dir = new File(saveDir("Receipts"), "pdfs/" + System.currentTimeMillis());
                         dir.mkdirs();
                         File out = new File(dir, outName);
-                        if (!Pdf.build(imgs, out, a.getString("name"), a.getString("unit"), a.getString("date"), nt, RcMeta.keywordsFor(imgs)))
+                        if (!Pdf.build(imgs, out, a.getString("name"), a.getString("unit"), a.getString("date"), nt, RcMeta.keywordsFor(MainActivity.this, imgs)))
                             throw new Exception("pdf");
                         scan(out);
                         o.put("ok", true);

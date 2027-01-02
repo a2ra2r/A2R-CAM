@@ -2359,7 +2359,7 @@ input{-webkit-user-select:text;user-select:text}
   var wasm = typeof W.WebAssembly === 'object' && typeof W.Worker === 'function' && typeof W.Promise === 'function';
 
   // ---------------- الواجهة نفسها (نفس أسامي الـJava) ----------------
-  var WEB_VER = 'web 3.25'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
+  var WEB_VER = 'web 3.26'; // لازم الرقم ده وA2R_BUILD يتغيروا مع كل رفع للموقع، وإلا رقم التحديث يفضل ثابت وبانر التحديث ميظهرش
   // رقم النسخة: في الـAPK بيتكتب وقت البناء، في الموقع «web N»
   function verLabel() {
     var tag = '__' + 'VER__', l = D.querySelectorAll('.ver,.ver2,.lgv'), i;
@@ -3464,7 +3464,7 @@ input{-webkit-user-select:text;user-select:text}
     } catch (e) { /* ignore */ }
   }
   // v7: رقم النسخة جوه index.html — لو اللي على النت غيره يبقى فيه تحديث (حتى لو sw.js متغيرش)
-  var A2R_BUILD = 'c4a825f00125'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
+  var A2R_BUILD = '6a80c9057918'; // لازم تتغير مع كل رفع (مع WEB_VER) عشان بانر تحديث الموقع يظهر
   function checkBuild() {
     if (!W.fetch || navigator.onLine === false || A2R_BUILD.indexOf('__') === 0) return;
     var u = location.pathname.replace(/[^\/]*$/, '') + 'index.html?v=' + now();
@@ -8902,7 +8902,6 @@ function camFillStats(rgba, w, h, q) {
   function setPerf(v) { S.adv.perf = v; save(); renderSettings(); }
   function setQB(v) { S.adv.qBatch = v; save(); renderSettings(); }
   function setQR(v) { S.adv.qReceipt = v; save(); renderSettings(); }
-  function setQS(v) { S.adv.qScan = v; save(); renderSettings(); }
   function setFav(v) { S.favFilter = fNorm(v); S.filter.batch = S.favFilter; S.filter.receipt = S.favFilter; save(); renderSettings(); toast('الفلتر المفضل بقى الافتراضي: ' + fLabel(v)); }
   function applyQuality(kind) {
     var q = S.adv.perf === 'fast' ? 'light' : (S.adv.perf === 'quality' ? 'high' : (kind === 'batch' ? S.adv.qBatch : (kind === 'scan' ? S.adv.qScan : S.adv.qReceipt)));
@@ -9317,11 +9316,6 @@ function camFillStats(rgba, w, h, q) {
   }
 
   // ---- دمج PDF زي A2R: ضيف واحد واحد، رتّب/شيل، ادمج، الناتج في «ملفاتي» ----
-  function scanId() {
-    var s = cur(); if (!s || !s.scan) return;
-    toast('صوّر وش البطاقة، وبعدين ضيف صفحة وصوّر الضهر');
-    recShoot();
-  }
   function mergeOpen() { V.mergeList = V.mergeList || []; mergeShow(); }
   function mergeShow() {
     var l = V.mergeList || [], h = '', i, g;
@@ -9834,11 +9828,11 @@ function camFillStats(rgba, w, h, q) {
     shoot: shoot, pickGallery: pickGallery, delRec: delRec, sendPdf: sendPdf, pageMenu: pageMenu, pgDo: pgDo, pgClose: pgClose,
     pvGo: pvGo, pvMenu: pvMenu, toggleShareSel: toggleShareSel, shareChoice: shareChoice, pgShare: pgShare, pdfView: pdfView, pdfSmall: pdfSmall, pdfOrig: pdfOrig, pvSendPdf: pvSendPdf, shareImgs: shareImgs, applyAll: applyAll, allPick: allPick, rotPrev: rotPrev, showReceipts: showReceipts, setTheme: setTheme, setMode: setMode, sysTap: sysTap, sysRetake: sysRetake, sysDelete: sysDelete, showBatch: showBatch,
     chooseSource: chooseSource, sheetPick: sheetPick, sheetCancel: sheetCancel, openMenu: openMenu, closeMenu: closeMenu, changeAccount: changeAccount, setupBack: setupBack,
-    openSettings: openSettings, openLog: openLogFrom, logFilter: logFilter, logMore: logMore, setPerf: setPerf, setQB: setQB, setQR: setQR, setQS: setQS, setFav: setFav, errSend: errSend, errClear: errClear, setCam: setCam, setSrc: setSrc, setQuick: setQuick, setInstant: setInstant, setLevel: setLevel, setFrame: setFrame, setFlash: setFlash, camClose: camClose, camSwitch: camSwitch, camFlash: camFlash, camShot: camShot, scanId: scanId, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ,
+    openSettings: openSettings, openLog: openLogFrom, logFilter: logFilter, logMore: logMore, setPerf: setPerf, setQB: setQB, setQR: setQR, setFav: setFav, errSend: errSend, errClear: errClear, setCam: setCam, setSrc: setSrc, setQuick: setQuick, setInstant: setInstant, setLevel: setLevel, setFrame: setFrame, setFlash: setFlash, camClose: camClose, camSwitch: camSwitch, camFlash: camFlash, camShot: camShot, clearLog: clearLog, setTagDef: setTagDef, setFB: setFB, setFR: setFR, setQ: setQ,
     setTrim: setTrim, adjToggle: adjToggle, adjZero: adjZero, adjReset: adjReset, adjTxt: adjTxt, openArch: openArch, archView: archView, archRestore: archRestore,
     archDel: archDel, archClear: archClear, archGo: archGo, addBatch: addBatch, partMenu: partMenu, ptDo: ptDo,
     wAdjOpen: wAdjOpen, wpOk: wpOk, wpTab: wpTab, wpTgt: wpTgt, wpPick: wpPick, wpRot: wpRot, wpAng0: wpAng0, wpCropBack: wpCropBack,
-    wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpTrim: wpTrim, appUpdCheck: appUpdCheck,
+    wpCropFull: wpCropFull, wpReset: wpReset, wpCancel: wpCancel, wpEye: wpEye, wpInk: wpInk, wpTrim: wpTrim, appUpdCheck: appUpdCheck,
     appUpdTap: appUpdTap, bkMake: bkMake, bkRestore: bkRestore, openFileTap: openFileTap, editSession: editSession, ofPick: ofPick, edAddInside: edAddInside, edSrc: edSrc, edEraseStart: edEraseStart, edCancel: edCancel, edOk: edOk, edSizeInput: edSizeInput, recShoot: recShoot, recGallery: recGallery, recOpenFile: recOpenFile, recFilterPick: recFilterPick, recApplyAll: recApplyAll, startEdit: startEdit, mergeOpen: mergeOpen, mfFilter: mfFilter, openTrash: openTrash, trashRestore: trashRestore, trashDel: trashDel, archSearch: archSearch, archFilter: archFilter, mergeAdd: mergeAdd, mergeMove: mergeMove, mergeDel: mergeDel, mergeDo: mergeDo, splitDo: splitDo, edRot: edRot, edResetPlace: edResetPlace, edZoom: edZoom, recTag: recTag, recCardTap: recCardTap, recActGuard: recActGuard, scanOpenFile: scanOpenFile, batchAddInside: batchAddInside, batchErase: batchErase, histUndo: histUndo, histRedo: histRedo, histArm: histArm, flowUndo: flowUndo, flowRedo: flowRedo, wpHistUndo: wpHistUndo, wpHistRedo: wpHistRedo, inkBatch: inkBatch, inkRec: inkRec, inkPv: inkPv, inkCancel: inkCancel, inkApply: inkApply, inkUndoStroke: inkUndoStroke, inkClear: inkClear, inkCol: inkCol, inkWid: inkWid, inkErase: inkErase };
   function openLogFrom() { V.logFrom = V.screen === 'settings' ? 'settings' : ''; openLog(); }
   var k;

@@ -152,8 +152,11 @@ final class RcMeta {
         } catch (Throwable t) { return ""; }
     }
 
-    static String keywordsFor(File[] imgs) {
+    static String keywordsFor(Context ctx, File[] imgs) {
         try {
+            // أول إرسال بعد فتح التطبيق: الكاش المحفوظ لازم يتحمّل قبل البحث،
+            // وإلا الـPDF يطلع من غير البيانات المضمّنة رغم إنها موجودة على الجهاز.
+            ensureLoaded(ctx);
             JSONArray all = new JSONArray();
             for (int i = 0; i < imgs.length; i++) {
                 JSONArray rc;
